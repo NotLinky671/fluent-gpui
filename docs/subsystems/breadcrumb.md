@@ -38,6 +38,14 @@ component.
   所以每个可点条目是独立的 Tab 停点（上游是 `<a>`/`<button>`，一致）。
 - 悬停/按下用 `subtleBackgroundHover` / `subtleBackgroundPressed`，前景同时从
   `neutralForeground2` 走到 `neutralForeground1`（上游 subtle 按钮的行为）。
+- **图标与文字一起变色**：上游图标继承 `color`，所以整条跟着前景走。GPUI 的
+  `.hover()`/`.active()` 是绘制期补丁，图标（SVG）在构建时就已经定了颜色，
+  光靠继承只会让文字变色。因此每个可点条目用两个 keyed 标志记录 hover/pressed
+  （`{id}-hover-{i}`、`{id}-press-{i}`），渲染期按状态算出前景色，再同时给
+  `.text_color(...)` 和 `Icon::color(...)`；状态变化时 `cx.notify()` 重绘。
+  回归：`breadcrumb::tests::hovering_a_crumb_tints_its_icon`（读
+  `painted_monochrome_sprites` 的颜色，悬停要到 `hover_foreground`、按下要到
+  `pressed_foreground`）。
 - 焦点环只在键盘焦点上出现：`focus_visible` + 内阴影 2px `strokeFocus2`，
   与 `Button`、`Accordion` 的写法一致。
 - 当前项与禁用项都不是 Tab 停点，不响应点击，也不上 hover 色；禁用项用
@@ -77,6 +85,7 @@ cargo test -p fluent-gallery --features screenshot --test baselines --locked
 | `spec::breadcrumb::the_padding_grows_only_at_the_large_size` | 6/6/8 内边距 |
 | `spec::breadcrumb::the_current_crumb_is_the_only_semibold_one` | 当前项字重 |
 | `breadcrumb::tests::a_hovered_crumb_paints_a_fill_as_tall_as_its_size` | 三种尺寸的悬停块真的按尺寸绘制 |
+| `breadcrumb::tests::hovering_a_crumb_tints_its_icon` | 悬停/按下时图标与文字同时换前景色 |
 | `breadcrumb::tests::clicking_a_crumb_runs_its_handler` | 点击真的触发回调 |
 | `breadcrumb::tests::the_current_crumb_ignores_clicks_and_never_lifts` | 当前项不可点、无 hover/pressed |
 | `breadcrumb::tests::a_disabled_crumb_ignores_clicks` | 禁用项不响应 |

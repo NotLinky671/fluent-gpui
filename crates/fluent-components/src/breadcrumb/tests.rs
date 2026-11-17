@@ -5,10 +5,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use fluent_core::gpui_compat::{
-    Context, ElementId, InteractiveElement, ParentElement, Render, SharedString, Styled, Window,
-    div, px,
+    Context, ElementId, Hsla, InteractiveElement, ParentElement, Render, SharedString, Styled,
+    Window, div, px,
 };
 use fluent_core::spec::breadcrumb;
+use fluent_icons::FluentIcon;
 use fluent_theme::FluentTheme;
 use gpui::{
     AppContext, InputEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -41,10 +42,14 @@ impl Render for TrailView {
         } else {
             Breadcrumb::new("probe")
                 .size(self.size)
-                .item(BreadcrumbItem::new("Home").on_click({
-                    let log = log.clone();
-                    move |_, _| log.borrow_mut().push("Home")
-                }))
+                .item(
+                    BreadcrumbItem::new("Home")
+                        .icon(FluentIcon::Home)
+                        .on_click({
+                            let log = log.clone();
+                            move |_, _| log.borrow_mut().push("Home")
+                        }),
+                )
                 .item(BreadcrumbItem::new("Projects").on_click({
                     let log = log.clone();
                     move |_, _| log.borrow_mut().push("Projects")
@@ -153,6 +158,28 @@ fn press(cx: &mut TestAppContext, handle: WindowHandle<TrailView>, x: f32, y: f3
     draw(cx, handle);
 }
 
+/// `(colour, x, y)` in logical pixels for every monochrome SVG sprite — icons
+/// and dividers both paint as sprites.
+fn sprite_origins(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<TrailView>,
+) -> Vec<(Hsla, f32, f32)> {
+    cx.update_window(handle.into(), |_, window, _| {
+        let scale = window.scale_factor();
+        window
+            .painted_monochrome_sprites()
+            .into_iter()
+            .map(|sprite| {
+                (
+                    sprite.color,
+                    sprite.bounds.origin.x.0 / scale,
+                    sprite.bounds.origin.y.0 / scale,
+                )
+            })
+            .collect()
+    })
+    .unwrap()
+}
 /// `(role, label)` for every node the platform published.
 fn a11y_nodes(cx: &mut TestAppContext, handle: WindowHandle<TrailView>) -> Vec<(String, String)> {
     cx.enable_accessibility();
@@ -359,4 +386,72 @@ fn the_divider_is_hidden_from_the_tree(cx: &mut TestAppContext) {
             .any(|(role, label)| role == "image" || label.to_lowercase().contains("chevron")),
         "chevrons are decoration: {nodes:?}"
     );
+}
+
+#[gpui::test]
+fn hovering_a_crumb_tints_its_icon(cx: &mut TestAppContext) {
+    let (handle, _log) = open(cx, breadcrumb::BreadcrumbSize::Medium, false);
+    draw(cx, handle);
+    let theme = cx.update(|cx| FluentTheme::global(cx).clone());
+    let colours = breadcrumb::spec(&theme, breadcrumb::BreadcrumbSize::Medium).colors;
+
+    // The first crumb carries the icon; the fill test above already pins that
+    // (40, 40) lands on it. The icon box sits inside the first trail's row.
+    let icon_box = |list: &[(Hsla, f32, f32)], colour: Hsla| {
+        list.iter().any(|(painted, x, y)| {
+            *painted == colour && *x >= 24. && *x <= 80. && *y >= 24. && *y <= 56.
+        })
+    };
+
+    let resting = sprite_origins(cx, handle);
+    assert!(
+        icon_box(&resting, colours.foreground),
+        "the icon starts on the resting foreground: {resting:?}"
+    );
+
+    hover(cx, handle, 40., 40.);
+
+    let hovered = sprite_origins(cx, handle);
+    assert!(
+        icon_box(&hovered, colours.hover_foreground),
+        "hovering must tint the icon with the hover foreground: {hovered:?}"
+    );
+
+    // Holding the button down takes the icon to the pressed foreground too.
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: point(px(40.), px(40.)),
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    draw(cx, handle);
+
+    let pressed = sprite_origins(cx, handle);
+    assert!(
+        icon_box(&pressed, colours.pressed_foreground),
+        "pressing must tint the icon with the pressed foreground: {pressed:?}"
+    );
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: point(px(40.), px(40.)),
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
 }

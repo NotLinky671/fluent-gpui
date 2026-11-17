@@ -28,7 +28,7 @@ use fluent_core::gpui_compat::{
 use fluent_core::spec::breadcrumb::{self, BreadcrumbSize};
 use fluent_icons::FluentIcon;
 use fluent_theme::FluentTheme;
-use gpui::{BoxShadow, point};
+use gpui::{BoxShadow, MouseButton, point};
 
 use crate::icon::Icon;
 
@@ -196,6 +196,46 @@ impl RenderOnce for Breadcrumb {
                 spec.weights.item
             };
 
+            // A crumb tints its icon and its label together. The icon keeps an
+            // explicit colour because GPUI applies `.hover()`/`.active()` while
+            // painting, after the SVG was already built, so an inherited colour
+            // would stay at the resting value while the label changed.
+            let inert_colour = if disabled {
+                colors.disabled_foreground
+            } else {
+                colors.foreground
+            };
+            let clickable = !current && !disabled && on_click.is_some();
+            let flags = if clickable {
+                Some((
+                    crate::interaction::flag(
+                        ElementId::Name(SharedString::from(format!("{}-hover-{index}", self.id))),
+                        window,
+                        cx,
+                    ),
+                    crate::interaction::flag(
+                        ElementId::Name(SharedString::from(format!("{}-press-{index}", self.id))),
+                        window,
+                        cx,
+                    ),
+                ))
+            } else {
+                None
+            };
+            let (hovered, pressed) = flags
+                .as_ref()
+                .map(|(hover, press)| (*hover.read(cx), *press.read(cx)))
+                .unwrap_or((false, false));
+            let colour = if !clickable {
+                inert_colour
+            } else if pressed {
+                colors.pressed_foreground
+            } else if hovered {
+                colors.hover_foreground
+            } else {
+                colors.foreground
+            };
+
             let mut crumb = div()
                 .flex()
                 .items_center()
@@ -204,73 +244,78 @@ impl RenderOnce for Breadcrumb {
                 .rounded(metrics.radius)
                 .text_size(metrics.font_size)
                 .line_height(metrics.line_height)
-                .font_weight(weight);
+                .font_weight(weight)
+                .text_color(colour);
 
             if let Some(icon) = icon {
-                crumb = crumb.gap(metrics.icon_gap).child(
-                    Icon::new(icon)
-                        .size(metrics.icon_size)
-                        .color(colors.foreground),
-                );
+                crumb = crumb
+                    .gap(metrics.icon_gap)
+                    .child(Icon::new(icon).size(metrics.icon_size).color(colour));
             }
 
             crumb = crumb.child(text.clone());
 
-            // The current crumb and a disabled crumb stay inert: no tab stop,
-            // no fill, and the current one keeps the semibold label weight.
-            let element: AnyElement = if current || disabled {
-                let color = if disabled {
-                    colors.disabled_foreground
-                } else {
-                    colors.foreground
-                };
-                crumb.text_color(color).into_any_element()
-            } else if let Some(click) = on_click {
-                let crumb_id =
-                    ElementId::Name(SharedString::from(format!("{}-crumb-{index}", self.id)));
+            let element: AnyElement = match (flags, on_click) {
+                (Some((hover_flag, press_flag)), Some(click)) => {
+                    let crumb_id =
+                        ElementId::Name(SharedString::from(format!("{}-crumb-{index}", self.id)));
 
-                let focus: FocusHandle = window
-                    .use_keyed_state(
-                        SharedString::from(format!("{}-focus-{index}", self.id)),
-                        cx,
-                        |_, cx| cx.focus_handle().tab_stop(true),
-                    )
-                    .read(cx)
-                    .clone();
+                    let focus: FocusHandle = window
+                        .use_keyed_state(
+                            SharedString::from(format!("{}-focus-{index}", self.id)),
+                            cx,
+                            |_, cx| cx.focus_handle().tab_stop(true),
+                        )
+                        .read(cx)
+                        .clone();
 
-                let hover = colors.hover_background;
-                let pressed = colors.pressed_background;
-                let hover_text = colors.hover_foreground;
-                let pressed_text = colors.pressed_foreground;
-                let ring_colour = colors.focus_ring;
+                    let hover = colors.hover_background;
+                    let pressed_background = colors.pressed_background;
+                    let ring_colour = colors.focus_ring;
+                    let hover_enter = hover_flag.clone();
+                    let hover_leave = hover_flag.clone();
+                    let press_down = press_flag.clone();
+                    let press_up = press_flag.clone();
 
-                crumb
-                    .id(crumb_id)
-                    .role(Role::Link)
-                    .aria_label(text)
-                    .text_color(colors.foreground)
-                    .tab_stop(true)
-                    .track_focus(&focus)
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(hover).text_color(hover_text))
-                    .active(move |style| style.bg(pressed).text_color(pressed_text))
-                    .on_click(move |_, window, cx| click(window, cx))
-                    .focus_visible(move |style| {
-                        style
-                            .border_1()
-                            .border_color(ring_colour)
-                            .shadow(vec![BoxShadow {
-                                color: ring_colour,
-                                offset: point(px(0.), px(0.)),
-                                blur_radius: px(0.),
-                                spread_radius: ring_span,
-                                inset: true,
-                            }])
-                    })
-                    .into_any_element()
-            } else {
-                // A crumb with neither a handler nor a state is decorative text.
-                crumb.text_color(colors.foreground).into_any_element()
+                    crumb
+                        .id(crumb_id)
+                        .role(Role::Link)
+                        .aria_label(text)
+                        .tab_stop(true)
+                        .track_focus(&focus)
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(hover))
+                        .active(move |style| style.bg(pressed_background))
+                        .on_hover(move |value, _, cx| {
+                            crate::interaction::set(&hover_enter, *value, cx);
+                        })
+                        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                            crate::interaction::set(&press_down, true, cx);
+                        })
+                        .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                            crate::interaction::set(&press_up, false, cx);
+                        })
+                        .on_mouse_down_out(move |_, _, cx| {
+                            crate::interaction::set(&hover_leave, false, cx);
+                        })
+                        .on_click(move |_, window, cx| click(window, cx))
+                        .focus_visible(move |style| {
+                            style
+                                .border_1()
+                                .border_color(ring_colour)
+                                .shadow(vec![BoxShadow {
+                                    color: ring_colour,
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(0.),
+                                    spread_radius: ring_span,
+                                    inset: true,
+                                }])
+                        })
+                        .into_any_element()
+                }
+                // The current crumb, a disabled crumb and a crumb without a
+                // handler are all inert: no tab stop, no fill, no handler.
+                _ => crumb.into_any_element(),
             };
             slot = slot.child(element);
             trail = trail.child(slot);

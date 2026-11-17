@@ -60,7 +60,7 @@
 |---|---|
 | `cargo fmt --all --check` | 0 |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | 0（仅 3 条既有 unused workspace dependency 警告） |
-| `cargo test --workspace --locked` | **534 passed / 0 failed / 1 ignored**（15 个测试二进制求和） |
+| `cargo test --workspace --locked` | **535 passed / 0 failed / 1 ignored**（15 个测试二进制求和） |
 | `cargo doc --workspace --no-deps --locked` | 0 |
 | `cargo test -p fluent-gallery --features screenshot --test baselines --locked` | 3 passed（31 张） |
 | `cargo deny check` | `advisories ok, bans ok, licenses ok, sources ok`（沙箱内 advisory 锁必失败，需 `danger-full-access`） |
@@ -72,3 +72,26 @@
 - 当前页语义：`gpui::Div` 没有 `aria_current`，读屏会把当前项当普通文本（缺口 12）。
 - 高对比度模式与 200% 缩放下的分隔符字号、条目高度没有实测。
 - macOS 与 Linux：组件本身与平台无关，但没有任何真机截图或断言。
+
+## 图标没有跟着悬停变色（2026-11-17 补）
+
+**现象**：用户截图指出悬停带图标的条目时，上游的图标会和文字一起变色，我们的图标保持静止。
+
+**根因**：`Icon` 默认继承 `window.text_style().color`，但面包屑在构建时给图标写死了
+`.color(colors.foreground)`；而 `.hover()` / `.active()` 是绘制期补丁，只改这一层
+`Style`，不会重建已经生成好的 SVG 精灵。于是文字（绘制期着色）变了、图标（构建期
+着色）没变。
+
+**修法**（`crates/fluent-components/src/breadcrumb.rs`）：每个可点条目用
+`crate::interaction::flag` 建两个 keyed 标志（`{id}-hover-{i}`、`{id}-press-{i}`），
+`on_hover` / `on_mouse_down` / `on_mouse_up` / `on_mouse_down_out` 写入并触发重绘；
+渲染期按 `pressed > hovered > rest` 算出前景色，同时用于 `.text_color(...)` 与
+`Icon::color(...)`。不可点条目（当前项、禁用项、无回调）仍用各自的固定颜色。
+
+**回归**：`breadcrumb::tests::hovering_a_crumb_tints_its_icon` 读
+`painted_monochrome_sprites()` 的颜色与逻辑坐标，断言第一枚图标在静息时是
+`foreground`、悬停后是 `hover_foreground`、按下时是 `pressed_foreground`。
+
+**旧实现证据**：把图标那行的 `colour` 改回 `colors.foreground` 后重跑，测试失败
+`hovering must tint the icon with the hover foreground: [(…l: 0.2588…, 30.0, 32.0), …]`；
+复原后通过。
