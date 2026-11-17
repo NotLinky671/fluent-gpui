@@ -47,7 +47,8 @@ cargo test -p fluent-components --lib menu::scroll_tests --locked`、`--lib tabs
 | `TitleBar` 自绘按钮 | `Button` | `TitleBarLabels`（可本地化） | 不加入内容 Tab 顺序，原生系统快捷键另测 | — | 部分实现；真实屏幕阅读器/辅助技术激活未验证，见[标题栏专题](subsystems/titlebar.md) |
 | `ProgressBar` / `Spinner` | `ProgressIndicator` + `aria_label` | — | — | — | 已实现 |
 | `Link` | `Link` | — | — | 下划线 | 已实现 |
-| `Avatar` | `Image` | 名称默认是显示名（没有则首字母）+ presence 文案 + active/inactive，例如 `Ada Lovelace available active`；`Avatar::id` 覆盖默认 id；图片、首字母、Person 图标与徽标都不单独发布 | 无（纯展示，不可聚焦） | — | 已实现；AX 树断言只有一个 `role=Image` 节点；真实屏幕阅读器未验证 |
+| `Avatar` | `Image` | 名称默认是显示名（没有则首字母）+ presence 文案 + active/inactive，例如 `Ada Lovelace available active`；默认 id 跟随元素树位置（同名各自成节点，重绘、改名与兄弟缓存不变），`Avatar::id` 可跨重排固定；图片、首字母、Person 图标与徽标都不单独发布 | 无（纯展示，不可聚焦） | — | 已实现；AX 树断言一个 `role=Image` 节点，以及同名两个头像各发布一个不同 id 的节点；真实屏幕阅读器未验证 |
+| `Badge` / `CounterBadge` | `Image` | 名称默认是文本（`CounterBadge` 是计数，超过上限写作 `{n}+`），`.label()` 覆盖；圆点不带文本，因此**不发布节点**（装饰性） | 无 | — | 已实现；AX 树断言同文案两个徽标各一个节点、圆点零节点，以及无 Root 重绘、文案变化、缓存兄弟与显式 ID 重排的身份稳定；数字不可视的像素证据靠 `light-badges-matrix` 基线 |
 
 ### 模态与 deferred 浮层的 AX 契约
 

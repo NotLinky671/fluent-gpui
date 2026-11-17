@@ -407,3 +407,113 @@ fn the_avatar_publishes_an_image_node_with_the_name_status_and_state(cx: &mut Te
         "the accessible name must carry the name, status and state, tree: {tree}"
     );
 }
+
+struct SameNameView;
+
+impl Render for SameNameView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .p(px(8.))
+            .flex()
+            .gap(px(8.))
+            .child(Avatar::new("Grace Hopper").size(AvatarSize::Large))
+            .child(Avatar::new("Grace Hopper").size(AvatarSize::Large))
+    }
+}
+
+#[gpui::test]
+fn two_avatars_with_the_same_name_each_publish_a_node(cx: &mut TestAppContext) {
+    let handle = open(cx, SameNameView);
+    cx.enable_accessibility();
+    draw(cx, handle);
+    let json = cx
+        .update_window(handle.into(), |_, window, _| window.debug_a11y_tree_json())
+        .unwrap()
+        .expect("the activated window publishes a tree");
+    let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let nodes: Vec<&serde_json::Value> = tree["nodes"]
+        .as_object()
+        .expect("nodes object")
+        .values()
+        .filter(|node| node["aria"]["role"].as_str() == Some("Image"))
+        .collect();
+    assert_eq!(
+        nodes.len(),
+        2,
+        "two identically named avatars must each publish a node, tree: {tree}"
+    );
+
+    let mut ids: Vec<&str> = nodes
+        .iter()
+        .filter_map(|node| node["accesskit_id"].as_str())
+        .collect();
+    ids.sort_unstable();
+    let unique = ids.len();
+    ids.dedup();
+    assert_eq!(ids.len(), unique, "the two avatars share a node id");
+}
+
+struct ShapeRingView {
+    shape: AvatarShape,
+}
+
+impl Render for ShapeRingView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().p(px(8.)).child(
+            Avatar::new("Grace Hopper")
+                .size(AvatarSize::Large)
+                .shape(self.shape)
+                .active(AvatarActive::Active),
+        )
+    }
+}
+
+/// The ring has to be concentric with the shape it surrounds: the disc and the
+/// ring differ by exactly the ring's thickness, on a square as much as a circle.
+#[gpui::test]
+fn the_active_ring_follows_the_shape_it_surrounds(cx: &mut TestAppContext) {
+    let theme = FluentTheme::web_light();
+    let ring_color = theme.tokens().color.brand_stroke_1;
+    let circular = theme.tokens().radius.circular.as_f32();
+
+    for shape in [AvatarShape::Square, AvatarShape::Circular] {
+        let handle = open(cx, ShapeRingView { shape });
+        let quads = quads(cx, handle);
+
+        let ring = quads
+            .iter()
+            .find(|quad| quad.border > 0.0 && quad.border_color == ring_color && quad.w > 48.5)
+            .unwrap_or_else(|| panic!("a {shape:?} active avatar must paint a ring: {quads:?}"));
+        let disc = quads
+            .iter()
+            .find(|quad| quad.w <= 48.5 && quad.w > 40.0 && quad.border == 0.0)
+            .unwrap_or_else(|| panic!("a {shape:?} avatar must paint its disc: {quads:?}"));
+
+        assert!(
+            (ring.radius - (disc.radius + ring.border)).abs() < 0.5,
+            "the {shape:?} ring must follow the disc's radius: ring {} vs disc {} + border {}",
+            ring.radius,
+            disc.radius,
+            ring.border
+        );
+
+        if shape == AvatarShape::Square {
+            assert!(
+                disc.radius < 8.0,
+                "a 48px square avatar has a small radius, got {}",
+                disc.radius
+            );
+            assert!(
+                ring.radius < circular,
+                "a square ring must not be painted as a circle: {}",
+                ring.radius
+            );
+        } else {
+            assert!(
+                disc.radius > 20.0,
+                "a 48px circular avatar is a circle, got {}",
+                disc.radius
+            );
+        }
+    }
+}

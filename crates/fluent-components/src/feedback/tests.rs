@@ -59,7 +59,7 @@ fn open_feedback(cx: &mut TestAppContext, reduced: bool) -> WindowHandle<Feedbac
     handle
 }
 
-fn draw(cx: &mut TestAppContext, handle: WindowHandle<FeedbackView>) {
+fn draw<T: Render>(cx: &mut TestAppContext, handle: WindowHandle<T>) {
     for _ in 0..2 {
         cx.update_window(handle.into(), |_, window, cx| {
             window.refresh();
@@ -189,6 +189,12 @@ enum BadgeView {
     EveryVariant,
     Dot,
     ZeroCounter,
+    /// Two counters and two labels with the same text, side by side.
+    Duplicated,
+    /// A 6px dot whose count must never reach the pixels.
+    DotCounter(u32),
+    /// A plain counter, so "the numeral is painted" stays a checked claim.
+    Counter(u32),
 }
 
 impl Render for BadgeView {
@@ -203,6 +209,22 @@ impl Render for BadgeView {
                 .flex()
                 .gap(gpui::px(8.))
                 .child(Badge::dot())
+                .into_any_element(),
+            BadgeView::Duplicated => div()
+                .flex()
+                .gap(gpui::px(8.))
+                .child(CounterBadge::new(7))
+                .child(CounterBadge::new(7))
+                .child(Badge::new("New").label("New"))
+                .child(Badge::new("New").label("New"))
+                .into_any_element(),
+            BadgeView::DotCounter(count) => div()
+                .p(gpui::px(20.))
+                .child(CounterBadge::new(*count).dot(true))
+                .into_any_element(),
+            BadgeView::Counter(count) => div()
+                .p(gpui::px(20.))
+                .child(CounterBadge::new(*count))
                 .into_any_element(),
             BadgeView::EveryVariant => div()
                 .flex()
@@ -304,5 +326,102 @@ fn a_zero_counter_paints_nothing(cx: &mut TestAppContext) {
         quads.is_empty(),
         "a hidden counter must not paint, but {} quads appeared",
         quads.len()
+    );
+}
+
+/// The nodes the window published, as keyed by their accesskit id.
+fn a11y_nodes(cx: &mut TestAppContext, handle: WindowHandle<BadgeView>) -> Vec<serde_json::Value> {
+    draw(cx, handle);
+    let json = cx
+        .update_window(handle.into(), |_, window, _| window.debug_a11y_tree_json())
+        .unwrap()
+        .expect("the accessibility tree must be published once it is enabled");
+    let tree: serde_json::Value = serde_json::from_str(&json).expect("valid tree json");
+    tree["nodes"]
+        .as_object()
+        .expect("nodes object")
+        .values()
+        .cloned()
+        .collect()
+}
+
+fn image_labels(nodes: &[serde_json::Value]) -> Vec<String> {
+    nodes
+        .iter()
+        .filter(|node| node["aria"]["role"].as_str() == Some("Image"))
+        .filter_map(|node| node["aria"]["label"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[gpui::test]
+fn two_badges_with_the_same_text_each_publish_a_node(cx: &mut TestAppContext) {
+    let handle = open_badges(cx, BadgeView::Duplicated);
+    cx.enable_accessibility();
+    let nodes = a11y_nodes(cx, handle);
+
+    // Two counters reading "7" and two badges reading "New": identity cannot
+    // come from the text, or the second of each pair takes the first one's node.
+    let mut labels = image_labels(&nodes);
+    labels.sort();
+    assert_eq!(
+        labels,
+        vec![
+            "7".to_owned(),
+            "7".to_owned(),
+            "New".to_owned(),
+            "New".to_owned()
+        ],
+        "every repeated badge must publish its own node"
+    );
+
+    let mut ids: Vec<&str> = nodes
+        .iter()
+        .filter_map(|node| node["accesskit_id"].as_str())
+        .collect();
+    ids.sort_unstable();
+    let unique = ids.len();
+    ids.dedup();
+    assert_eq!(
+        ids.len(),
+        unique,
+        "the four badges must not share an accessibility node"
+    );
+}
+
+#[gpui::test]
+fn a_counter_dot_paints_no_numeral(cx: &mut TestAppContext) {
+    let handle = open_badges(cx, BadgeView::DotCounter(7));
+    cx.enable_accessibility();
+    let nodes = a11y_nodes(cx, handle);
+    assert!(
+        image_labels(&nodes).is_empty(),
+        "a dot carries no text, so it must publish nothing: {:?}",
+        image_labels(&nodes)
+    );
+
+    // The test platform has no headless renderer, so there is no way to read
+    // the pixels back; the dot still has to be painted, and the numeral's
+    // absence is proven by the gallery baseline that records this shape.
+    let (quads, scale) = painted_quads(cx, handle);
+    let expected = 6.0 * scale;
+    assert!(
+        quad_sizes(&quads)
+            .iter()
+            .any(|(width, height)| (width - expected).abs() <= 1.0
+                && (height - expected).abs() <= 1.0),
+        "the dot must still paint its 6px square, got {:?}",
+        quad_sizes(&quads)
+    );
+}
+
+#[gpui::test]
+fn a_counter_badge_paints_its_number(cx: &mut TestAppContext) {
+    let handle = open_badges(cx, BadgeView::Counter(7));
+    cx.enable_accessibility();
+    let labels = image_labels(&a11y_nodes(cx, handle));
+    assert_eq!(
+        labels,
+        vec!["7".to_owned()],
+        "the counter must still publish the number it shows"
     );
 }

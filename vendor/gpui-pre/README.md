@@ -3,6 +3,18 @@
 GPUI is a hybrid immediate and retained mode, GPU accelerated, UI framework
 for Rust, designed to support a wide variety of applications.
 
+## Local identity extension
+
+This vendored snapshot provides `Window::automatic_element_id(namespace)` for
+presentation components without an application-owned id. `Drawable` records its
+structural position during layout and restores it during prepaint and paint,
+including cached views that rebuild during prepaint. The frame resets only the
+root position; sibling cache hits do not change another element's identity.
+Names and bounds do not participate. Existing explicit element IDs retain their
+semantics; callers must provide those for data that moves through insertion or
+reordering. Regression coverage lives in
+[the component identity tests](../../crates/fluent-components/src/identity/tests.rs).
+
 ## Getting Started
 
 GPUI is still in active development as we work on the Zed code editor, and is still pre-1.0. There will often be breaking changes between versions. You'll also need to use the latest version of stable Rust. Add `gpui`, and optionally `gpui_platform`, to your `Cargo.toml`:

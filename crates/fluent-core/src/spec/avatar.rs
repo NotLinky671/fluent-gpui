@@ -690,13 +690,16 @@ fn is_unsupported_text(ch: char) -> bool {
 
 /// `^(?:\d[\d\s]*\d|\d[\d\s]*(?:ext|x)\s*\d+)$`, case-insensitive.
 fn is_phone_number(name: &str) -> bool {
+    // Case folding can change byte lengths ("İ" lowercases to two scalar
+    // values), so the search and the slicing must both happen on the folded
+    // string. Slicing the original with a folded offset panics.
     let lower = name.to_lowercase();
     let (head, tail) = if let Some(pos) = lower.find("ext") {
-        (&name[..pos], Some(&name[pos + 3..]))
+        (&lower[..pos], Some(&lower[pos + 3..]))
     } else if let Some(pos) = lower.find('x') {
-        (&name[..pos], Some(&name[pos + 1..]))
+        (&lower[..pos], Some(&lower[pos + 1..]))
     } else {
-        (name, None)
+        (lower.as_str(), None)
     };
 
     let head = head.trim_end();
@@ -970,6 +973,40 @@ mod tests {
         assert_eq!(avatar_palette_for(""), AvatarPalette::ALL[0]);
     }
 
+    #[test]
+    fn a_unicode_capital_does_not_panic_in_the_phone_check() {
+        // "İ" lowercases to two scalars, so a folded offset no longer indexes
+        // the original string. Slicing the original with it panics.
+        assert_eq!(initials("İpek X", false, false), "İX");
+        assert_eq!(initials("İpek Yılmaz", false, false), "İY");
+        assert_eq!(initials("İPEK", true, false), "İ");
+    }
+
+    #[test]
+    fn non_ascii_names_keep_their_own_letters() {
+        assert_eq!(initials("Élodie Durand", false, false), "ÉD");
+        assert_eq!(initials("Анна Петрова", false, false), "АП");
+        assert_eq!(initials("Ana María López", false, false), "AL");
+        // Scripts the avatar cannot render fall back to no initials at all.
+        assert_eq!(initials("王小明", false, false), "");
+    }
+
+    #[test]
+    fn phone_numbers_are_recognised_after_case_folding() {
+        for number in [
+            "{{PHONE_cbwtsnrt}}",
+            "555 0100 ext 99",
+            "555 0100 x99",
+            "555 x 12",
+            "555 0100 EXT 9",
+        ] {
+            assert_eq!(initials(number, false, false), "", "{number}");
+        }
+
+        // An "x" that starts a word is a name, not an extension.
+        assert_eq!(initials("Ximena", false, false), "X");
+        assert_eq!(initials("Ana Ximenes", false, false), "AX");
+    }
     #[test]
     fn initials_match_the_fluent_algorithm() {
         assert_eq!(initials("Ada Lovelace", false, false), "AL");

@@ -22,6 +22,7 @@
 | 方形圆角 | ≤24 `radiusSmall`；≤48 `radiusMedium`；≤72 `radiusLarge`；否则 `radiusXLarge` |
 | 无内容时的 Person 图标 | 12 / 16 / 20 / 24 / 28 / 32 / 48 |
 | active 外环宽度 | ≤48 `strokeWidthThick`；≤64 `strokeWidthThicker`；否则 `strokeWidthThickest` |
+| active 外环圆角 | 与头像同心：`spec.radius + 环宽`，圆形仍是圆形，方形只增一个环厚 |
 | 阴影 | ≤28 `shadow4`；≤48 `shadow8`；≤64 `shadow16`；否则 `shadow28` |
 | 徽标直径 / 间隙 | ≥96: 28/2；≥64: 20/2；≥56: 16/1；≥40: 12/1；≥28: 10/1；否则 6/1 |
 
@@ -50,7 +51,9 @@
 
 ## 无障碍
 
-根元素发布 `role=Image`，名称由显示名（没有则首字母）、presence 文案与 active 状态拼成，例如 `Ada Lovelace available active`。图片、首字母、图标都是表现层，不单独发布节点；徽标也没有独立 role，符合上游 `role=img` 的单一节点模型。`Avatar::id` 覆盖默认的 `avatar-{name}-{size}` id。
+根元素发布 `role=Image`，名称由显示名（没有则首字母）、presence 文案与 active 状态拼成，例如 `Ada Lovelace available active`。图片、首字母、图标都是表现层，不单独发布节点；徽标也没有独立 role，符合上游 `role=img` 的单一节点模型。
+
+身份不能由名字派生：访问节点由 `ElementId` 决定，两个同名头像会抢同一个节点（Debug 下 panic `Duplicate a11y node id`，Release 下第二个被静默丢弃）。默认 id 来自 `identity::at("avatar", window)`，由 GPUI 的当前元素结构位置决定：每个 `Drawable` 在 layout 分配父路径 + 直属子序号，并在 prepaint / paint 恢复该位置，因此缓存视图在 prepaint 才重建时也不会借用兄弟的序号。身份不包含名称、尺寸或全局渲染次数，也不依赖 `FluentRoot`。`Avatar::id` 可让身份跨插入、重排继续跟随业务数据；默认身份只保证结构位置不变时的稳定性。`Badge` / `CounterBadge` 用的是同一套规则，只有带文本（或显式 `.label()`）时才发布节点；圆点因此不发布任何节点，这也是它"没有数字"的语义证据。
 
 ## 与上游的差异
 
@@ -64,9 +67,10 @@
 ```text
 cargo test -p fluent-core --lib spec::avatar --locked
 cargo test -p fluent-components --lib avatar --locked
+cargo test -p fluent-components --lib feedback --locked
 cargo test -p fluent-gallery --features screenshot --test baselines --locked
 ```
 
 像素基线 `light-avatar-medium`、`light-avatar-sizes`、`light-avatar-presence`、`light-avatar-active` 覆盖四档常用尺寸、十四档全量表、八种 presence 与 active / inactive / square / brand / colorful。规格单测覆盖尺寸、字号、圆角、环宽与配色、阴影、徽标档位、哈希稳定性与首字母全部分支；行为测试读取 `painted_quads` 与 accesskit 树，断言圆盘直径、外环、徽标位置、空心徽标、图片/首字母/图标三态与无障碍名称。
 
-尚未验证：真实屏幕阅读器（尤其 `role=img` 与其名称的朗读）、深色与高对比度主题下的徽标对比、真实图片资源与 DPI 缩放。
+尚未验证：真实屏幕阅读器（尤其 `role=img` 与其名称的朗读）、深色与高对比度主题下的徽标对比、真实图片资源与 DPI 缩放。测试平台没有 headless renderer，`render_to_image` 不可用，所以圆点"没有数字"由 `light-badges-matrix` 基线与一次旧实现的像素对比佐证，而不是断言。

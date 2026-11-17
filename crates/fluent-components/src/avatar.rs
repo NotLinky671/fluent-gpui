@@ -116,7 +116,7 @@ impl Avatar {
         self
     }
 
-    /// Overrides the element id; the default is derived from the name and size.
+    /// Overrides the element id; the default follows the element tree position.
     pub fn id(mut self, id: impl Into<gpui::ElementId>) -> Self {
         self.id = Some(id.into());
         self
@@ -130,7 +130,7 @@ impl Styled for Avatar {
 }
 
 impl RenderOnce for Avatar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = FluentTheme::global(cx);
         let tokens = theme.tokens();
         let seed = self
@@ -156,10 +156,6 @@ impl RenderOnce for Avatar {
             None => avatar::initials(&self.name, false, spec.first_initial_only).into(),
         };
 
-        let id = self.id.unwrap_or_else(|| {
-            gpui::ElementId::Name(format!("avatar-{}-{:?}", self.name, self.size).into())
-        });
-
         // Upstream's accessible name: the name, else the initials, then the
         // badge status and the active state as trailing words.
         let mut label = String::new();
@@ -180,8 +176,13 @@ impl RenderOnce for Avatar {
             AvatarActive::Unset => {}
         }
 
+        // Position distinguishes repeated names and survives cached redraws.
+        // An explicit application-owned id still takes precedence.
+        let id = self
+            .id
+            .unwrap_or_else(|| crate::identity::at("avatar", window));
+
         let mut el = div()
-            .id(id)
             .size(spec.size)
             .rounded(spec.radius)
             .bg(spec.background)
@@ -191,9 +192,7 @@ impl RenderOnce for Avatar {
             .line_height(spec.size)
             .flex()
             .items_center()
-            .justify_center()
-            .role(gpui::accesskit::Role::Image)
-            .aria_label(label);
+            .justify_center();
 
         if let Some(shadow) = spec.shadow.clone() {
             el = el.shadow(shadow.to_vec());
@@ -205,13 +204,16 @@ impl RenderOnce for Avatar {
         if let Some(ring) = spec.ring {
             let width = ring.width;
             let outer = px(f32::from(spec.size) + 2.0 * f32::from(width));
+            // The ring is concentric with the avatar, so its corner radius has to
+            // follow the resolved shape: a circle stays a circle, a square grows
+            // by exactly the ring's thickness instead of becoming a circle.
             el = el.child(
                 div()
                     .absolute()
                     .top(-width)
                     .left(-width)
                     .size(outer)
-                    .rounded(tokens.radius.circular)
+                    .rounded(px(spec.radius.as_f32() + width.as_f32()))
                     .border(width)
                     .border_color(ring.color),
             );
@@ -246,7 +248,13 @@ impl RenderOnce for Avatar {
             el = el.child(render_badge(&theme, badge));
         }
 
-        el.refine_style(&self.style)
+        let el = el.refine_style(&self.style);
+        // The accessible identity comes last: `role` only exists on a stateful
+        // element, so the id has to be applied before the role and label.
+        el.id(id)
+            .role(gpui::accesskit::Role::Image)
+            .aria_label(label)
+            .into_any_element()
     }
 }
 

@@ -1246,6 +1246,8 @@ pub struct Window {
     layout_engine: Option<TaffyLayoutEngine>,
     pub(crate) root: Option<AnyView>,
     pub(crate) element_id_stack: ElementIdStack,
+    // Structural position and next direct-child slot, restored for each Drawable.
+    element_position: (u64, u64),
     pub(crate) text_style_stack: Vec<TextStyleRefinement>,
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
@@ -2154,6 +2156,7 @@ impl Window {
             layout_engine: Some(TaffyLayoutEngine::new()),
             root: None,
             element_id_stack: ElementIdStack::default(),
+            element_position: (0, 0),
             text_style_stack: Vec::new(),
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
@@ -3154,6 +3157,35 @@ impl Window {
         })
     }
 
+    /// An identity for the current element's structural position and namespace.
+    ///
+    /// Call during component rendering or element layout/prepaint. The position
+    /// is independent of text, bounds and whether sibling views hit their cache.
+    /// Only one identity per namespace is available at a position. For items
+    /// that must retain identity across insertion or reordering, supply an
+    /// explicit application-owned ElementId instead.
+    pub fn automatic_element_id(&self, namespace: &'static str) -> ElementId {
+        ElementId::NamedInteger(namespace.into(), self.element_position.0)
+    }
+
+    pub(crate) fn next_element_position(&mut self) -> (u64, u64) {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.element_position.hash(&mut hasher);
+        self.element_position.1 += 1;
+        (hasher.finish(), 0)
+    }
+
+    pub(crate) fn with_element_position<R>(
+        &mut self,
+        position: &mut (u64, u64),
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let previous = mem::replace(&mut self.element_position, *position);
+        let result = f(self);
+        *position = mem::replace(&mut self.element_position, previous);
+        result
+    }
+
     /// Calls the provided closure with the element ID pushed on the stack.
     #[inline]
     pub fn with_id<R>(
@@ -3467,6 +3499,7 @@ impl Window {
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
+        self.element_position = (0, 0);
 
         // Restore the previously-used input handler.
         // Place it back into a None slot (left by a previous .take()) so that

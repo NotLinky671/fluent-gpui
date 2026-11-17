@@ -37,6 +37,7 @@ pub struct Badge {
     shape: BadgeShape,
     icon: Option<FluentIcon>,
     icon_position: BadgeIconPosition,
+    element_id: Option<ElementId>,
     label: Option<SharedString>,
     style: StyleRefinement,
 }
@@ -51,6 +52,7 @@ impl Badge {
             shape: BadgeShape::Circular,
             icon: None,
             icon_position: BadgeIconPosition::Before,
+            element_id: None,
             label: None,
             style: StyleRefinement::default(),
         }
@@ -106,6 +108,17 @@ impl Badge {
         self.label = Some(label.into());
         self
     }
+
+    /// Pin this badge's accessibility node to an explicit element id.
+    ///
+    /// A badge without one takes its identity from where it sits in the tree,
+    /// so two badges showing the same text still publish two nodes. Pass an id
+    /// when the badge must keep the same node across reorders; the caller then
+    /// owns its uniqueness.
+    pub fn element_id(mut self, id: impl Into<ElementId>) -> Self {
+        self.element_id = Some(id.into());
+        self
+    }
 }
 
 impl Styled for Badge {
@@ -115,14 +128,17 @@ impl Styled for Badge {
 }
 
 impl RenderOnce for Badge {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = FluentTheme::global(cx);
         let spec = feedback::badge(&theme, self.appearance, self.color, self.size, self.shape);
         let text = self.text.filter(|text| !text.is_empty());
-        let id = self
-            .label
-            .as_ref()
-            .map(|label| ElementId::Name(format!("badge-{}", label.as_ref()).into()));
+        // Equal names still have distinct positions; changing the label does not
+        // replace the node. Explicit application-owned identity takes precedence.
+        let id = self.element_id.or_else(|| {
+            self.label
+                .as_ref()
+                .map(|_| crate::identity::at("badge", window))
+        });
         BadgeParts {
             spec,
             text,
@@ -148,6 +164,7 @@ pub struct CounterBadge {
     color: BadgeColor,
     size: BadgeSize,
     shape: BadgeShape,
+    element_id: Option<ElementId>,
     label: Option<SharedString>,
     style: StyleRefinement,
 }
@@ -163,6 +180,7 @@ impl CounterBadge {
             color: BadgeColor::Brand,
             size: BadgeSize::Medium,
             shape: BadgeShape::Circular,
+            element_id: None,
             label: None,
             style: StyleRefinement::default(),
         }
@@ -181,8 +199,9 @@ impl CounterBadge {
         self
     }
 
-    /// Render only the dot, ignoring the count. Upstream keeps the shape but
-    /// drops the text, hence the 6px size here.
+    /// Render only the dot: the shape stays, the numeral does not. Upstream
+    /// leaves the badge childless in that mode, so a dot still shows at zero and
+    /// announces nothing unless [`Self::label`] gives it a name.
     pub fn dot(mut self, dot: bool) -> Self {
         self.dot = dot;
         self
@@ -208,9 +227,17 @@ impl CounterBadge {
         self
     }
 
-    /// Accessible name; defaults to the rendered count.
+    /// Accessible name; defaults to the rendered count. A dot has no count to
+    /// announce, so it stays decorative unless this is set.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Pin this badge's accessibility node to an explicit element id. See
+    /// [`Badge::element_id`] for when that is worth doing.
+    pub fn element_id(mut self, id: impl Into<ElementId>) -> Self {
+        self.element_id = Some(id.into());
         self
     }
 }
@@ -222,21 +249,35 @@ impl Styled for CounterBadge {
 }
 
 impl RenderOnce for CounterBadge {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = FluentTheme::global(cx);
-        let text = feedback::counter_text(self.count, self.overflow_count, self.show_zero);
-        // Upstream sets display: none; an empty element paints nothing, which
-        // is the closest this element can get without a hidden style hook.
-        if text.is_none() && !self.dot {
+        let counted = feedback::counter_text(self.count, self.overflow_count, self.show_zero);
+        // Upstream hides the badge when there is no numeral to show, except in
+        // dot mode, where the dot is the whole point.
+        if counted.is_none() && !self.dot {
             return div().into_any_element();
         }
         let size = if self.dot { BadgeSize::Tiny } else { self.size };
         let spec = feedback::badge(&theme, self.appearance, self.color, size, self.shape);
-        let text = text.map(SharedString::from);
-        let label = self.label.or_else(|| text.clone());
-        let id = label
-            .as_ref()
-            .map(|label| ElementId::Name(format!("counter-badge-{}", label.as_ref()).into()));
+        // The dot is a shape: the numeral must not reach the visual layer, and
+        // the accessible name is a separate decision.
+        let text = if self.dot {
+            None
+        } else {
+            counted.clone().map(SharedString::from)
+        };
+        let label = self.label.or_else(|| {
+            if self.dot {
+                None
+            } else {
+                counted.map(SharedString::from)
+            }
+        });
+        let id = self.element_id.or_else(|| {
+            label
+                .as_ref()
+                .map(|_| crate::identity::at("counter-badge", window))
+        });
         BadgeParts {
             spec,
             text,
@@ -309,14 +350,17 @@ impl BadgeParts {
             .when_some(second, |el, child| el.child(child))
             .refine_style(&style);
         // Badges take no focus, so the accessible identity is attached after the
-        // visual styling: the label exists for assistive tech alone.
-        match id {
-            Some(id) => el
+        // visual styling: the label exists for assistive tech alone. Any labelled
+        // badge publishes a node; an explicit id only pins which node it is, so
+        // leaving it out must not remove the node from the tree. The id has to be
+        // applied first: `role` only exists on a stateful element.
+        match (id, label) {
+            (Some(id), Some(label)) => el
                 .id(id)
                 .role(gpui::accesskit::Role::Image)
-                .aria_label(label.unwrap_or_default())
+                .aria_label(label)
                 .into_any_element(),
-            None => el.into_any_element(),
+            _ => el.into_any_element(),
         }
     }
 }
