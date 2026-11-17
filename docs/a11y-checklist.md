@@ -47,6 +47,7 @@ cargo test -p fluent-components --lib menu::scroll_tests --locked`、`--lib tabs
 | `TitleBar` 自绘按钮 | `Button` | `TitleBarLabels`（可本地化） | 不加入内容 Tab 顺序，原生系统快捷键另测 | — | 部分实现；真实屏幕阅读器/辅助技术激活未验证，见[标题栏专题](subsystems/titlebar.md) |
 | `ProgressBar` / `Spinner` | `ProgressIndicator` + `aria_label` | — | — | — | 已实现 |
 | `Link` | `Link` | — | — | 下划线 | 已实现 |
+| `Avatar` | `Image` | 名称默认是显示名（没有则首字母）+ presence 文案 + active/inactive，例如 `Ada Lovelace available active`；`Avatar::id` 覆盖默认 id；图片、首字母、Person 图标与徽标都不单独发布 | 无（纯展示，不可聚焦） | — | 已实现；AX 树断言只有一个 `role=Image` 节点；真实屏幕阅读器未验证 |
 
 ### 模态与 deferred 浮层的 AX 契约
 

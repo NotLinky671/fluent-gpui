@@ -5,6 +5,7 @@
 //! render layer only applies them.
 
 pub mod accordion;
+pub mod avatar;
 pub mod backdrop;
 pub mod button;
 pub mod dialog;

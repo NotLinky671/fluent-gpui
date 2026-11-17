@@ -10,9 +10,11 @@ use fluent_ui::gpui::{
 };
 use fluent_ui::gpui_base::input::InputState;
 use fluent_ui::{
-    Avatar, AvatarSize, Badge, BadgeAppearance, Button, ButtonAppearance, Checkbox, ControlSize,
-    Dialog, Divider, Field, Link, Menu, MenuHeader, MenuItem, Popover, ProgressBar, Radio, Sheet,
-    SheetSide, Spinner, SpinnerSize, Switch, TabItem, TabList, TextInput,
+    Avatar, AvatarActive, AvatarColor, AvatarShape, AvatarSize, Badge, BadgeAppearance, BadgeColor,
+    BadgeIconPosition, BadgeShape, BadgeSize, Button, ButtonAppearance, Checkbox, ControlSize,
+    CounterBadge, Dialog, Divider, Field, FluentIcon, Link, Menu, MenuHeader, MenuItem, Popover,
+    Presence, ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, Switch, TabItem, TabList,
+    TextInput,
 };
 
 /// One baseline fixture.
@@ -100,6 +102,18 @@ pub const FIXTURES: &[Fixture] = &[
         height: 40.0,
     },
     Fixture {
+        name: "counter-badge-overflow",
+        width: W,
+        height: 40.0,
+    },
+    // Badge carries so many variants (appearance × color × size × shape,
+    // plus icons and counters) that one matrix fixture guards them all.
+    Fixture {
+        name: "badges-matrix",
+        width: 520.0,
+        height: 300.0,
+    },
+    Fixture {
         name: "progress-40",
         width: W,
         height: 40.0,
@@ -128,6 +142,21 @@ pub const FIXTURES: &[Fixture] = &[
         name: "avatar-medium",
         width: W,
         height: 60.0,
+    },
+    Fixture {
+        name: "avatar-sizes",
+        width: 700.0,
+        height: 260.0,
+    },
+    Fixture {
+        name: "avatar-presence",
+        width: 660.0,
+        height: 100.0,
+    },
+    Fixture {
+        name: "avatar-active",
+        width: 440.0,
+        height: 110.0,
     },
     Fixture {
         name: "dialog-sheet-open",
@@ -287,7 +316,121 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
         "link-default" => Link::new("fx-link", "Learn more").into_any_element(),
         "divider-horizontal" => div().w(px(200.)).child(Divider::new()).into_any_element(),
         "badge-danger" => Badge::new("Danger")
-            .appearance(BadgeAppearance::Danger)
+            .color(BadgeColor::Danger)
+            .into_any_element(),
+        "badges-matrix" => div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(10.))
+            .p(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(Badge::new("Brand"))
+                    .child(Badge::new("Danger").color(BadgeColor::Danger))
+                    .child(Badge::new("Important").color(BadgeColor::Important))
+                    .child(Badge::new("Informative").color(BadgeColor::Informative))
+                    .child(Badge::new("Severe").color(BadgeColor::Severe))
+                    .child(Badge::new("Subtle").color(BadgeColor::Subtle))
+                    .child(Badge::new("Success").color(BadgeColor::Success))
+                    .child(Badge::new("Warning").color(BadgeColor::Warning)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(Badge::new("Filled"))
+                    .child(Badge::new("Ghost").appearance(BadgeAppearance::Ghost))
+                    .child(Badge::new("Outline").appearance(BadgeAppearance::Outline))
+                    .child(Badge::new("Tint").appearance(BadgeAppearance::Tint))
+                    .child(
+                        Badge::new("Ghost danger")
+                            .appearance(BadgeAppearance::Ghost)
+                            .color(BadgeColor::Danger),
+                    )
+                    .child(
+                        Badge::new("Tint success")
+                            .appearance(BadgeAppearance::Tint)
+                            .color(BadgeColor::Success),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(Badge::dot())
+                    .child(Badge::dot().color(BadgeColor::Success))
+                    .child(Badge::new("Small").size(BadgeSize::Small))
+                    .child(Badge::new("Medium"))
+                    .child(Badge::new("Large").size(BadgeSize::Large))
+                    .child(Badge::new("Extra large").size(BadgeSize::ExtraLarge)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(Badge::new("Circular"))
+                    .child(Badge::new("Rounded").shape(BadgeShape::Rounded))
+                    .child(
+                        Badge::new("Square")
+                            .shape(BadgeShape::Square)
+                            .appearance(BadgeAppearance::Tint),
+                    )
+                    .child(
+                        Badge::new("Small rounded")
+                            .size(BadgeSize::Small)
+                            .shape(BadgeShape::Rounded),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(Badge::new("New").icon(FluentIcon::Checkmark))
+                    .child(
+                        Badge::new("New")
+                            .icon(FluentIcon::Add)
+                            .icon_position(BadgeIconPosition::After),
+                    )
+                    .child(
+                        Badge::new("")
+                            .icon(FluentIcon::Info)
+                            .appearance(BadgeAppearance::Outline)
+                            .label("Information"),
+                    )
+                    .child(
+                        Badge::new("Tiny")
+                            .icon(FluentIcon::Checkmark)
+                            .size(BadgeSize::Small),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(CounterBadge::new(0))
+                    .child(CounterBadge::new(5))
+                    .child(CounterBadge::new(0).show_zero(true))
+                    .child(CounterBadge::new(120))
+                    .child(CounterBadge::new(7).dot(true))
+                    .child(CounterBadge::new(9).color(BadgeColor::Success)),
+            )
+            .into_any_element(),
+        // Exceeds the default 99 overflow, so the label renders "99+".
+        "counter-badge-overflow" => div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .child(CounterBadge::new(120).color(BadgeColor::Danger))
             .into_any_element(),
         "progress-40" => div()
             .w(px(200.))
@@ -344,6 +487,78 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
             .into_any_element(),
         "avatar-medium" => Avatar::new("Ada Lovelace")
             .size(AvatarSize::Medium)
+            .into_any_element(),
+        "avatar-sizes" => div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div().flex().items_end().gap(px(12.)).children(
+                    AvatarSize::ALL[..7]
+                        .iter()
+                        .map(|size| Avatar::new("Ada Lovelace").size(*size)),
+                ),
+            )
+            .child(
+                div().flex().items_end().gap(px(16.)).children(
+                    AvatarSize::ALL[7..]
+                        .iter()
+                        .map(|size| Avatar::new("Ada Lovelace").size(*size)),
+                ),
+            )
+            .into_any_element(),
+        "avatar-presence" => div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .children(
+                [
+                    (Presence::Available, "Ada Lovelace"),
+                    (Presence::Away, "Grace Hopper"),
+                    (Presence::Busy, "Alan Turing"),
+                    (Presence::DoNotDisturb, "Katherine Johnson"),
+                    (Presence::Offline, "Edsger Dijkstra"),
+                    (Presence::OutOfOffice, "Barbara Liskov"),
+                    (Presence::Unknown, "Donald Knuth"),
+                    (Presence::Blocked, "Margaret Hamilton"),
+                ]
+                .into_iter()
+                .map(|(presence, name)| {
+                    Avatar::new(name)
+                        .size(AvatarSize::ExtraLarge)
+                        .presence(presence)
+                }),
+            )
+            .into_any_element(),
+        "avatar-active" => div()
+            .flex()
+            .items_center()
+            .gap(px(24.))
+            .child(
+                Avatar::new("Ada Lovelace")
+                    .size(AvatarSize::ExtraLarge)
+                    .active(AvatarActive::Active),
+            )
+            .child(
+                Avatar::new("Grace Hopper")
+                    .size(AvatarSize::ExtraLarge)
+                    .active(AvatarActive::Inactive),
+            )
+            .child(
+                Avatar::new("Alan Turing")
+                    .size(AvatarSize::ExtraLarge)
+                    .shape(AvatarShape::Square),
+            )
+            .child(
+                Avatar::new("Katherine Johnson")
+                    .size(AvatarSize::ExtraLarge)
+                    .color(AvatarColor::Brand),
+            )
+            .child(
+                Avatar::new("Edsger Dijkstra")
+                    .size(AvatarSize::ExtraLarge)
+                    .color(AvatarColor::Colorful),
+            )
             .into_any_element(),
 
         "tabs-horizontal" => TabList::new("fx-tabs")

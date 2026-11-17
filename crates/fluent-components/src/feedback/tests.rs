@@ -7,7 +7,10 @@
 
 use std::time::Duration;
 
-use crate::feedback::{ProgressBar, Spinner, SpinnerSize};
+use crate::feedback::{
+    Badge, BadgeAppearance, BadgeColor, BadgeShape, BadgeSize, CounterBadge, ProgressBar, Spinner,
+    SpinnerSize,
+};
 use gpui::{
     AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext,
     Window, WindowHandle, div, size,
@@ -178,5 +181,128 @@ fn the_reduced_motion_bar_stays_still(cx: &mut TestAppContext) {
     assert_eq!(
         before, after,
         "reduced motion must not sweep the segment when the clock advances"
+    );
+}
+
+/// Which badge fixture the test window renders.
+enum BadgeView {
+    EveryVariant,
+    Dot,
+    ZeroCounter,
+}
+
+impl Render for BadgeView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        match self {
+            BadgeView::ZeroCounter => {
+                // A zero counter hides itself; nothing else is in the tree, so
+                // any painted quad would be the badge leaking through.
+                div().child(CounterBadge::new(0)).into_any_element()
+            }
+            BadgeView::Dot => div()
+                .flex()
+                .gap(gpui::px(8.))
+                .child(Badge::dot())
+                .into_any_element(),
+            BadgeView::EveryVariant => div()
+                .flex()
+                .flex_col()
+                .gap(gpui::px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .gap(gpui::px(8.))
+                        .child(Badge::new("Brand"))
+                        .child(Badge::new("Danger").color(BadgeColor::Danger))
+                        .child(Badge::new("Ghost").appearance(BadgeAppearance::Ghost))
+                        .child(Badge::new("Outline").appearance(BadgeAppearance::Outline))
+                        .child(Badge::new("Tint").appearance(BadgeAppearance::Tint))
+                        .child(Badge::new("Rounded").shape(BadgeShape::Rounded))
+                        .child(Badge::new("Square").shape(BadgeShape::Square))
+                        .child(Badge::new("Small").size(BadgeSize::Small))
+                        .child(Badge::new("Large").size(BadgeSize::Large))
+                        .child(Badge::new("Extra large").size(BadgeSize::ExtraLarge))
+                        .child(CounterBadge::new(120).color(BadgeColor::Danger)),
+                )
+                .into_any_element(),
+        }
+    }
+}
+
+fn open_badges(cx: &mut TestAppContext, view: BadgeView) -> WindowHandle<BadgeView> {
+    cx.update(fluent_core::gpui_compat::init_base);
+    let handle = cx.open_window(size(gpui::px(600.), gpui::px(200.)), move |_, _| view);
+    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    handle
+}
+
+/// Painted quads plus the window scale: quads are measured in device pixels, so
+/// the 6px dot only reads as 6 after dividing by the scale factor.
+fn painted_quads(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<BadgeView>,
+) -> (Vec<gpui::Quad>, f32) {
+    cx.update_window(handle.into(), |_, window, _| {
+        (window.painted_quads(), window.scale_factor())
+    })
+    .unwrap()
+}
+
+fn quad_sizes(quads: &[gpui::Quad]) -> Vec<(f32, f32)> {
+    quads
+        .iter()
+        .map(|quad| (quad.bounds.size.width.0, quad.bounds.size.height.0))
+        .collect()
+}
+
+#[gpui::test]
+fn badges_render_every_size(cx: &mut TestAppContext) {
+    let handle = open_badges(cx, BadgeView::EveryVariant);
+    let (quads, scale) = painted_quads(cx, handle);
+    let sizes = quad_sizes(&quads);
+    assert!(!sizes.is_empty(), "the badge row must paint something");
+    for height in [16.0, 20.0, 24.0, 32.0] {
+        let expected = height * scale;
+        let found = sizes
+            .iter()
+            .any(|(_, painted)| (painted - expected).abs() <= 0.5);
+        assert!(
+            found,
+            "no badge painted at {height}px (expected {expected} device px), got {sizes:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_dot_badge_paints_a_six_pixel_square(cx: &mut TestAppContext) {
+    let handle = open_badges(cx, BadgeView::Dot);
+    let (quads, scale) = painted_quads(cx, handle);
+    let sizes = quad_sizes(&quads);
+    let expected = 6.0 * scale;
+    let square = sizes
+        .iter()
+        .any(|(width, height)| (width - expected).abs() <= 1.0 && (height - expected).abs() <= 1.0);
+    assert!(
+        square,
+        "the dot badge must paint a 6px square, got {sizes:?}"
+    );
+}
+
+#[gpui::test]
+fn a_zero_counter_paints_nothing(cx: &mut TestAppContext) {
+    let handle = open_badges(cx, BadgeView::ZeroCounter);
+    let (quads, _) = painted_quads(cx, handle);
+    assert!(
+        quads.is_empty(),
+        "a hidden counter must not paint, but {} quads appeared",
+        quads.len()
     );
 }

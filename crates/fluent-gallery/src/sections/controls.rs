@@ -389,14 +389,87 @@ impl Gallery {
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(Badge::new("Brand"))
-                    .child(Badge::new("Danger").appearance(BadgeAppearance::Danger))
-                    .child(Badge::new("Success").appearance(BadgeAppearance::Success))
-                    .child(Badge::new("Warning").appearance(BadgeAppearance::Warning))
-                    .child(Badge::new("12").size(BadgeSize::Large))
-                    .child(Badge::dot().appearance(BadgeAppearance::Danger)),
+                    .flex_col()
+                    .gap(px(12.))
+                    // Every color at the default filled appearance.
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(Badge::new("Brand"))
+                            .child(Badge::new("Danger").color(BadgeColor::Danger))
+                            .child(Badge::new("Important").color(BadgeColor::Important))
+                            .child(Badge::new("Informative").color(BadgeColor::Informative))
+                            .child(Badge::new("Severe").color(BadgeColor::Severe))
+                            .child(Badge::new("Subtle").color(BadgeColor::Subtle))
+                            .child(Badge::new("Success").color(BadgeColor::Success))
+                            .child(Badge::new("Warning").color(BadgeColor::Warning)),
+                    )
+                    // The four appearances on the same color.
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(Badge::new("Filled"))
+                            .child(Badge::new("Ghost").appearance(BadgeAppearance::Ghost))
+                            .child(Badge::new("Outline").appearance(BadgeAppearance::Outline))
+                            .child(Badge::new("Tint").appearance(BadgeAppearance::Tint)),
+                    )
+                    // Six sizes: the two dot sizes carry no text.
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(Badge::dot())
+                            .child(Badge::dot().color(BadgeColor::Success))
+                            .child(Badge::new("Small").size(BadgeSize::Small))
+                            .child(Badge::new("Medium"))
+                            .child(Badge::new("Large").size(BadgeSize::Large))
+                            .child(Badge::new("Extra large").size(BadgeSize::ExtraLarge)),
+                    )
+                    // Three shapes and the icon slot on both sides.
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(Badge::new("Circular"))
+                            .child(Badge::new("Rounded").shape(BadgeShape::Rounded))
+                            .child(
+                                Badge::new("Square")
+                                    .shape(BadgeShape::Square)
+                                    .appearance(BadgeAppearance::Tint),
+                            )
+                            .child(Badge::new("New").icon(FluentIcon::Checkmark))
+                            .child(
+                                Badge::new("New")
+                                    .icon(FluentIcon::Add)
+                                    .icon_position(BadgeIconPosition::After),
+                            )
+                            .child(
+                                Badge::new("")
+                                    .icon(FluentIcon::Info)
+                                    .appearance(BadgeAppearance::Outline)
+                                    .label("Information"),
+                            ),
+                    )
+                    // Counters: hidden at zero, clamped at the overflow count,
+                    // plus the dot form.
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(CounterBadge::new(0))
+                            .child(CounterBadge::new(5))
+                            .child(CounterBadge::new(0).show_zero(true))
+                            .child(CounterBadge::new(120))
+                            .child(CounterBadge::new(120).color(BadgeColor::Danger))
+                            .child(CounterBadge::new(3).dot(true)),
+                    ),
             )
             .child(
                 div()
@@ -411,14 +484,64 @@ impl Gallery {
                     .child(ProgressBar::new(0.).indeterminate()),
             )
             .child(
+                div().flex().items_end().gap(px(8.)).children(
+                    AvatarSize::ALL
+                        .into_iter()
+                        .map(|size| Avatar::new("Ada Lovelace").size(size)),
+                ),
+            )
+            .child(
+                // Every presence state at the largest badge tier.
+                div().flex().items_center().gap(px(12.)).children(
+                    [
+                        (Presence::Available, "Ada Lovelace"),
+                        (Presence::Away, "Grace Hopper"),
+                        (Presence::Busy, "Alan Turing"),
+                        (Presence::DoNotDisturb, "Katherine Johnson"),
+                        (Presence::Offline, "Edsger Dijkstra"),
+                        (Presence::OutOfOffice, "Barbara Liskov"),
+                        (Presence::Unknown, "Donald Knuth"),
+                        (Presence::Blocked, "Margaret Hamilton"),
+                    ]
+                    .into_iter()
+                    .map(|(presence, name)| {
+                        Avatar::new(name)
+                            .size(AvatarSize::ExtraLarge)
+                            .presence(presence)
+                    }),
+                ),
+            )
+            .child(
+                // Ring, inactivity, square shape, brand and colorful.
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .child(Avatar::new("Ada Lovelace").size(AvatarSize::Small))
-                    .child(Avatar::new("Grace Hopper"))
-                    .child(Avatar::new("Alan Turing").size(AvatarSize::Large))
-                    .child(Avatar::new("Katherine Johnson").size(AvatarSize::ExtraLarge)),
+                    .gap(px(16.))
+                    .child(
+                        Avatar::new("Ada Lovelace")
+                            .size(AvatarSize::ExtraLarge)
+                            .active(AvatarActive::Active),
+                    )
+                    .child(
+                        Avatar::new("Grace Hopper")
+                            .size(AvatarSize::ExtraLarge)
+                            .active(AvatarActive::Inactive),
+                    )
+                    .child(
+                        Avatar::new("Alan Turing")
+                            .size(AvatarSize::ExtraLarge)
+                            .shape(AvatarShape::Square),
+                    )
+                    .child(
+                        Avatar::new("Katherine Johnson")
+                            .size(AvatarSize::ExtraLarge)
+                            .color(AvatarColor::Brand),
+                    )
+                    .child(
+                        Avatar::new("Edsger Dijkstra")
+                            .size(AvatarSize::ExtraLarge)
+                            .color(AvatarColor::Colorful),
+                    ),
             )
             .child(
                 div()

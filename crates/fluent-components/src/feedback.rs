@@ -1,28 +1,43 @@
-//! Fluent 2 `Badge`, `ProgressBar` and `Avatar`.
+//! Fluent 2 `Badge`, `ProgressBar`, `Spinner` and the tooltip surfaces.
 
 use fluent_core::gpui_compat::StyledExt as _;
 use std::time::{Duration, Instant};
 
+use crate::Icon;
 use fluent_core::gpui_compat::{
     App, Context, IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StyleRefinement,
     Styled, Window, div, px, relative,
 };
 use fluent_core::spec::feedback::{
-    self, AvatarSize, BadgeAppearance, BadgeSize, ProgressAppearance, SpinnerSize,
+    self, BadgeAppearance, BadgeColor, BadgeShape, BadgeSize, ProgressAppearance, SpinnerSize,
 };
+use fluent_icons::FluentIcon;
 use fluent_theme::FluentTheme;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyView, AppContext as _, ElementId, InteractiveElement as _, PathBuilder, Render,
+    AnyElement, AnyView, AppContext as _, ElementId, InteractiveElement as _, PathBuilder, Render,
     StatefulInteractiveElement as _, canvas, point,
 };
+
+/// Where a badge's icon sits relative to its text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BadgeIconPosition {
+    #[default]
+    Before,
+    After,
+}
 
 /// A Fluent 2 badge.
 #[derive(IntoElement)]
 pub struct Badge {
     text: Option<SharedString>,
     appearance: BadgeAppearance,
+    color: BadgeColor,
     size: BadgeSize,
+    shape: BadgeShape,
+    icon: Option<FluentIcon>,
+    icon_position: BadgeIconPosition,
+    label: Option<SharedString>,
     style: StyleRefinement,
 }
 
@@ -30,16 +45,24 @@ impl Badge {
     pub fn new(text: impl Into<SharedString>) -> Self {
         Self {
             text: Some(text.into()),
-            appearance: BadgeAppearance::Brand,
+            appearance: BadgeAppearance::Filled,
+            color: BadgeColor::Brand,
             size: BadgeSize::Medium,
+            shape: BadgeShape::Circular,
+            icon: None,
+            icon_position: BadgeIconPosition::Before,
+            label: None,
             style: StyleRefinement::default(),
         }
     }
 
-    /// A badge with no text, e.g. a status dot.
+    /// A badge with no text: the 6px dot size upstream draws for status
+    /// indicators. It is a shape, not a counter, so a value-less badge cannot
+    /// announce a number.
     pub fn dot() -> Self {
         Self {
             text: None,
+            size: BadgeSize::Tiny,
             ..Self::new("")
         }
     }
@@ -49,8 +72,38 @@ impl Badge {
         self
     }
 
+    pub fn color(mut self, color: BadgeColor) -> Self {
+        self.color = color;
+        self
+    }
+
     pub fn size(mut self, size: BadgeSize) -> Self {
         self.size = size;
+        self
+    }
+
+    pub fn shape(mut self, shape: BadgeShape) -> Self {
+        self.shape = shape;
+        self
+    }
+
+    /// A decorative icon rendered at the size's icon slot (6px on the dot
+    /// sizes up to 20px on extra-large), before or after the text. Icon-only
+    /// badges need a label so the meaning is not carried by the glyph alone.
+    pub fn icon(mut self, icon: FluentIcon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn icon_position(mut self, icon_position: BadgeIconPosition) -> Self {
+        self.icon_position = icon_position;
+        self
+    }
+
+    /// Accessible name announced by assistive technology. Badges never take
+    /// focus, so this is the only way their text reaches a screen reader.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
         self
     }
 }
@@ -64,21 +117,207 @@ impl Styled for Badge {
 impl RenderOnce for Badge {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = FluentTheme::global(cx);
-        let spec = feedback::badge(&theme, self.appearance, self.size);
-        div()
+        let spec = feedback::badge(&theme, self.appearance, self.color, self.size, self.shape);
+        let text = self.text.filter(|text| !text.is_empty());
+        let id = self
+            .label
+            .as_ref()
+            .map(|label| ElementId::Name(format!("badge-{}", label.as_ref()).into()));
+        BadgeParts {
+            spec,
+            text,
+            icon: self.icon,
+            icon_position: self.icon_position,
+            id,
+            label: self.label,
+            style: self.style,
+        }
+        .render(&theme)
+    }
+}
+
+/// A Fluent 2 counter badge: the numeral form, hiding itself at zero and
+/// clamping at the overflow count ("99+").
+#[derive(IntoElement)]
+pub struct CounterBadge {
+    count: u32,
+    overflow_count: u32,
+    show_zero: bool,
+    dot: bool,
+    appearance: BadgeAppearance,
+    color: BadgeColor,
+    size: BadgeSize,
+    shape: BadgeShape,
+    label: Option<SharedString>,
+    style: StyleRefinement,
+}
+
+impl CounterBadge {
+    pub fn new(count: u32) -> Self {
+        Self {
+            count,
+            overflow_count: 99,
+            show_zero: false,
+            dot: false,
+            appearance: BadgeAppearance::Filled,
+            color: BadgeColor::Brand,
+            size: BadgeSize::Medium,
+            shape: BadgeShape::Circular,
+            label: None,
+            style: StyleRefinement::default(),
+        }
+    }
+
+    /// Largest count shown verbatim; anything above renders as
+    /// "overflow_count+".
+    pub fn overflow_count(mut self, overflow_count: u32) -> Self {
+        self.overflow_count = overflow_count;
+        self
+    }
+
+    /// Render the zero state instead of hiding it.
+    pub fn show_zero(mut self, show_zero: bool) -> Self {
+        self.show_zero = show_zero;
+        self
+    }
+
+    /// Render only the dot, ignoring the count. Upstream keeps the shape but
+    /// drops the text, hence the 6px size here.
+    pub fn dot(mut self, dot: bool) -> Self {
+        self.dot = dot;
+        self
+    }
+
+    pub fn appearance(mut self, appearance: BadgeAppearance) -> Self {
+        self.appearance = appearance;
+        self
+    }
+
+    pub fn color(mut self, color: BadgeColor) -> Self {
+        self.color = color;
+        self
+    }
+
+    pub fn size(mut self, size: BadgeSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn shape(mut self, shape: BadgeShape) -> Self {
+        self.shape = shape;
+        self
+    }
+
+    /// Accessible name; defaults to the rendered count.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+}
+
+impl Styled for CounterBadge {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl RenderOnce for CounterBadge {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = FluentTheme::global(cx);
+        let text = feedback::counter_text(self.count, self.overflow_count, self.show_zero);
+        // Upstream sets display: none; an empty element paints nothing, which
+        // is the closest this element can get without a hidden style hook.
+        if text.is_none() && !self.dot {
+            return div().into_any_element();
+        }
+        let size = if self.dot { BadgeSize::Tiny } else { self.size };
+        let spec = feedback::badge(&theme, self.appearance, self.color, size, self.shape);
+        let text = text.map(SharedString::from);
+        let label = self.label.or_else(|| text.clone());
+        let id = label
+            .as_ref()
+            .map(|label| ElementId::Name(format!("counter-badge-{}", label.as_ref()).into()));
+        BadgeParts {
+            spec,
+            text,
+            icon: None,
+            icon_position: BadgeIconPosition::Before,
+            id,
+            label,
+            style: self.style,
+        }
+        .render(&theme)
+    }
+}
+
+/// The resolved pieces of one badge, shared by `Badge` and `CounterBadge`.
+struct BadgeParts {
+    spec: feedback::BadgeSpec,
+    text: Option<SharedString>,
+    icon: Option<FluentIcon>,
+    icon_position: BadgeIconPosition,
+    id: Option<ElementId>,
+    label: Option<SharedString>,
+    style: StyleRefinement,
+}
+
+impl BadgeParts {
+    /// Renders a resolved badge. Shared by Badge and CounterBadge so the two
+    /// cannot drift in padding, radius or icon spacing.
+    fn render(self, theme: &FluentTheme) -> AnyElement {
+        let Self {
+            spec,
+            text,
+            icon,
+            icon_position,
+            id,
+            label,
+            style,
+        } = self;
+        // Upstream fills the icon slot from the font-size; here the slot size is
+        // explicit so the SVG box matches the size table instead of the text.
+        let icon = icon.map(|icon| Icon::new(icon).size(spec.icon_size).into_any_element());
+        let text = text.map(|text| text.into_any_element());
+
+        let mut el = div()
+            .flex()
+            .items_center()
+            .justify_center()
             .h(spec.height)
-            .min_w(spec.min_width)
-            .px(spec.padding_x)
-            .rounded(px(10000.))
+            .rounded(spec.radius)
+            .border(spec.border_width)
+            .border_color(spec.border)
             .bg(spec.background)
             .text_color(spec.foreground)
             .text_size(spec.font_size)
             .line_height(spec.height)
-            .flex()
-            .items_center()
-            .justify_center()
-            .when_some(self.text, |el, text| el.child(text))
-            .refine_style(&self.style)
+            .font_weight(theme.tokens().font_weight.semibold)
+            .px(spec.padding_x);
+        el = match spec.width {
+            Some(width) => el.w(width),
+            None => el.min_w(spec.min_width),
+        };
+        if icon.is_some() {
+            el = el.gap(spec.icon_gap);
+        }
+        let (first, second) = match icon_position {
+            BadgeIconPosition::Before => (icon, text),
+            BadgeIconPosition::After => (text, icon),
+        };
+        let el = el
+            .when_some(first, |el, child| el.child(child))
+            .when_some(second, |el, child| el.child(child))
+            .refine_style(&style);
+        // Badges take no focus, so the accessible identity is attached after the
+        // visual styling: the label exists for assistive tech alone.
+        match id {
+            Some(id) => el
+                .id(id)
+                .role(gpui::accesskit::Role::Image)
+                .aria_label(label.unwrap_or_default())
+                .into_any_element(),
+            None => el.into_any_element(),
+        }
     }
 }
 
@@ -388,55 +627,9 @@ fn spinner_element_id(size: SpinnerSize, label: Option<&SharedString>) -> Elemen
     ElementId::Name(name.into())
 }
 
-/// A Fluent 2 avatar showing initials.
-#[derive(IntoElement)]
-pub struct Avatar {
-    name: SharedString,
-    size: AvatarSize,
-    style: StyleRefinement,
-}
-
-impl Avatar {
-    pub fn new(name: impl Into<SharedString>) -> Self {
-        Self {
-            name: name.into(),
-            size: AvatarSize::Medium,
-            style: StyleRefinement::default(),
-        }
-    }
-
-    pub fn size(mut self, size: AvatarSize) -> Self {
-        self.size = size;
-        self
-    }
-}
-
-impl Styled for Avatar {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
-
-impl RenderOnce for Avatar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = FluentTheme::global(cx);
-        let spec = feedback::avatar(&theme, self.size);
-        let initials = initials(&self.name);
-        div()
-            .size(spec.size)
-            .rounded(px(10000.))
-            .bg(spec.background)
-            .text_color(spec.foreground)
-            .text_size(spec.font_size)
-            .font_weight(theme.tokens().font_weight.semibold)
-            .line_height(spec.size)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(initials)
-            .refine_style(&self.style)
-    }
-}
+/// The Fluent 2 avatar lives in [`crate::avatar`]; the re-export keeps the old
+/// `feedback::Avatar` path working.
+pub use crate::avatar::Avatar;
 
 /// The Fluent tooltip surface. Rendered by [`TooltipView`] and reusable as a
 /// static preview.
@@ -497,23 +690,6 @@ pub fn tooltip(
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     move |_, cx| cx.new(|_| TooltipView { text: text.clone() }).into()
-}
-
-/// First letter of the first and last words, uppercased.
-fn initials(name: &str) -> SharedString {
-    let words: Vec<&str> = name.split_whitespace().collect();
-    let text = match (words.first(), words.last()) {
-        (Some(first), Some(last)) if words.len() > 1 => {
-            format!(
-                "{}{}",
-                first.chars().next().unwrap_or(' '),
-                last.chars().next().unwrap_or(' ')
-            )
-        }
-        (Some(only), _) => only.chars().take(1).collect(),
-        _ => String::new(),
-    };
-    text.to_uppercase().into()
 }
 
 #[cfg(test)]
