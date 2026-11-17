@@ -38,6 +38,7 @@ cargo test -p fluent-components --lib menu::scroll_tests --locked`、`--lib tabs
 | `MenuDropdown` | 继承 `Menu` | 继承，真实 Popover 面板 | 同上 + Esc/Tab | — | 已实现；模态内打开时按 owner 挂到模态子树 |
 | `ContextMenu` | 同 `Menu`（面板 `Role::Menu`，行 `Role::MenuItem`），区域层无 role | 面板名默认 `Menu`，可用 `accessibility_label`；**没有“右键菜单”语义，也没有键盘唤起** | 面板内方向键/Enter/Esc 同 `Menu`；唤起只支持指针 | 同 `Menu` | 打开时面板拿走键盘、关闭归还；真实屏幕阅读器未验证 |
 | `Accordion` / `AccordionItem` | 标题 `Role::Button` + `aria_expanded`，面板 `Role::Group` | 标题文字即名称；没有 `aria-controls` | 每个可用标题独立 Tab stop；`Enter`/`Space` 走 GPUI 点击激活；`↑`/`↓`/`Home`/`End` 移动焦点、不切换、跳过禁用 | `focus_visible` + 2px `strokeFocus2` 内描边，鼠标不出环 | 打开集合受控/非受控；真实屏幕阅读器未验证 |
+| `Breadcrumb` / `BreadcrumbItem` | 外层 `Role::Navigation`、列表 `Role::List`、每条一个 `Role::ListItem`、可点条目 `Role::Link`；分隔符容器 `aria_hidden(true)` | 导航的 `aria_label` 默认 `Breadcrumb`（可用 `accessibility_label` 覆盖），条目名称取文字；**没有 `aria_current`**，当前项对读屏是普通文本 | 每个可点条目独立 Tab stop；当前项与禁用项不聚焦、不响应点击 | `focus_visible` + 2px `strokeFocus2` 内描边 | 无内部状态；真实屏幕阅读器未验证 |
 | `TabList` / `Tab` | `TabList` / `Tab` + `aria_selected` | 无 label | 方向键/Home/End | 选中指示条；聚焦不加外框 | 已实现（模型差异见缺口 2） |
 | `Popover` | 无 role（容器） | — | Esc/外部点击 | — | 非模态；不隐藏背景，也不得当作模态处理 |
 | `Dialog` | 宿主 `Role::Dialog`（`AlertDialog` 为 `Role::AlertDialog`） | 宿主 `aria_modal(true)`；名称默认取 `title` 文本，`accessibility_label` 覆盖，`title_element` 不提供名称；不同 Dialog 使用不同 host id | 主机焦点陷阱 + Enter/Esc | 卡片内 | 已实现；打开时 AX 树只保留最上层模态子树，背景节点消失，关闭恢复；模态内 deferred popup 按 owner reparent |
@@ -72,6 +73,7 @@ cargo test -p fluent-components --lib menu::scroll_tests --locked`、`--lib tabs
 9. **触发按钮没有“弹出菜单”语义**。本版 `accesskit 0.24.1` 的 `Role` 没有 `MenuButton`，`div` 也没有 `aria_haspopup`／`aria_expanded` 的调用点，因此 `MenuTrigger` 只能发布普通按钮角色与标签：屏幕阅读器不会知道它开菜单，也不知道菜单是否展开。可用 `accessibility_label` 让名称至少说明用途。
 10. **右键菜单没有键盘唤起**。`ContextMenu` 只在区域层监听右键；Shift+F10 与 Apps 键尚未接线，键盘用户无法打开它。本版 `accesskit` 也没有表达“这是上下文菜单”的角色。
 11. **头像组的溢出面板没有焦点陷阱**。面板里只有静态文本行，没有可聚焦控件；`Popover` 的陷阱在没有可聚焦子项时会把焦点困在面板容器（容器不加入 Tab 序列），因此没有启用。键盘用户可以在触发器上按 `Esc` 关闭，但 `Tab` 会离开面板且不关闭它。
+12. **当前页没有 `aria_current`**。`Breadcrumb` 的当前项只能靠字重与“不可聚焦”表达；`gpui::Div` 在本快照没有 `aria_current`/`aria_disabled` 构装方法，读屏会把当前页当普通文本念。等 GPUI 提供对应 API 后在 `BreadcrumbItem::current` 里接上
 
 ## 键盘与焦点归还（已回归入口）
 

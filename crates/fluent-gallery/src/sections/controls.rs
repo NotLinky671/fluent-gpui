@@ -380,6 +380,34 @@ impl Gallery {
         accordion_section.into_any_element()
     }
 
+    pub(crate) fn breadcrumb_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let trail = |id: &'static str, size: BreadcrumbSize| {
+            Breadcrumb::new(id)
+                .size(size)
+                .item(BreadcrumbItem::new("Home").on_click(|_, _| ()))
+                .item(BreadcrumbItem::new("Projects").icon(FluentIcon::Home))
+                .item(BreadcrumbItem::new("Fluent").current())
+        };
+
+        let breadcrumb_section = div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .p(px(16.))
+            .child(trail("gallery-breadcrumb-small", BreadcrumbSize::Small))
+            .child(trail("gallery-breadcrumb-medium", BreadcrumbSize::Medium))
+            .child(trail("gallery-breadcrumb-large", BreadcrumbSize::Large))
+            .child(
+                // A disabled crumb keeps its place but takes no focus or click.
+                Breadcrumb::new("gallery-breadcrumb-disabled")
+                    .item(BreadcrumbItem::new("Home").on_click(|_, _| ()))
+                    .item(BreadcrumbItem::new("Archived").disabled(true))
+                    .item(BreadcrumbItem::new("Report").current()),
+            );
+
+        let _ = cx;
+        breadcrumb_section.into_any_element()
+    }
     pub(crate) fn feedback_section(&mut self) -> AnyElement {
         let feedback_section = div()
             .flex()

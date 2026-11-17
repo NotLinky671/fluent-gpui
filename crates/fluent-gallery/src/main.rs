@@ -20,13 +20,13 @@ use fluent_ui::prelude::*;
 use fluent_ui::{
     Accordion, AccordionItem, AccordionSize, AlertDialog, Appearance, Avatar, AvatarActive,
     AvatarColor, AvatarGroup, AvatarGroupLayout, AvatarShape, AvatarSize, Badge, BadgeAppearance,
-    BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Button, ButtonAppearance, ButtonShape,
-    Checkbox, ContextMenu, ControlSize, CounterBadge, Dialog, Divider, Field, FluentIcon,
-    FluentRoot, FluentTheme, FontMode, InputAppearance, Link, Menu, MenuDropdown, MenuGroup,
-    MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio, MenuTrigger, Popover, Presence,
-    ProgressAppearance, ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, Switch,
-    TabItem, TabList, TextInput, Textarea, TextareaAppearance, TitleBar, TooltipSurface,
-    ValidationMessage, WindowBackdrop,
+    BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb, BreadcrumbItem,
+    BreadcrumbSize, Button, ButtonAppearance, ButtonShape, Checkbox, ContextMenu, ControlSize,
+    CounterBadge, Dialog, Divider, Field, FluentIcon, FluentRoot, FluentTheme, FontMode,
+    InputAppearance, Link, Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox,
+    MenuItemRadio, MenuTrigger, Popover, Presence, ProgressAppearance, ProgressBar, Radio, Sheet,
+    SheetSide, Spinner, SpinnerSize, Switch, TabItem, TabList, TextInput, Textarea,
+    TextareaAppearance, TitleBar, TooltipSurface, ValidationMessage, WindowBackdrop,
 };
 
 const APPEARANCES: [ButtonAppearance; 5] = [
@@ -205,6 +205,7 @@ impl Render for Gallery {
         // Accordion: single, multiple and small, so the three open-item rules
         // are visible side by side.
         let accordion_section = self.accordion_section(cx);
+        let breadcrumb_section = self.breadcrumb_section(cx);
         let feedback_section = self.feedback_section();
         let dialog_section = self.dialog_section(cx, &theme);
         let sheet_section = self.sheet_section(cx, &theme);
@@ -246,6 +247,9 @@ impl Render for Gallery {
         }
         if want("accordion") {
             sections.push(accordion_section.into_any_element());
+        }
+        if want("breadcrumb") {
+            sections.push(breadcrumb_section.into_any_element());
         }
         if want("dialog") {
             sections.push(dialog_section.into_any_element());

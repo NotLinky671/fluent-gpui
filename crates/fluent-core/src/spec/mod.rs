@@ -8,6 +8,7 @@ pub mod accordion;
 pub mod avatar;
 pub mod avatar_group;
 pub mod backdrop;
+pub mod breadcrumb;
 pub mod button;
 pub mod dialog;
 pub mod feedback;

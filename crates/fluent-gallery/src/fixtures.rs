@@ -11,10 +11,11 @@ use fluent_ui::gpui::{
 use fluent_ui::gpui_base::input::InputState;
 use fluent_ui::{
     Avatar, AvatarActive, AvatarColor, AvatarGroup, AvatarGroupLayout, AvatarShape, AvatarSize,
-    Badge, BadgeAppearance, BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Button,
-    ButtonAppearance, Checkbox, ControlSize, CounterBadge, Dialog, Divider, Field, FluentIcon,
-    Link, Menu, MenuHeader, MenuItem, Popover, Presence, ProgressBar, Radio, Sheet, SheetSide,
-    Spinner, SpinnerSize, Switch, TabItem, TabList, TextInput,
+    Badge, BadgeAppearance, BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb,
+    BreadcrumbItem, BreadcrumbSize, Button, ButtonAppearance, Checkbox, ControlSize, CounterBadge,
+    Dialog, Divider, Field, FluentIcon, Link, Menu, MenuHeader, MenuItem, Popover, Presence,
+    ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, Switch, TabItem, TabList,
+    TextInput,
 };
 
 /// One baseline fixture.
@@ -127,6 +128,11 @@ pub const FIXTURES: &[Fixture] = &[
         name: "tabs-vertical",
         width: 220.0,
         height: 140.0,
+    },
+    Fixture {
+        name: "breadcrumb-medium",
+        width: 420.0,
+        height: 96.0,
     },
     Fixture {
         name: "menu-panel",
@@ -617,6 +623,24 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
             .tab(TabItem::new("fx-vtab-a", "Overview"))
             .tab(TabItem::new("fx-vtab-b", "Activity"))
             .tab(TabItem::new("fx-vtab-c", "Settings"))
+            .into_any_element(),
+        "breadcrumb-medium" => div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                Breadcrumb::new("fx-breadcrumb")
+                    .item(BreadcrumbItem::new("Home").on_click(|_, _| ()))
+                    .item(BreadcrumbItem::new("Projects").icon(FluentIcon::Home))
+                    .item(BreadcrumbItem::new("Fluent design").current()),
+            )
+            .child(
+                Breadcrumb::new("fx-breadcrumb-small")
+                    .size(BreadcrumbSize::Small)
+                    .item(BreadcrumbItem::new("Home").on_click(|_, _| ()))
+                    .item(BreadcrumbItem::new("Archive").disabled(true))
+                    .item(BreadcrumbItem::new("Report").current()),
+            )
             .into_any_element(),
         "menu-panel" => Menu::new("fx-menu")
             .header(MenuHeader::new("Actions"))
