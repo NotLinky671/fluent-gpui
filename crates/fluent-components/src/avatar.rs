@@ -272,13 +272,17 @@ impl RenderOnce for Avatar {
 
 /// The badge: a page-coloured ring around a status disc, with the glyph inside.
 ///
-/// Upstream carves the avatar behind the badge with a radial-gradient mask; this
-/// snapshot has no mask, so the 1px ring stands in for the gap. The visible
-/// difference is that the gap does not scale with [AvatarBadgeSpec::gap].
+/// Upstream carves a notch of `badgeRadius + badgeGap` out of the avatar with a
+/// radial-gradient mask and lets the page show through it, while the badge disc
+/// itself keeps `badgeRadius`. This snapshot has no mask, so the same ring is
+/// painted behind the badge in the page colour: the footprint grows by
+/// [AvatarBadgeSpec::gap] on every side and the visible gap is exactly that
+/// width, 1px below 64px avatars and 2px from 64px up.
 fn render_badge(theme: &FluentTheme, badge: AvatarBadgeSpec) -> AnyElement {
     let tokens = theme.tokens();
-    let ring = tokens.stroke_width.thin;
-    let inner = px(f32::from(badge.diameter) - 2.0 * f32::from(ring));
+    let gap = badge.gap;
+    let edge = tokens.stroke_width.thin;
+    let footprint = px(f32::from(badge.diameter) + 2.0 * f32::from(gap));
     let ink = if badge.hollow {
         badge.color
     } else {
@@ -287,14 +291,14 @@ fn render_badge(theme: &FluentTheme, badge: AvatarBadgeSpec) -> AnyElement {
 
     let disc = if badge.hollow {
         div()
-            .size(inner)
+            .size(badge.diameter)
             .rounded(tokens.radius.circular)
             .bg(tokens.color.neutral_background_1)
-            .border(ring)
+            .border(edge)
             .border_color(badge.color)
     } else {
         div()
-            .size(inner)
+            .size(badge.diameter)
             .rounded(tokens.radius.circular)
             .bg(badge.color)
     };
@@ -306,8 +310,8 @@ fn render_badge(theme: &FluentTheme, badge: AvatarBadgeSpec) -> AnyElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(f32::from(inner) * 0.72))
-                .line_height(inner)
+                .text_size(px(f32::from(badge.diameter) * 0.72))
+                .line_height(badge.diameter)
                 .text_color(ink)
                 .font_weight(tokens.font_weight.bold)
                 .child("?"),
@@ -318,12 +322,12 @@ fn render_badge(theme: &FluentTheme, badge: AvatarBadgeSpec) -> AnyElement {
 
     div()
         .absolute()
-        .bottom(px(0.))
-        .right(px(0.))
-        .size(badge.diameter)
+        .bottom(px(-f32::from(gap)))
+        .right(px(-f32::from(gap)))
+        .size(footprint)
         .rounded(tokens.radius.circular)
         .bg(tokens.color.neutral_background_1)
-        .p(ring)
+        .p(gap)
         .child(disc)
         .into_any_element()
 }

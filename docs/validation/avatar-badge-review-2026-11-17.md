@@ -114,6 +114,44 @@ cargo test -p fluent-gallery --features screenshot --test baselines --locked   3
 
 此次变更保留了修复开始前已有的 Unicode、圆点、方形外环修复及其图片，不创建提交。AX 树测试不是实际辅助技术朗读的验证；macOS、Linux 与真实屏幕阅读器本轮未验证。
 
+## 6. 徽标与头像之间没有白色间隔
+
+**现象**：官网头像的 presence 小圆与头像大圆之间露出一圈页面底色，我们的小圆直接贴在大圆上（用户提供的对照图）。
+
+**根因**：`render_badge` 把页面色环画在**徽标直径内部**——外层容器就是 `badge.diameter`，`padding` 只有 `strokeWidthThin`（1px），内层圆盘再减去两侧各 1px。于是状态圆盘只有 26px（应为 28px），间隔挤在徽标自己的 28px 里；`AvatarBadgeSpec.gap` 一直被记录却从未参与渲染，64px 起本该有的 2px 间隔也永远是 1px。
+
+**上游依据**（`@fluentui/react-avatar@9.11.10/lib/components/Avatar/useAvatarStyles.styles.js`）：
+
+```css
+/* 头像本体（图片、首字母、图标，以及 active 环）都带同一张遮罩 */
+mask-image: radial-gradient(circle at bottom <badgeRadius> <align> <badgeRadius>,
+  transparent calc(<badgeRadius> + <badgeGap> - 0.25px),
+  white    calc(<badgeRadius> + <badgeGap> + 0.25px));
+```
+
+即洞的半径是 `badgeRadius + badgeGap`，露出的是页面底色；徽标圆盘本身仍是 `2 * badgeRadius`。`badgeGap` 在 64px 以下的档位是 `strokeWidthThin`（1px），`large` / `extra-large` 档是 `strokeWidthThick`（2px）。
+
+**修法**：本版 GPUI 没有 mask API，改为在徽标后面先画一圈页面色环：外层直径 = `badge.diameter + 2 * badge.gap`，`padding` = `badge.gap`，定位按 `badge.gap` 向外让开（`bottom/right: -gap`），内层圆盘回到完整的 `badge.diameter`。效果与上游一致的地方：间隔宽度、圆盘直径、贴角位置；不一致的地方：环盖住图片像素而不是真的删掉，且没有上游那 0.25px 的渐变羽化。
+
+**回归**：
+
+| 测试 | 断言 |
+|---|---|
+| `avatar::tests::the_badge_paints_a_page_gap_as_wide_as_the_fluent_badge_gap` | 96px 头像（徽标 28 / 间隙 2）画 28px 圆盘 + 32px 页面环；40px 头像（12 / 1）画 12px 圆盘 + 14px 环；两者圆盘都要在环里居中 |
+| `avatar::tests::a_presence_badge_sits_in_the_bottom_right_corner` | 96px 头像：页面环 32px、圆盘 28px、仍贴右下角（`disc.x + 96 - 28 - 2`） |
+| `avatar::tests::an_offline_badge_is_hollow` | 空心徽标是 28px 描边圆盘 |
+
+**旧实现上的失败证据**（`target/breakage_badge_gap.py` 把 `render_badge` 改回"环在直径内部"的写法，只跑 `avatar::tests`）：
+
+| 失败测试 | 报错 |
+|---|---|
+| `the_badge_paints_a_page_gap_as_wide_as_the_fluent_badge_gap` | `a 28px badge needs a 32px page gap` |
+| `a_presence_badge_sits_in_the_bottom_right_corner` | `a 96px avatar needs a 32px badge gap` |
+| `an_offline_badge_is_hollow` | `an offline badge must be a stroked 28px disc` |
+
+**基线与原生**：`light-avatar-presence` 重录，差异 3782 px（2.547%），其余 29 张不变；真窗口截图 `target/avatar-gap-native.png` 上八种 presence 都能看到灰色头像与彩色徽标之间的页面色间隔，与用户给的官网对照图一致。
+
+**检查**：`cargo test -p fluent-components --lib avatar::` 13 passed；`cargo test -p fluent-gallery --features screenshot --test baselines` 3 passed（30 张）。
 ## 未验证
 
 - 真实屏幕阅读器对"同文案两个徽标各自朗读"的表现（本机 `AXIsProcessTrusted()` 为 false）。

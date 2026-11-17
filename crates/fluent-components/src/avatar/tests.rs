@@ -234,11 +234,11 @@ fn a_presence_badge_sits_in_the_bottom_right_corner(cx: &mut TestAppContext) {
         .expect("the avatar disc");
     let ring = quads
         .iter()
-        .find(|quad| quad.bg.is_some_and(|bg| same_color(bg, page)) && (quad.w - 28.0).abs() < 0.5)
-        .unwrap_or_else(|| panic!("a 96px avatar needs a 28px badge ring, painted: {quads:?}"));
+        .find(|quad| quad.bg.is_some_and(|bg| same_color(bg, page)) && (quad.w - 32.0).abs() < 0.5)
+        .unwrap_or_else(|| panic!("a 96px avatar needs a 32px badge gap, painted: {quads:?}"));
     assert!(
-        (ring.x - (disc.x + 96.0 - 28.0)).abs() < 0.5
-            && (ring.y - (disc.y + 96.0 - 28.0)).abs() < 0.5,
+        (ring.x - (disc.x + 96.0 - 28.0 - 2.0)).abs() < 0.5
+            && (ring.y - (disc.y + 96.0 - 28.0 - 2.0)).abs() < 0.5,
         "the badge must hug the bottom-right corner: disc at ({}, {}), badge at ({}, {})",
         disc.x,
         disc.y,
@@ -249,8 +249,8 @@ fn a_presence_badge_sits_in_the_bottom_right_corner(cx: &mut TestAppContext) {
         quads
             .iter()
             .any(|quad| quad.bg.is_some_and(|bg| same_color(bg, green))
-                && (quad.w - 26.0).abs() < 0.5),
-        "the available badge must paint its 26px green disc, painted: {quads:?}"
+                && (quad.w - 28.0).abs() < 0.5),
+        "the available badge must paint its 28px green disc, painted: {quads:?}"
     );
 }
 
@@ -267,10 +267,77 @@ fn an_offline_badge_is_hollow(cx: &mut TestAppContext) {
     let quads = quads(cx, handle);
     assert!(
         quads.iter().any(|quad| {
-            quad.border > 0.0 && quad.border_color == neutral && (quad.w - 26.0).abs() < 0.5
+            quad.border > 0.0 && quad.border_color == neutral && (quad.w - 28.0).abs() < 0.5
         }),
-        "an offline badge must be a stroked 26px disc, painted: {quads:?}"
+        "an offline badge must be a stroked 28px disc, painted: {quads:?}"
     );
+}
+
+struct BadgeSizeView {
+    avatar: AvatarSize,
+    presence: Presence,
+}
+
+impl Render for BadgeSizeView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().p(px(8.)).child(
+            Avatar::new("Ada Lovelace")
+                .size(self.avatar)
+                .presence(self.presence),
+        )
+    }
+}
+
+/// The page shows through a ring of `badgeGap` around the badge, so the painted
+/// page disc is the badge diameter plus twice that gap, at every size.
+#[gpui::test]
+fn the_badge_paints_a_page_gap_as_wide_as_the_fluent_badge_gap(cx: &mut TestAppContext) {
+    let theme = FluentTheme::web_light();
+    let page = theme.tokens().color.neutral_background_1;
+    let green = theme.tokens().color.palette_light_green_foreground_3;
+
+    for (avatar, badge, gap) in [
+        (AvatarSize::Size96, 28.0, 2.0),
+        (AvatarSize::Size40, 12.0, 1.0),
+    ] {
+        let handle = open(
+            cx,
+            BadgeSizeView {
+                avatar,
+                presence: Presence::Available,
+            },
+        );
+        let quads = quads(cx, handle);
+        let disc = quads
+            .iter()
+            .find(|quad| quad.bg.is_some_and(|bg| same_color(bg, green)))
+            .unwrap_or_else(|| panic!("a {badge}px badge disc, painted: {quads:?}"));
+        let gap_quad = quads
+            .iter()
+            .find(|quad| {
+                quad.bg.is_some_and(|bg| same_color(bg, page))
+                    && (quad.w - (badge + 2.0 * gap)).abs() < 0.5
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "a {badge}px badge needs a {}px page gap, painted: {quads:?}",
+                    badge + 2.0 * gap
+                )
+            });
+        assert!(
+            (disc.w - badge).abs() < 0.5,
+            "{avatar:?} must paint a {badge}px disc, got {}",
+            disc.w
+        );
+        assert!(
+            (disc.x - (gap_quad.x + gap)).abs() < 0.5 && (disc.y - (gap_quad.y + gap)).abs() < 0.5,
+            "{avatar:?} must centre its disc inside the gap: disc at ({}, {}), gap at ({}, {})",
+            disc.x,
+            disc.y,
+            gap_quad.x,
+            gap_quad.y
+        );
+    }
 }
 
 struct InitialsView {
