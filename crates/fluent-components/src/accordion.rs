@@ -9,10 +9,10 @@
 //! component renders a `<button>` per header; arrow keys move focus without
 //! toggling, Enter and Space toggle.
 //!
-//! One upstream detail is adapted, recorded in
-//! `docs/validation/accordion-2026-11-17.md`: the chevron is swapped between
-//! `ChevronRight` and `ChevronDown` instead of being rotated, because this GPUI
-//! snapshot has no element transform.
+//! The chevron keeps its `ChevronRight` glyph and turns a quarter turn, the way
+//! `expandIconPosition="start"` does upstream. GPUI has no transform on layout
+//! elements, but its `svg` element takes a rotation matrix, so the rotation
+//! lives on the icon rather than on the row.
 //!
 //! The panel itself animates the way `Collapse` does: 200 ms of height and
 //! opacity on `curveEasyEaseMax`, measured against the content, and the content
@@ -218,6 +218,27 @@ struct PanelMotion {
     measured: Option<f32>,
 }
 
+/// One chevron's running quarter turn.
+///
+/// Upstream animates the same `ChevronRight` glyph through a 90° `ease-out`
+/// transform; the glyph never changes. The clock only runs while a turn is in
+/// flight, so a settled header costs nothing.
+#[derive(Clone, Default)]
+struct Turn {
+    /// The open state this rotation is heading for.
+    open: bool,
+    /// Current rotation, in radians.
+    angle: f32,
+    /// Rotation the running turn started from.
+    from: f32,
+    /// Rotation the running turn is heading for.
+    target: f32,
+    /// When the running turn started; `None` once it has settled.
+    started: Option<Instant>,
+    /// Linear progress of the running turn, 0..=1.
+    progress: f32,
+}
+
 impl RenderOnce for Accordion {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = FluentTheme::global(cx);
@@ -293,11 +314,53 @@ impl RenderOnce for Accordion {
             let handles_for_keys = handles.clone();
             let disabled_for_keys = disabled.clone();
 
-            let chevron = if is_open {
-                FluentIcon::ChevronDown
-            } else {
-                FluentIcon::ChevronRight
-            };
+            let turn_handle = window.use_keyed_state(
+                SharedString::from(format!("accordion-chevron-{element_id:?}-{index}")),
+                cx,
+                |_, _| Turn::default(),
+            );
+            let mut turn = turn_handle.read(cx).clone();
+            let turn_reduce = cx.reduce_motion();
+            let turn_now = cx.background_executor().now();
+
+            // Like the panel, a change of state starts from wherever the turn is
+            // now, so flipping twice mid-flight reverses instead of jumping.
+            if turn.open != is_open {
+                turn.open = is_open;
+                turn.from = turn.angle;
+                turn.target = if turn.open {
+                    accordion::CHEVRON_TURN
+                } else {
+                    0.
+                };
+                turn.started = Some(turn_now);
+                turn.progress = 0.;
+            }
+
+            if let Some(started) = turn.started {
+                if turn_reduce {
+                    turn.started = None;
+                    turn.progress = 1.;
+                } else {
+                    let progress =
+                        (turn_now - started).as_secs_f32() / accordion::PANEL_MOTION.as_secs_f32();
+                    if progress >= 1. {
+                        turn.started = None;
+                        turn.progress = 1.;
+                    } else {
+                        turn.progress = progress;
+                        window.request_animation_frame();
+                    }
+                }
+            }
+
+            // The icon eases out (`curveDecelerateMid` upstream), not on the
+            // panel's `curveEasyEaseMax`.
+            let share =
+                accordion::chevron_progress(turn.progress, theme.tokens().curve.decelerate_mid);
+            turn.angle = turn.from + (turn.target - turn.from) * share;
+            let chevron_angle = turn.angle;
+            turn_handle.update(cx, |slot, _| *slot = turn);
 
             let mut header = div()
                 .id(item.id.clone())
@@ -316,9 +379,10 @@ impl RenderOnce for Accordion {
                 .role(Role::Button)
                 .aria_expanded(is_open)
                 .child(
-                    Icon::new(chevron)
+                    Icon::new(FluentIcon::ChevronRight)
                         .size(spec.header.chevron)
-                        .color(colors.foreground),
+                        .color(colors.foreground)
+                        .rotation(chevron_angle),
                 );
 
             if let Some(icon) = item.icon {

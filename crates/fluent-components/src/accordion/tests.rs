@@ -265,6 +265,35 @@ fn press(cx: &mut TestAppContext, handle: WindowHandle<AccordionView>, key: &'st
     settle(cx, handle);
 }
 
+/// How far the first header's chevron is turned, in radians.
+///
+/// The icon is painted as an SVG sprite whose transform carries the rotation;
+/// reading the painted matrix is the only way to see a rotation from outside
+/// the component, and it fails if the glyph is merely swapped for another one.
+fn chevron_angle(cx: &mut TestAppContext, handle: WindowHandle<AccordionView>) -> f32 {
+    let mut angle = None;
+    cx.update_window(handle.into(), |_, window, _| {
+        let scale = window.scale_factor();
+        for sprite in window.painted_monochrome_sprites() {
+            let top = sprite.bounds.origin.y.0 / scale;
+            let left = sprite.bounds.origin.x.0 / scale;
+            // The first row only: the chevrons of the other rows sit below it.
+            if top < BEFORE - 2. || top > BEFORE + 44. || left > 60. {
+                continue;
+            }
+            let matrix = sprite.transformation.rotation_scale;
+            angle = Some(matrix[1][0].atan2(matrix[0][0]));
+            break;
+        }
+    })
+    .unwrap();
+    angle.expect("the first header must paint a chevron")
+}
+
+fn near_turn(angle: f32, expected: f32) -> bool {
+    (angle - expected).abs() < 0.02
+}
+
 /// The 32px above the accordion: the fixture's leading focus stop and its gap.
 const BEFORE: f32 = 32.;
 
@@ -564,5 +593,78 @@ fn reduced_motion_opens_the_panel_at_once(cx: &mut TestAppContext) {
     assert!(
         (opened - 40.).abs() < 1.,
         "with reduced motion the panel must arrive at once, got {opened}px"
+    );
+}
+
+#[gpui::test]
+fn the_chevron_turns_a_quarter_turn_as_the_panel_opens(cx: &mut TestAppContext) {
+    let handle = open(cx);
+    assert!(
+        near_turn(chevron_angle(cx, handle), 0.),
+        "a closed header shows an upright chevron, got {}",
+        chevron_angle(cx, handle)
+    );
+
+    click_raw(cx, handle, header_at(0));
+    assert!(
+        near_turn(chevron_angle(cx, handle), 0.),
+        "the turn starts where the glyph already was"
+    );
+
+    cx.executor().advance_clock(FLUENT_DURATION / 2);
+    draw(cx, handle);
+    let halfway = chevron_angle(cx, handle);
+    assert!(
+        halfway > 0.6 && halfway < 1.4,
+        "halfway through, the chevron must be part way round, got {halfway} rad"
+    );
+
+    settle(cx, handle);
+    let ended = chevron_angle(cx, handle);
+    assert!(
+        near_turn(ended, std::f32::consts::FRAC_PI_2),
+        "an open header shows the turned chevron, got {ended} rad"
+    );
+}
+
+#[gpui::test]
+fn the_chevron_turns_back_when_the_panel_closes(cx: &mut TestAppContext) {
+    let handle = open_view(cx, Vec::new(), false, true);
+    click(cx, handle, header_at(0));
+    assert!(near_turn(
+        chevron_angle(cx, handle),
+        std::f32::consts::FRAC_PI_2
+    ));
+
+    click_raw(cx, handle, header_at(0));
+    cx.executor().advance_clock(FLUENT_DURATION / 2);
+    draw(cx, handle);
+    let halfway = chevron_angle(cx, handle);
+    // Mid-flight the glyph is strictly between the two ends: it neither stayed
+    // turned nor snapped upright. The exact fraction depends on how many frames
+    // the test clock has ticked, so only the ordering is asserted.
+    assert!(
+        halfway > 0.02 && halfway < std::f32::consts::FRAC_PI_2 - 0.02,
+        "closing turns the chevron back, got {halfway} rad"
+    );
+
+    settle(cx, handle);
+    assert!(
+        near_turn(chevron_angle(cx, handle), 0.),
+        "a closed header ends upright again"
+    );
+}
+
+#[gpui::test]
+fn reduced_motion_turns_the_chevron_at_once(cx: &mut TestAppContext) {
+    let handle = open(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+
+    click_raw(cx, handle, header_at(0));
+    draw(cx, handle);
+    let turned = chevron_angle(cx, handle);
+    assert!(
+        near_turn(turned, std::f32::consts::FRAC_PI_2),
+        "with reduced motion the chevron must arrive at once, got {turned} rad"
     );
 }

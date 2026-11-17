@@ -43,9 +43,18 @@
 - 面板容器因此需要两件事：`overflow: hidden`（`overflow_hidden` 没有公开方法，经 `Styled::style().overflow` 写 `Overflow::Hidden`）把内容裁到当前高度；`h(px(height))` 让下面的行跟着一起动。
 - 关闭方向：`from` 取当前高度、目标 0，透明度走 `1 - 比例`；高度或透明度归零后不再渲染，等价 `unmountOnExit`。
 - `cx.reduce_motion()` 为真时直接跳到终态：一步到位，不请求帧，也不留动画尾巴。
+## 图标旋转
+
+同一个 `ChevronRight` 字形从 0 转到 90°，不是换成 `ChevronDown`。
+
+- spec：`CHEVRON_TURN`（`FRAC_PI_2`）与 `chevron_progress(progress, ease)`，曲线取 `tokens.curve.decelerate_mid`——上游图标是 CSS `ease-out`，与面板的 `curveEasyEaseMax` 不是同一条。
+- 组件：每行一个 keyed `Turn { open, angle, from, target, started, progress }`，开关变化时 `from = angle`、`target = 0 或 CHEVRON_TURN` 并重开时钟，所以半途反向不会跳；未走完就 `window.request_animation_frame()`；`cx.reduce_motion()` 直接落位。角度写进 `Icon::rotation`。
+- 绘制：GPUI 的布局元素没有变换，`svg()` 元素有（`Svg::with_transformation(Transformation::rotate(...))`），所以旋转只能挂在图标上，整行不能转。
+- 验证方式：`window.painted_monochrome_sprites()` 能读到 SVG 精灵的 `transformation.rotation_scale`，测试用 `atan2(m[1][0], m[0][0])` 反推角度——如果只是换图形，这条断言会读不到旋转而失败。
+
 ## 与上游的差异
 
-- 上游图标用 `transform` 在 90° 之间过渡；本实现没有元素变换 API，直接切换 `ChevronRight` / `ChevronDown` 图标，因此这一处没有动画。
+- 上游图标用 `transform` 在 90° 之间过渡。GPUI 的布局元素没有变换 API，但 `svg()` 元素接受旋转矩阵，所以本实现保留同一个 `ChevronRight` 字形，由 [`Icon::rotation`](crates/fluent-components/src/icon.rs) 把它绕中心转 90°——不是换图形。曲线用 `curveDecelerateMid`（上游这里是 CSS `ease-out`），与面板的 `curveEasyEaseMax` 不同；时长同样取 `motionTokens.durationNormal`（200 ms）。
 - 上游对“非 `collapsible` 且是唯一打开项”的标题加 `disabledFocusable`；本实现保持它可聚焦、可点击，只是点击结果是保持打开。
 - 没有 `expandIconPosition` 选项：图标固定在标题文字之前。
 - 嵌套 Accordion、面板内的滚动容器、原生屏幕阅读器读数都未验证。

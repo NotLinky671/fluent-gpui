@@ -63,6 +63,37 @@ header = header.focus_visible(move |style| {
 - 裁剪只能走 `style()`：`Div` 没有 `overflow_hidden` 方法，面板容器渲染后写 `panel.style().overflow.x = Some(Overflow::Hidden)`，`y` 同理。
 - 卸载条件等价 `unmountOnExit`：`open || height > 0.5 || opacity > 0.01` 才挂载。
 
+## 图标旋转（2026-11-17 补）
+
+上一版换图形（`ChevronRight` ↔ `ChevronDown`）并把它记成“有意差异”，理由是“这个 GPUI 快照没有元素变换”。这次核查推翻了这个理由：
+
+- `vendor/gpui-pre/src/elements/svg.rs` 有 `Svg::with_transformation(Transformation)`，`Transformation::rotate` 接受弧度；`vendor/gpui-pre/src/scene.rs` 的 `TransformationMatrix` 是行主序 `[[cos, -sin], [sin, cos]]`，所以角度可以从 `atan2(m[1][0], m[0][0])` 读回。
+- 元素级 `Style` 确实没有 transform 字段，所以**只有 SVG 能转**——chevron 正好是 SVG，够用。
+
+改法：
+
+- `crates/fluent-components/src/icon.rs`：`Icon::rotation(radians)`，渲染时 `svg().with_transformation(Transformation::rotate(radians(r)))`。
+- `crates/fluent-core/src/spec/accordion.rs`：`CHEVRON_TURN = FRAC_PI_2`、`chevron_progress(progress, ease)`；曲线用 `decelerate_mid`（上游 `ease-out`），不是面板那条 `easy_ease_max`。
+- `crates/fluent-components/src/accordion.rs`：每行一个 keyed `Turn`，`from = 当前角度`、`target = 0 / CHEVRON_TURN`，200 ms 内推进，`reduce_motion` 直接落位；图标固定 `ChevronRight`，角度由 `rotation` 给。
+
+三条行为测试（`crates/fluent-components/src/accordion/tests.rs`）：
+
+| 测试 | 断言 |
+|---|---|
+| `the_chevron_turns_a_quarter_turn_as_the_panel_opens` | 关闭时 0 rad；点开后首帧仍 0；推进 100 ms 后落在 0.6–1.4 rad；结束后 ≈ π/2（容差 0.02） |
+| `the_chevron_turns_back_when_the_panel_closes` | 打开时 π/2；收起推进 100 ms 后在两端之间；结束后回到 0 |
+| `reduced_motion_turns_the_chevron_at_once` | 开了 reduced motion 后一次到位 |
+
+收起的中间值只断言“严格在两端之间”，不断言具体数值：那一刻取决于测试时钟走过了几帧（实测一次是 0.173 rad），写死窗口会变成在测时钟而不是测行为。
+
+破坏证据（三条，都先改代码 → 只跑目标测试 `--exact` → 还原）：
+
+| 破坏 | 结果 |
+|---|---|
+| 角度恒为 0（`let chevron_angle = 0.0;`） | `the_chevron_turns_a_quarter_turn_as_the_panel_opens` 失败：中间帧没有转 |
+| 角度直接取目标（`turn.angle = turn.target;`） | 同上失败：首帧就到了 π/2 |
+| `if turn_reduce` 改成 `if false` | `reduced_motion_turns_the_chevron_at_once` 失败 |
+
 ## 定向破坏（每条都先改代码、只跑目标测试、再还原）
 
 | 破坏 | 结果 |

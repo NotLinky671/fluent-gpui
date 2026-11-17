@@ -18,7 +18,7 @@
 | `Field` / `Label` | 基础实现 | 垂直/水平布局、hint、Error/Warning/Success 验证消息 |
 | `Checkbox` / `Radio` / `Switch` | 基础实现 | 受控与非受控模式；鼠标 hover / pressed 接线及颜色过渡；Radio 圆点与 Switch 滑块在绘制阶段按实际边界居中，适配非整数缩放；完整交互验证待补 |
 | `Link` / `Divider` | 基础实现 | 三种 Link 配色、四种 Divider 外观 |
-| `Badge` / `Avatar` | 基础实现 | 7 种 Badge 外观、4 档 Avatar；Avatar 仅首字母 |
+| `Badge` / `Avatar` | 基础实现 | Badge：filled / ghost / outline / tint 四种外观 × 八种颜色、六档尺寸、三种形状、可选前/后图标，`CounterBadge` 支持上限合并（`{n}+`）、隐藏零与 dot；Avatar：16–128px 十四档尺寸、圆形或方形、neutral / brand / colorful 配色、按 Fluent 首/末词规则取首字母（16px 只取一个字母）、位图图片与八种 presence 徽标；`AvatarActive::Active` / `Inactive` 按上游绘制外环或阴影 |
 | `ProgressBar` | 部分实现 | 确定进度与不定态滑动动画，相位每帧取自时钟（`with_animation` 的进度从不前进，之前实际是静止的）；reduced motion 下停在固定分段并有静态基线；滑动周期仍是近似值 |
 | `Tooltip` | 基础实现 | `Button::tooltip` 接入根级锚定 overlay，配置 4px 间隙；悬停与翻转位置尚待人工验证 |
 | `Popover` | 实验性 | 已有锚定浮层、受控/非受控开关、同帧滚动定位、外部点击关闭、Esc 关闭，以及提供 `track_focus` 时的焦点交接与 Tab 焦点陷阱；陷阱在面板项之间循环且不会逃到背后页面 |
@@ -28,7 +28,7 @@
 | `Dialog` / `AlertDialog` | 基础实现 | 自渲染 deferred 模态：Fluent scrim 与卡片（background overlay、x-large 圆角、shadow64），受控/非受控开关，打开移入焦点、关闭归还，Tab 约束在卡片内；`AlertDialog` 必须显式选择——无 Esc 与 scrim 关闭 |
 | `Sheet` / 侧边抽屉 | 基础实现 | 四向抽屉（默认右侧），滑入/滑出过渡遵循 reduced motion；复用 Dialog 的 `colorBackgroundOverlay` scrim 与焦点陷阱，打开移入焦点、退出动画结束后归还；受控/非受控开关，Esc 与 scrim 按下都请求关闭；固定尺寸、内容裁剪，无滚动与拖拽关闭 |
 | `Tabs` / `TabList` / `Tab` | 基础实现 | 横向/纵向标签条；选中/hover/禁用三态，指示条按上一帧记录的标签绘制边界滑动；方向键与 Home/End 移动并跳过禁用项，`role=tablist`/`tab`；聚焦时不加外框 |
-| `Accordion` / `AccordionItem` | 基础实现 | 默认一次只展开一块，`multiple` 可各自展开，`collapsible` 控制最后一块能否收起；标题 44px（`Small` 32px，`Large`/`ExtraLarge` 只放大字号），内边距 10/12，面板左右各留 12；面板按 `motionTokens.durationNormal`（200 ms）+ `curveEasyEaseMax` 展开，高度取自自身内容，收起动画结束才卸载；图标直接换 `ChevronDown`/`ChevronRight` 而非旋转；每个可用标题是独立 Tab stop，方向键与 Home/End 移动焦点，焦点环只对键盘出现（2px 内描边）；见 [Accordion 专题](docs/subsystems/accordion.md) |
+| `Accordion` / `AccordionItem` | 基础实现 | 默认一次只展开一块，`multiple` 可各自展开，`collapsible` 控制最后一块能否收起；标题 44px（`Small` 32px，`Large`/`ExtraLarge` 只放大字号），内边距 10/12，面板左右各留 12；面板按 `motionTokens.durationNormal`（200 ms）+ `curveEasyEaseMax` 展开，高度取自自身内容，收起动画结束才卸载；图标在 SVG 变换上按 `ease-out` 转 90°（不是换图形）；每个可用标题是独立 Tab stop，方向键与 Home/End 移动焦点，焦点环只对键盘出现（2px 内描边）；见 [Accordion 专题](docs/subsystems/accordion.md) |
 | `TitleBar` | 基础实现 | Windows 原生命中、最大化/还原图形与 hover/pressed；macOS 原生红绿灯、Linux 按实际装饰绘制按钮；配套窗口配置与可本地化无障碍名称；标题前有 16px 图标槽（Fluent 字形、位图 logo 或空槽预留），系统窗口图标仅在 X11 生效；见[标题栏专题](docs/subsystems/titlebar.md) |
 
 ## 快速开始

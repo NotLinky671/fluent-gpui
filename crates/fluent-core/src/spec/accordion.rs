@@ -49,6 +49,19 @@ pub fn panel_motion(progress: f32, ease: CubicBezier) -> (f32, f32) {
     (eased, eased)
 }
 
+/// How far the chevron turns when its panel opens.
+///
+/// Upstream's `expandIconPosition="start"` rotates `ChevronRight` by 90°; the
+/// glyph itself never changes.
+pub const CHEVRON_TURN: f32 = std::f32::consts::FRAC_PI_2;
+
+/// The chevron's share of [`CHEVRON_TURN`] at `progress` (0..=1).
+///
+/// The icon uses `transform ...ms ease-out`, not the panel's `curveEasyEaseMax`,
+/// so this takes its own curve (`curveDecelerateMid` upstream).
+pub fn chevron_progress(progress: f32, ease: CubicBezier) -> f32 {
+    ease.sample(progress.clamp(0., 1.))
+}
 /// The header size ramp, mirroring Fluent's `size` prop.
 ///
 /// `Medium` is the default; `Large` and `ExtraLarge` keep the 44px row and only
@@ -236,6 +249,12 @@ mod tests {
         FluentTheme::for_appearance(Appearance::Light)
     }
 
+    /// The curve is sampled by bisection, so its ends are exact to within a
+    /// rounding error rather than bit-exact.
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3
+    }
+
     #[test]
     fn a_medium_header_is_a_44px_row_with_the_base_300_ramp() {
         let spec = spec(&theme(), AccordionSize::Medium);
@@ -361,6 +380,36 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_chevron_turns_a_quarter_turn() {
+        let theme = theme();
+        let ease = theme.tokens().curve.decelerate_mid;
+        assert!(close(chevron_progress(0.0, ease), 0.0));
+        assert!(close(chevron_progress(1.0, ease), 1.0));
+        assert!(close(chevron_progress(-3.0, ease), 0.0));
+        assert!(close(chevron_progress(4.0, ease), 1.0));
+        // A quarter turn is what upstream's `expandIconPosition="start"` rotates
+        // by, so the glyph only ever needs its closed shape.
+        assert!(close(CHEVRON_TURN, std::f32::consts::FRAC_PI_2));
+    }
+
+    #[test]
+    fn the_chevron_leaves_the_turn_faster_than_it_enters_it() {
+        let theme = theme();
+        let ease = theme.tokens().curve.decelerate_mid;
+        let quarter = chevron_progress(0.25, ease);
+        assert!(
+            quarter > 0.25,
+            "an ease-out curve is ahead of linear at a quarter of the way: {quarter}"
+        );
+        assert!(quarter < 0.75, "and still short of a half turn: {quarter}");
+        let mut previous = 0.0;
+        for step in 0..=40 {
+            let value = chevron_progress(step as f32 / 40.0, ease);
+            assert!(value >= previous, "the turn must not go backwards");
+            previous = value;
+        }
+    }
     #[test]
     fn a_panel_never_shrinks_while_it_opens() {
         let ease = theme().tokens().curve.easy_ease_max;
