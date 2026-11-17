@@ -71,7 +71,11 @@ pub struct BreadcrumbColors {
     pub hover_foreground: Hsla,
     /// Label colour while a crumb is pressed.
     pub pressed_foreground: Hsla,
-    /// Label colour of a disabled crumb.
+    /// Icon colour while an interactive crumb is hovered.
+    pub hover_icon_foreground: Hsla,
+    /// Icon colour while an interactive crumb is pressed.
+    pub pressed_icon_foreground: Hsla,
+    /// Label and icon colour of a disabled crumb.
     pub disabled_foreground: Hsla,
     /// Subtle hover fill of a crumb.
     pub hover_background: Hsla,
@@ -136,8 +140,10 @@ pub fn spec(theme: &FluentTheme, size: BreadcrumbSize) -> BreadcrumbSpec {
 
     let colors = BreadcrumbColors {
         foreground: t.color.neutral_foreground_2,
-        hover_foreground: t.color.neutral_foreground_1,
-        pressed_foreground: t.color.neutral_foreground_1,
+        hover_foreground: t.color.neutral_foreground_2_hover,
+        pressed_foreground: t.color.neutral_foreground_2_pressed,
+        hover_icon_foreground: t.color.neutral_foreground_2_brand_hover,
+        pressed_icon_foreground: t.color.neutral_foreground_2_brand_pressed,
         disabled_foreground: t.color.neutral_foreground_disabled,
         hover_background: t.color.subtle_background_hover,
         pressed_background: t.color.subtle_background_pressed,
@@ -229,7 +235,22 @@ mod tests {
         let colors = spec(&t, BreadcrumbSize::Medium).colors;
 
         assert_eq!(colors.foreground, tokens.color.neutral_foreground_2);
-        assert_eq!(colors.hover_foreground, tokens.color.neutral_foreground_1);
+        assert_eq!(
+            colors.hover_foreground,
+            tokens.color.neutral_foreground_2_hover
+        );
+        assert_eq!(
+            colors.pressed_foreground,
+            tokens.color.neutral_foreground_2_pressed
+        );
+        assert_eq!(
+            colors.hover_icon_foreground,
+            tokens.color.neutral_foreground_2_brand_hover
+        );
+        assert_eq!(
+            colors.pressed_icon_foreground,
+            tokens.color.neutral_foreground_2_brand_pressed
+        );
         assert_eq!(
             colors.hover_background,
             tokens.color.subtle_background_hover

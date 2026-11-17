@@ -2905,6 +2905,12 @@ impl Window {
         self.rendered_frame.scene.quads.clone()
     }
 
+    /// Returns painted shadows, including inset focus rings, for render assertions.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_shadows(&self) -> Vec<Shadow> {
+        self.rendered_frame.scene.shadows.clone()
+    }
+
     /// Returns painted monochrome sprites (including SVG icons) for render assertions.
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_monochrome_sprites(&self) -> Vec<crate::MonochromeSprite> {

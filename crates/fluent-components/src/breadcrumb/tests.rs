@@ -390,68 +390,236 @@ fn the_divider_is_hidden_from_the_tree(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn hovering_a_crumb_tints_its_icon(cx: &mut TestAppContext) {
-    let (handle, _log) = open(cx, breadcrumb::BreadcrumbSize::Medium, false);
-    draw(cx, handle);
-    let theme = cx.update(|cx| FluentTheme::global(cx).clone());
-    let colours = breadcrumb::spec(&theme, breadcrumb::BreadcrumbSize::Medium).colors;
+    for theme in [
+        FluentTheme::web_light(),
+        FluentTheme::web_dark(),
+        FluentTheme::high_contrast(),
+    ] {
+        for size in [
+            breadcrumb::BreadcrumbSize::Small,
+            breadcrumb::BreadcrumbSize::Medium,
+            breadcrumb::BreadcrumbSize::Large,
+        ] {
+            let (handle, _log) = open(cx, size, false);
+            cx.update(|cx| theme.install(cx));
+            draw(cx, handle);
+            let colours = &theme.tokens().color;
+            let y = 24. + f32::from(breadcrumb::spec(&theme, size).metrics.height) / 2.;
+            let assert_icon = |cx: &mut TestAppContext, expected: Hsla| {
+                let sprites = sprite_origins(cx, handle);
+                let icon = sprites.iter().find(|(_, x, top)| *x < 80. && *top < 64.);
+                assert_eq!(
+                    icon.map(|(color, _, _)| *color),
+                    Some(expected),
+                    "{size:?}: the leading icon must use its own state token: {sprites:?}"
+                );
+                // The chevrons remain neutral even while the leading icon is branded.
+                assert!(
+                    sprites
+                        .iter()
+                        .filter(|(_, x, _)| *x >= 80.)
+                        .all(|(color, _, _)| *color == colours.neutral_foreground_2)
+                );
+            };
+            assert_icon(cx, colours.neutral_foreground_2);
+            hover(cx, handle, 40., y);
+            // Assert upstream tokens directly, not the component's resolved label colour.
+            assert_icon(cx, colours.neutral_foreground_2_brand_hover);
+            cx.update_window(handle.into(), move |_, window, cx| {
+                window.dispatch_event(
+                    MouseDownEvent {
+                        button: MouseButton::Left,
+                        position: point(px(40.), px(y)),
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                        first_mouse: false,
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            })
+            .unwrap();
+            draw(cx, handle);
+            assert_icon(cx, colours.neutral_foreground_2_brand_pressed);
+            cx.update_window(handle.into(), move |_, window, cx| {
+                window.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Left,
+                        position: point(px(40.), px(y)),
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+            draw(cx, handle);
+            assert_icon(cx, colours.neutral_foreground_2_brand_hover);
+            hover(cx, handle, 400., 280.);
+            assert_icon(cx, colours.neutral_foreground_2);
+        }
+    }
+}
 
-    // The first crumb carries the icon; the fill test above already pins that
-    // (40, 40) lands on it. The icon box sits inside the first trail's row.
-    let icon_box = |list: &[(Hsla, f32, f32)], colour: Hsla| {
-        list.iter().any(|(painted, x, y)| {
-            *painted == colour && *x >= 24. && *x <= 80. && *y >= 24. && *y <= 56.
+/// Exercise a cancelled click through the same mouse path as a real drag.
+#[gpui::test]
+fn releasing_outside_a_crumb_clears_its_pressed_foreground(cx: &mut TestAppContext) {
+    for size in [
+        breadcrumb::BreadcrumbSize::Small,
+        breadcrumb::BreadcrumbSize::Medium,
+        breadcrumb::BreadcrumbSize::Large,
+    ] {
+        let (handle, log) = open(cx, size, false);
+        draw(cx, handle);
+        let y = 24.
+            + cx.update(|cx| {
+                f32::from(
+                    breadcrumb::spec(&FluentTheme::global(cx), size)
+                        .metrics
+                        .height,
+                ) / 2.
+            });
+        hover(cx, handle, 40., y);
+        cx.update_window(handle.into(), move |_, window, cx| {
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: point(px(40.), px(y)),
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
         })
-    };
-
-    let resting = sprite_origins(cx, handle);
-    assert!(
-        icon_box(&resting, colours.foreground),
-        "the icon starts on the resting foreground: {resting:?}"
-    );
-
-    hover(cx, handle, 40., 40.);
-
-    let hovered = sprite_origins(cx, handle);
-    assert!(
-        icon_box(&hovered, colours.hover_foreground),
-        "hovering must tint the icon with the hover foreground: {hovered:?}"
-    );
-
-    // Holding the button down takes the icon to the pressed foreground too.
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.dispatch_event(
-            MouseDownEvent {
-                button: MouseButton::Left,
-                position: point(px(40.), px(40.)),
-                modifiers: Modifiers::default(),
-                click_count: 1,
-                first_mouse: false,
-            }
-            .to_platform_input(),
-            cx,
+        .unwrap();
+        draw(cx, handle);
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: point(px(400.), px(280.)),
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: Modifiers::default(),
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: point(px(400.), px(280.)),
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        draw(cx, handle);
+        let foreground = cx.update(|cx| {
+            breadcrumb::spec(&FluentTheme::global(cx), size)
+                .colors
+                .foreground
+        });
+        let icons = sprite_origins(cx, handle);
+        assert!(
+            icons
+                .iter()
+                .any(|(color, x, y)| *x < 80. && *y < 64. && *color == foreground),
+            "{size:?}: cancelled press must restore the resting icon: {icons:?}"
         );
-    })
-    .unwrap();
-    cx.run_until_parked();
-    draw(cx, handle);
-
-    let pressed = sprite_origins(cx, handle);
-    assert!(
-        icon_box(&pressed, colours.pressed_foreground),
-        "pressing must tint the icon with the pressed foreground: {pressed:?}"
-    );
-
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.dispatch_event(
-            PlatformInput::MouseUp(MouseUpEvent {
-                button: MouseButton::Left,
-                position: point(px(40.), px(40.)),
-                modifiers: Modifiers::default(),
-                click_count: 1,
-            }),
-            cx,
+        assert!(
+            log.borrow().is_empty(),
+            "releasing outside must cancel activation"
         );
-    })
-    .unwrap();
-    cx.run_until_parked();
+        press(cx, handle, 40., y);
+        assert_eq!(
+            *log.borrow(),
+            vec!["Home"],
+            "the next click still activates once"
+        );
+    }
+}
+
+#[gpui::test]
+fn keyboard_focus_paints_a_ring_without_moving_the_trail(cx: &mut TestAppContext) {
+    for size in [
+        breadcrumb::BreadcrumbSize::Small,
+        breadcrumb::BreadcrumbSize::Medium,
+        breadcrumb::BreadcrumbSize::Large,
+    ] {
+        let (handle, log) = open(cx, size, false);
+        draw(cx, handle);
+        let y = 24.
+            + cx.update(|cx| {
+                f32::from(
+                    breadcrumb::spec(&FluentTheme::global(cx), size)
+                        .metrics
+                        .height,
+                ) / 2.
+            });
+        press(cx, handle, 40., y);
+        log.borrow_mut().clear();
+        let positions = |cx: &mut TestAppContext| {
+            let mut positions: Vec<_> = sprite_origins(cx, handle)
+                .into_iter()
+                .map(|(_, x, y)| (x, y))
+                .collect();
+            positions.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            positions
+        };
+        let before = positions(cx);
+        cx.update_window(handle.into(), |_, window, cx| {
+            let keystroke = gpui::Keystroke::parse("enter").unwrap();
+            window.dispatch_event(
+                PlatformInput::KeyDown(gpui::KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx);
+        })
+        .unwrap();
+        // Check the first paint after switching input modality.
+        draw(cx, handle);
+        assert_eq!(
+            positions(cx),
+            before,
+            "{size:?}: keyboard focus must preserve every icon and divider origin"
+        );
+        assert_eq!(
+            *log.borrow(),
+            vec!["Home"],
+            "Enter must activate the focused crumb exactly once"
+        );
+        let ring = cx.update(|cx| {
+            breadcrumb::spec(&FluentTheme::global(cx), size)
+                .colors
+                .focus_ring
+        });
+        let has_ring = cx
+            .update_window(handle.into(), |_, window, _| {
+                let scale = window.scale_factor();
+                window.painted_shadows().iter().any(|shadow| {
+                    shadow.inset == 1
+                        && shadow.color == ring
+                        && ((shadow.bounds.origin.x.0 - shadow.element_bounds.origin.x.0) / scale
+                            - 2.)
+                            .abs()
+                            < 0.1
+                        && ((shadow.element_bounds.size.width.0 - shadow.bounds.size.width.0)
+                            / scale
+                            - 4.)
+                            .abs()
+                            < 0.1
+                })
+            })
+            .unwrap();
+        assert!(
+            has_ring,
+            "keyboard focus must still paint the 2px inset ring"
+        );
+    }
 }

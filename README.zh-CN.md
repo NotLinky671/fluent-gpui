@@ -29,7 +29,7 @@
 | `Sheet` / 侧边抽屉 | 基础实现 | 四向抽屉（默认右侧），滑入/滑出过渡遵循 reduced motion；复用 Dialog 的 `colorBackgroundOverlay` scrim 与焦点陷阱，打开移入焦点、退出动画结束后归还；受控/非受控开关，Esc 与 scrim 按下都请求关闭；固定尺寸、内容裁剪，无滚动与拖拽关闭 |
 | `Tabs` / `TabList` / `Tab` | 基础实现 | 横向/纵向标签条；选中/hover/禁用三态，指示条按上一帧记录的标签绘制边界滑动；方向键与 Home/End 移动并跳过禁用项，`role=tablist`/`tab`；聚焦时不加外框 |
 | `Accordion` / `AccordionItem` | 基础实现 | 默认一次只展开一块，`multiple` 可各自展开，`collapsible` 控制最后一块能否收起；标题 44px（`Small` 32px，`Large`/`ExtraLarge` 只放大字号），内边距 10/12，面板左右各留 12；面板按 `motionTokens.durationNormal`（200 ms）+ `curveEasyEaseMax` 展开，高度取自自身内容，收起动画结束才卸载；图标在 SVG 变换上按 `ease-out` 转 90°（不是换图形）；每个可用标题是独立 Tab stop，方向键与 Home/End 移动焦点，焦点环只对键盘出现（2px 内描边）；见 [Accordion 专题](docs/subsystems/accordion.md) |
-| `Breadcrumb` / `BreadcrumbItem` | 基础实现 | 以当前页结尾的路径：`Small`/`Medium`/`Large` 行高 24/32/40，左右内边距 6（`Large` 为 8），图标间距 4，分隔符 12/16/20 且不进无障碍树；每个可点条目独立 Tab stop，焦点环只对键盘出现（2px 内描边），`current` 条目加粗、不可聚焦也不可点；结构发布为 `Navigation` -> `List` -> 每条一个 `ListItem` -> `Link`；见 [Breadcrumb 专题](docs/subsystems/breadcrumb.md) |
+| `Breadcrumb` / `BreadcrumbItem` | 基础实现 | 以当前页结尾的路径：`Small`/`Medium`/`Large` 行高 24/32/40，左右内边距 6（`Large` 为 8），图标间距 4，悬停/按下时图标用品牌色、文字保持中性，分隔符 12/16/20 且不进无障碍树；每个可点条目独立 Tab stop，焦点环只对键盘出现（2px 内描边），`current` 条目加粗、不可聚焦也不可点；结构发布为 `Navigation` -> `List` -> 每条一个 `ListItem` -> `Link`；见 [Breadcrumb 专题](docs/subsystems/breadcrumb.md) |
 | `TitleBar` | 基础实现 | Windows 原生命中、最大化/还原图形与 hover/pressed；macOS 原生红绿灯、Linux 按实际装饰绘制按钮；配套窗口配置与可本地化无障碍名称；标题前有 16px 图标槽（Fluent 字形、位图 logo 或空槽预留），系统窗口图标仅在 X11 生效；见[标题栏专题](docs/subsystems/titlebar.md) |
 
 ## 快速开始

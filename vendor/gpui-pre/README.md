@@ -15,6 +15,12 @@ semantics; callers must provide those for data that moves through insertion or
 reordering. Regression coverage lives in
 [the component identity tests](../../crates/fluent-components/src/identity/tests.rs).
 
+## Local paint assertions
+
+With `test-support`, `Window::painted_shadows()` exposes the last rendered frame's
+shadow primitives alongside the existing quad and sprite accessors. Component
+tests can check inset focus rings without adding layout borders or requiring a GPU.
+
 ## Getting Started
 
 GPUI is still in active development as we work on the Zed code editor, and is still pre-1.0. There will often be breaking changes between versions. You'll also need to use the latest version of stable Rust. Add `gpui`, and optionally `gpui_platform`, to your `Cargo.toml`:

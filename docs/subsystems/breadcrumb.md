@@ -24,10 +24,13 @@ component.
 
 `useBreadcrumbButton.js` 还把按钮定为 `appearance: 'subtle'`、`shape: 'rounded'`，
 当前项写 `aria-current="page"` 与 `aria-disabled="true"`。
+图标的交互色还来自它调用的 [`@fluentui/react-button@9.7.1` subtle 样式](https://unpkg.com/@fluentui/react-button@9.7.1/lib/components/Button/useButtonStyles.styles.js)：
+文字用 `colorNeutralForeground2Hover` / `colorNeutralForeground2Pressed`，图标分别用
+`colorNeutralForeground2BrandHover` / `colorNeutralForeground2BrandPressed`，不能只看图标的基础继承规则。
 
 ## 状态归属
 
-组件**无内部状态**：trail 是纯展示，面包屑没有"当前选中"这种受控/非受控模型，
+组件没有“当前选中”的受控/非受控模型；仅保留 hover、pressed 和焦点句柄等交互状态，
 当前页由调用方用 [`BreadcrumbItem::current`] 标出来。`Breadcrumb::new` 要求的
 `id` 只用于派生元素 id（`{id}-trail`、`{id}-slot-{i}`、`{id}-divider-{i}`、
 `{id}-crumb-{i}`、`{id}-focus-{i}`），因此同一页可以放两条 trail 而不撞无障碍节点。
@@ -36,18 +39,20 @@ component.
 
 - 可点的条目是一个带 `Role::Link` 的 div：`tab_stop(true)` + `track_focus`，
   所以每个可点条目是独立的 Tab 停点（上游是 `<a>`/`<button>`，一致）。
-- 悬停/按下用 `subtleBackgroundHover` / `subtleBackgroundPressed`，前景同时从
-  `neutralForeground2` 走到 `neutralForeground1`（上游 subtle 按钮的行为）。
-- **图标与文字一起变色**：上游图标继承 `color`，所以整条跟着前景走。GPUI 的
-  `.hover()`/`.active()` 是绘制期补丁，图标（SVG）在构建时就已经定了颜色，
-  光靠继承只会让文字变色。因此每个可点条目用两个 keyed 标志记录 hover/pressed
-  （`{id}-hover-{i}`、`{id}-press-{i}`），渲染期按状态算出前景色，再同时给
-  `.text_color(...)` 和 `Icon::color(...)`；状态变化时 `cx.notify()` 重绘。
-  回归：`breadcrumb::tests::hovering_a_crumb_tints_its_icon`（读
-  `painted_monochrome_sprites` 的颜色，悬停要到 `hover_foreground`、按下要到
-  `pressed_foreground`）。
+- 悬停/按下用 `subtleBackgroundHover` / `subtleBackgroundPressed`；文字保持中性色，
+  分别取 `neutralForeground2Hover` / `neutralForeground2Pressed`。
+- 图标独立取 `neutralForeground2BrandHover` / `neutralForeground2BrandPressed`，
+  light/dark 下呈品牌蓝色，high-contrast 下遵循主题自己的品牌前景 token。
+  GPUI SVG 要显式传色，所以两个 keyed 标志记录 hover/pressed
+  （`{id}-hover-{i}`、`{id}-press-{i}`），按 `pressed > hovered > rest` 分别算出
+  文字与图标前景，给 `.text_color(...)` 和 `Icon::color(...)`；状态变化时重绘。
+  `BreadcrumbColors::hover_icon_foreground` / `pressed_icon_foreground` 独立于文字色。
+  回归 `breadcrumb::tests::hovering_a_crumb_tints_its_icon` 遍历三主题和三尺寸，
+  直接对照主题品牌 token 检查实际 SVG 的静息、悬停、按下、释放及移出颜色；分隔符保持中性。
+  Gallery 的 Projects 图标项也绑定了示例回调，避免被当作无交互的静态项。
 - 焦点环只在键盘焦点上出现：`focus_visible` + 内阴影 2px `strokeFocus2`，
-  与 `Button`、`Accordion` 的写法一致。
+  只绘制内阴影，不在获得焦点时新增边框，因此条目内容与相邻分隔符不会移动。
+- 左键在条目外释放也会清除 pressed 标志；拖出后的释放取消回调，下一次点击仍可正常激活。
 - 当前项与禁用项都不是 Tab 停点，不响应点击，也不上 hover 色；禁用项用
   `neutralForegroundDisabled`。
 
@@ -85,8 +90,10 @@ cargo test -p fluent-gallery --features screenshot --test baselines --locked
 | `spec::breadcrumb::the_padding_grows_only_at_the_large_size` | 6/6/8 内边距 |
 | `spec::breadcrumb::the_current_crumb_is_the_only_semibold_one` | 当前项字重 |
 | `breadcrumb::tests::a_hovered_crumb_paints_a_fill_as_tall_as_its_size` | 三种尺寸的悬停块真的按尺寸绘制 |
-| `breadcrumb::tests::hovering_a_crumb_tints_its_icon` | 悬停/按下时图标与文字同时换前景色 |
+| `breadcrumb::tests::hovering_a_crumb_tints_its_icon` | 三主题 × 三尺寸下图标独立使用品牌交互色，释放/移出恢复，分隔符不被染色 |
 | `breadcrumb::tests::clicking_a_crumb_runs_its_handler` | 点击真的触发回调 |
+| `breadcrumb::tests::releasing_outside_a_crumb_clears_its_pressed_foreground` | 拖出释放恢复图标颜色，取消回调且下次点击正常 |
+| `breadcrumb::tests::keyboard_focus_paints_a_ring_without_moving_the_trail` | 三种尺寸首帧坐标不变，键盘激活一次，仍绘制 2px 内焦点环 |
 | `breadcrumb::tests::the_current_crumb_ignores_clicks_and_never_lifts` | 当前项不可点、无 hover/pressed |
 | `breadcrumb::tests::a_disabled_crumb_ignores_clicks` | 禁用项不响应 |
 | `breadcrumb::tests::a_trail_publishes_a_navigation_list_with_one_item_per_crumb` | 无障碍结构：2 个 Navigation、2 个 List、5 个 ListItem、3 个 Link |

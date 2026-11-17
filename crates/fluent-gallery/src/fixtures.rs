@@ -631,7 +631,11 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
             .child(
                 Breadcrumb::new("fx-breadcrumb")
                     .item(BreadcrumbItem::new("Home").on_click(|_, _| ()))
-                    .item(BreadcrumbItem::new("Projects").icon(FluentIcon::Home))
+                    .item(
+                        BreadcrumbItem::new("Projects")
+                            .icon(FluentIcon::Home)
+                            .on_click(|_, _| ()),
+                    )
                     .item(BreadcrumbItem::new("Fluent design").current()),
             )
             .child(

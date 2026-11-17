@@ -236,6 +236,18 @@ impl RenderOnce for Breadcrumb {
                 colors.foreground
             };
 
+            // Subtle buttons keep neutral labels but give their icons a brand
+            // foreground on hover/press. SVGs need that colour explicitly.
+            let icon_colour = if !clickable {
+                inert_colour
+            } else if pressed {
+                colors.pressed_icon_foreground
+            } else if hovered {
+                colors.hover_icon_foreground
+            } else {
+                colors.foreground
+            };
+
             let mut crumb = div()
                 .flex()
                 .items_center()
@@ -250,7 +262,7 @@ impl RenderOnce for Breadcrumb {
             if let Some(icon) = icon {
                 crumb = crumb
                     .gap(metrics.icon_gap)
-                    .child(Icon::new(icon).size(metrics.icon_size).color(colour));
+                    .child(Icon::new(icon).size(metrics.icon_size).color(icon_colour));
             }
 
             crumb = crumb.child(text.clone());
@@ -276,6 +288,7 @@ impl RenderOnce for Breadcrumb {
                     let hover_leave = hover_flag.clone();
                     let press_down = press_flag.clone();
                     let press_up = press_flag.clone();
+                    let press_cancel = press_flag.clone();
 
                     crumb
                         .id(crumb_id)
@@ -295,21 +308,23 @@ impl RenderOnce for Breadcrumb {
                         .on_mouse_up(MouseButton::Left, move |_, _, cx| {
                             crate::interaction::set(&press_up, false, cx);
                         })
+                        .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                            crate::interaction::set(&press_cancel, false, cx);
+                        })
                         .on_mouse_down_out(move |_, _, cx| {
                             crate::interaction::set(&hover_leave, false, cx);
                         })
                         .on_click(move |_, window, cx| click(window, cx))
                         .focus_visible(move |style| {
-                            style
-                                .border_1()
-                                .border_color(ring_colour)
-                                .shadow(vec![BoxShadow {
-                                    color: ring_colour,
-                                    offset: point(px(0.), px(0.)),
-                                    blur_radius: px(0.),
-                                    spread_radius: ring_span,
-                                    inset: true,
-                                }])
+                            // A paint-only ring keeps the crumb and the rest of
+                            // the trail in place when keyboard focus arrives.
+                            style.shadow(vec![BoxShadow {
+                                color: ring_colour,
+                                offset: point(px(0.), px(0.)),
+                                blur_radius: px(0.),
+                                spread_radius: ring_span,
+                                inset: true,
+                            }])
                         })
                         .into_any_element()
                 }
