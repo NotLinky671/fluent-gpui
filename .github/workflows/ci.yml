@@ -79,6 +79,12 @@ jobs:
       - name: Icons in sync
         run: cargo run -p xtask --locked -- gen-icons --check
 
+      - name: Icon catalog in sync
+        run: cargo run -p xtask --locked -- gen-icon-catalog --check
+
+      - name: Icon bytes in sync
+        run: cargo run -p xtask --locked -- gen-icons-all --check
+
       # Opens the gallery for 1.5s and quits. Catches the class of bug that unit
       # tests and pixel baselines cannot: a panic while building the tree.
       - name: Boot smoke
