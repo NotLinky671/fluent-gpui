@@ -19,12 +19,12 @@
 
 pub use fluent_components::backdrop;
 pub use fluent_components::{
-    Accordion, AccordionItem, AccordionToggle, AlertDialog, Avatar, Badge, BadgeIconPosition,
-    Button, Checkbox, ContextMenu, CounterBadge, Dialog, DialogOpenChange, Divider, Field,
-    FluentIcon, FluentRoot, Icon, IconStyle, InputAppearance, Label, Link, Menu, MenuDropdown,
-    MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio, MenuSeparator, MenuTrigger,
-    Popover, ProgressBar, Radio, RadioGroup, Sheet, SheetOpenChange, Spinner, Switch, TabItem,
-    TabList, TextInput, Textarea, TextareaAppearance, TextareaTabBehavior, TitleBar,
+    Accordion, AccordionItem, AccordionToggle, AlertDialog, Avatar, AvatarGroup, Badge,
+    BadgeIconPosition, Button, Checkbox, ContextMenu, CounterBadge, Dialog, DialogOpenChange,
+    Divider, Field, FluentIcon, FluentRoot, Icon, IconStyle, InputAppearance, Label, Link, Menu,
+    MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio, MenuSeparator,
+    MenuTrigger, Popover, ProgressBar, Radio, RadioGroup, Sheet, SheetOpenChange, Spinner, Switch,
+    TabItem, TabList, TextInput, Textarea, TextareaAppearance, TextareaTabBehavior, TitleBar,
     TitleBarLabels, TooltipSurface, TooltipView, ValidationMessage, tooltip,
 };
 pub use fluent_core::spec::ControlSize;
@@ -33,6 +33,7 @@ pub use fluent_core::spec::avatar::{
     AvatarActive, AvatarActiveAppearance, AvatarColor, AvatarPalette, AvatarShape, AvatarSize,
     Presence,
 };
+pub use fluent_core::spec::avatar_group::AvatarGroupLayout;
 pub use fluent_core::spec::backdrop::WindowBackdrop;
 pub use fluent_core::spec::button::{ButtonAppearance, ButtonShape, IconPosition};
 pub use fluent_core::spec::feedback::{

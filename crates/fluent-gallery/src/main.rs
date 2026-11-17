@@ -19,14 +19,14 @@ use fluent_ui::gpui_base::input::{InputState, TextareaState};
 use fluent_ui::prelude::*;
 use fluent_ui::{
     Accordion, AccordionItem, AccordionSize, AlertDialog, Appearance, Avatar, AvatarActive,
-    AvatarColor, AvatarShape, AvatarSize, Badge, BadgeAppearance, BadgeColor, BadgeIconPosition,
-    BadgeShape, BadgeSize, Button, ButtonAppearance, ButtonShape, Checkbox, ContextMenu,
-    ControlSize, CounterBadge, Dialog, Divider, Field, FluentIcon, FluentRoot, FluentTheme,
-    FontMode, InputAppearance, Link, Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem,
-    MenuItemCheckbox, MenuItemRadio, MenuTrigger, Popover, Presence, ProgressAppearance,
-    ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, Switch, TabItem, TabList,
-    TextInput, Textarea, TextareaAppearance, TitleBar, TooltipSurface, ValidationMessage,
-    WindowBackdrop,
+    AvatarColor, AvatarGroup, AvatarGroupLayout, AvatarShape, AvatarSize, Badge, BadgeAppearance,
+    BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Button, ButtonAppearance, ButtonShape,
+    Checkbox, ContextMenu, ControlSize, CounterBadge, Dialog, Divider, Field, FluentIcon,
+    FluentRoot, FluentTheme, FontMode, InputAppearance, Link, Menu, MenuDropdown, MenuGroup,
+    MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio, MenuTrigger, Popover, Presence,
+    ProgressAppearance, ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, Switch,
+    TabItem, TabList, TextInput, Textarea, TextareaAppearance, TitleBar, TooltipSurface,
+    ValidationMessage, WindowBackdrop,
 };
 
 const APPEARANCES: [ButtonAppearance; 5] = [

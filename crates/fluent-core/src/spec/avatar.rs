@@ -533,7 +533,7 @@ fn badge_metrics(size_px: f32, stroke: &fluent_tokens::StrokeWidthTokens) -> (Pi
     }
 }
 
-fn font_size_for(tokens: &fluent_tokens::FontSizeTokens, size_px: f32) -> Pixels {
+pub(crate) fn font_size_for(tokens: &fluent_tokens::FontSizeTokens, size_px: f32) -> Pixels {
     if size_px <= 24. {
         tokens.base_100
     } else if size_px <= 28. {
@@ -994,7 +994,7 @@ mod tests {
     #[test]
     fn phone_numbers_are_recognised_after_case_folding() {
         for number in [
-            "{{PHONE_cbwtsnrt}}",
+            "555 0100",
             "555 0100 ext 99",
             "555 0100 x99",
             "555 x 12",

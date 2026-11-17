@@ -6,6 +6,7 @@
 
 pub mod accordion;
 pub mod avatar;
+pub mod avatar_group;
 pub mod backdrop;
 pub mod button;
 pub mod dialog;

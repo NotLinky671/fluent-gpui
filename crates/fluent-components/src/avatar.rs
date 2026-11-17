@@ -116,6 +116,18 @@ impl Avatar {
         self
     }
 
+    /// The display name, which [crate::avatar_group::AvatarGroup] uses for its
+    /// panel rows.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The shape, which [crate::avatar_group::AvatarGroup] needs to round its
+    /// stack separator.
+    pub fn avatar_shape(&self) -> AvatarShape {
+        self.shape
+    }
+
     /// Overrides the element id; the default follows the element tree position.
     pub fn id(mut self, id: impl Into<gpui::ElementId>) -> Self {
         self.id = Some(id.into());

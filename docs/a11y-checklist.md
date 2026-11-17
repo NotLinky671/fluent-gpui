@@ -48,6 +48,7 @@ cargo test -p fluent-components --lib menu::scroll_tests --locked`、`--lib tabs
 | `ProgressBar` / `Spinner` | `ProgressIndicator` + `aria_label` | — | — | — | 已实现 |
 | `Link` | `Link` | — | — | 下划线 | 已实现 |
 | `Avatar` | `Image` | 名称默认是显示名（没有则首字母）+ presence 文案 + active/inactive，例如 `Ada Lovelace available active`；默认 id 跟随元素树位置（同名各自成节点，重绘、改名与兄弟缓存不变），`Avatar::id` 可跨重排固定；图片、首字母、Person 图标与徽标都不单独发布 | 无（纯展示，不可聚焦） | — | 已实现；AX 树断言一个 `role=Image` 节点，以及同名两个头像各发布一个不同 id 的节点；真实屏幕阅读器未验证 |
+| `AvatarGroup` | 组 `Group`；触发器 `Button` + `aria_expanded`；面板 `List` / `ListItem` | 组名默认 `"{n} people"`（1 人时 `"1 person"`），`.label()` 覆盖；触发器名称 `"+N more"`；行内每位头像仍各自发布 `role=Image` | 触发器 `Enter` / `Space` 切换、`Esc` 关闭；点击面板外关闭；Tab 会离开面板而不关闭它（面板行是静态文本，未加焦点陷阱） | 触发器 `focus_visible` 边框转 `strokeFocus2` | 已实现；AX 树断言唯一 `Button` 与 `Group` 的两个名称、打开后 1 个 `List` + 3 个 `ListItem`、外部按下后 `List` 消失；真实屏幕阅读器未验证 |
 | `Badge` / `CounterBadge` | `Image` | 名称默认是文本（`CounterBadge` 是计数，超过上限写作 `{n}+`），`.label()` 覆盖；圆点不带文本，因此**不发布节点**（装饰性） | 无 | — | 已实现；AX 树断言同文案两个徽标各一个节点、圆点零节点，以及无 Root 重绘、文案变化、缓存兄弟与显式 ID 重排的身份稳定；数字不可视的像素证据靠 `light-badges-matrix` 基线 |
 
 ### 模态与 deferred 浮层的 AX 契约
@@ -70,6 +71,7 @@ cargo test -p fluent-components --lib menu::scroll_tests --locked`、`--lib tabs
 8. **`Dialog::title` 已改为 `SharedString`**。需要自定义元素时用 `title_element`；旧 `IntoElement` 调用方必须 clean cutover。
 9. **触发按钮没有“弹出菜单”语义**。本版 `accesskit 0.24.1` 的 `Role` 没有 `MenuButton`，`div` 也没有 `aria_haspopup`／`aria_expanded` 的调用点，因此 `MenuTrigger` 只能发布普通按钮角色与标签：屏幕阅读器不会知道它开菜单，也不知道菜单是否展开。可用 `accessibility_label` 让名称至少说明用途。
 10. **右键菜单没有键盘唤起**。`ContextMenu` 只在区域层监听右键；Shift+F10 与 Apps 键尚未接线，键盘用户无法打开它。本版 `accesskit` 也没有表达“这是上下文菜单”的角色。
+11. **头像组的溢出面板没有焦点陷阱**。面板里只有静态文本行，没有可聚焦控件；`Popover` 的陷阱在没有可聚焦子项时会把焦点困在面板容器（容器不加入 Tab 序列），因此没有启用。键盘用户可以在触发器上按 `Esc` 关闭，但 `Tab` 会离开面板且不关闭它。
 
 ## 键盘与焦点归还（已回归入口）
 

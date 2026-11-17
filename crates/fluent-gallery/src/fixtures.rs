@@ -10,11 +10,11 @@ use fluent_ui::gpui::{
 };
 use fluent_ui::gpui_base::input::InputState;
 use fluent_ui::{
-    Avatar, AvatarActive, AvatarColor, AvatarShape, AvatarSize, Badge, BadgeAppearance, BadgeColor,
-    BadgeIconPosition, BadgeShape, BadgeSize, Button, ButtonAppearance, Checkbox, ControlSize,
-    CounterBadge, Dialog, Divider, Field, FluentIcon, Link, Menu, MenuHeader, MenuItem, Popover,
-    Presence, ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, Switch, TabItem, TabList,
-    TextInput,
+    Avatar, AvatarActive, AvatarColor, AvatarGroup, AvatarGroupLayout, AvatarShape, AvatarSize,
+    Badge, BadgeAppearance, BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Button,
+    ButtonAppearance, Checkbox, ControlSize, CounterBadge, Dialog, Divider, Field, FluentIcon,
+    Link, Menu, MenuHeader, MenuItem, Popover, Presence, ProgressBar, Radio, Sheet, SheetSide,
+    Spinner, SpinnerSize, Switch, TabItem, TabList, TextInput,
 };
 
 /// One baseline fixture.
@@ -159,6 +159,21 @@ pub const FIXTURES: &[Fixture] = &[
         height: 110.0,
     },
     Fixture {
+        name: "avatar-group-spread",
+        width: 400.0,
+        height: 100.0,
+    },
+    Fixture {
+        name: "avatar-group-stack",
+        width: 320.0,
+        height: 100.0,
+    },
+    Fixture {
+        name: "avatar-group-overflow",
+        width: 440.0,
+        height: 300.0,
+    },
+    Fixture {
         name: "dialog-sheet-open",
         width: 640.0,
         height: 420.0,
@@ -191,6 +206,19 @@ pub fn size(name: &str) -> Option<(f32, f32)> {
         .iter()
         .find(|fixture| fixture.name == name)
         .map(|fixture| (fixture.width, fixture.height))
+}
+
+/// Four named people: enough to stack, spread or overflow.
+fn group_members() -> Vec<Avatar> {
+    [
+        "Ada Lovelace",
+        "Grace Hopper",
+        "Alan Turing",
+        "Katherine Johnson",
+    ]
+    .into_iter()
+    .map(Avatar::new)
+    .collect()
 }
 
 /// A tab-stop focus handle that survives redraws.
@@ -559,6 +587,20 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
                     .size(AvatarSize::ExtraLarge)
                     .color(AvatarColor::Colorful),
             )
+            .into_any_element(),
+
+        "avatar-group-spread" => AvatarGroup::new(group_members())
+            .size(AvatarSize::ExtraLarge)
+            .layout(AvatarGroupLayout::Spread)
+            .into_any_element(),
+        "avatar-group-stack" => AvatarGroup::new(group_members())
+            .size(AvatarSize::ExtraLarge)
+            .layout(AvatarGroupLayout::Stack)
+            .into_any_element(),
+        "avatar-group-overflow" => AvatarGroup::new(group_members())
+            .size(AvatarSize::ExtraLarge)
+            .max_inline_items(3)
+            .default_open(true)
             .into_any_element(),
 
         "tabs-horizontal" => TabList::new("fx-tabs")

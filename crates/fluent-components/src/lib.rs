@@ -63,6 +63,7 @@ pub const TEXT_INPUT_NAVIGATE_BINDING_CONTEXT: &str = "FluentTextInputNavigate >
 
 pub mod accordion;
 pub mod avatar;
+pub mod avatar_group;
 pub mod backdrop;
 pub mod button;
 mod circle;
@@ -89,6 +90,7 @@ pub mod tooltip;
 
 pub use accordion::{Accordion, AccordionItem, AccordionToggle};
 pub use avatar::Avatar;
+pub use avatar_group::AvatarGroup;
 pub use button::Button;
 pub use context_menu::ContextMenu;
 pub use dialog::{AlertDialog, Dialog, DialogOpenChange};

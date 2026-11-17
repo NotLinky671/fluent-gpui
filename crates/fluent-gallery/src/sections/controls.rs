@@ -544,6 +544,25 @@ impl Gallery {
                     ),
             )
             .child(
+                // Groups in both layouts, plus the +N trigger the third one
+                // grows once its five slots are full.
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(32.))
+                    .child(AvatarGroup::new(controls_group_members()).size(AvatarSize::ExtraLarge))
+                    .child(
+                        AvatarGroup::new(controls_group_members())
+                            .size(AvatarSize::ExtraLarge)
+                            .layout(AvatarGroupLayout::Stack),
+                    )
+                    .child(
+                        AvatarGroup::new(controls_group_members())
+                            .size(AvatarSize::ExtraLarge)
+                            .max_inline_items(3),
+                    ),
+            )
+            .child(
                 div()
                     .flex()
                     .items_center()
@@ -561,4 +580,17 @@ impl Gallery {
 
         feedback_section.into_any_element()
     }
+}
+
+/// The four names the avatar-group rows share.
+fn controls_group_members() -> Vec<Avatar> {
+    [
+        "Ada Lovelace",
+        "Grace Hopper",
+        "Alan Turing",
+        "Katherine Johnson",
+    ]
+    .into_iter()
+    .map(Avatar::new)
+    .collect()
 }
