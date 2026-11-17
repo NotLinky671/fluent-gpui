@@ -25,6 +25,18 @@ use gpui::{
 use crate::Avatar;
 use crate::popover::Popover;
 
+/// The overflow panel's state: whether it is open and how many times it has
+/// been opened.
+///
+/// The counter is what restarts the reveal. The panel only exists while it is
+/// open, so a fresh mount cannot be detected from the element tree; counting
+/// the openings gives the animation a generation to key on.
+#[derive(Clone, Copy, Debug, Default)]
+struct OpenState {
+    open: bool,
+    opens: u64,
+}
+
 /// A Fluent 2 avatar group.
 #[derive(IntoElement)]
 pub struct AvatarGroup {
@@ -130,9 +142,13 @@ impl RenderOnce for AvatarGroup {
         let open_store = window.use_keyed_state(
             SharedString::from(format!("avatar-group-open-{id}")),
             cx,
-            |_, _| self.default_open,
+            |_, _| OpenState {
+                open: self.default_open,
+                opens: 0,
+            },
         );
-        let open = *open_store.read(cx);
+        let open_state = *open_store.read(cx);
+        let open = open_state.open;
 
         let separator = self
             .separator_color
@@ -227,7 +243,10 @@ impl RenderOnce for AvatarGroup {
                 let open_store = open_store.clone();
                 move |_, window, cx| {
                     open_store.update(cx, |slot, cx| {
-                        *slot = !*slot;
+                        slot.open = !slot.open;
+                        if slot.open {
+                            slot.opens += 1;
+                        }
                         cx.notify();
                     });
                     window.refresh();
@@ -240,18 +259,21 @@ impl RenderOnce for AvatarGroup {
                     if !matches!(key, "enter" | "space" | "escape") {
                         return;
                     }
-                    let open = *open_store.read(cx);
+                    let open = open_store.read(cx).open;
                     if key == "escape" {
                         if !open {
                             return;
                         }
                         open_store.update(cx, |slot, cx| {
-                            *slot = false;
+                            slot.open = false;
                             cx.notify();
                         });
                     } else {
                         open_store.update(cx, |slot, cx| {
-                            *slot = !*slot;
+                            slot.open = !slot.open;
+                            if slot.open {
+                                slot.opens += 1;
+                            }
                             cx.notify();
                         });
                     }
@@ -304,6 +326,16 @@ impl RenderOnce for AvatarGroup {
                 .shadow(tooltip.shadow.to_vec())
                 .overflow_y_scroll()
                 .child(list);
+            // The panel is mounted only while it is open, so opening it is the
+            // moment to start the surface reveal; `opens` gives it a generation
+            // that changes once per opening rather than once per frame.
+            let panel = crate::motion::surface_reveal(
+                panel,
+                SharedString::from(format!("avatar-group-reveal-{id}")),
+                open_state.opens,
+                window,
+                cx,
+            );
 
             let popover =
                 Popover::new(ElementId::Name(SharedString::from(format!("{id}-popover"))))
@@ -315,7 +347,12 @@ impl RenderOnce for AvatarGroup {
                         let open_store = open_store.clone();
                         move |next, window, cx| {
                             open_store.update(cx, |slot, cx| {
-                                *slot = next;
+                                if slot.open != next {
+                                    slot.open = next;
+                                    if next {
+                                        slot.opens += 1;
+                                    }
+                                }
                                 cx.notify();
                             });
                             window.refresh();

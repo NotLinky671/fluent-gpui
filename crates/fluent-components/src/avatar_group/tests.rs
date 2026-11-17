@@ -23,6 +23,7 @@ struct Quad {
     x: f32,
     y: f32,
     w: f32,
+    h: f32,
     radius: f32,
     border: f32,
     bg: Option<gpui::Hsla>,
@@ -58,6 +59,7 @@ fn quads<V: Render + 'static>(cx: &mut TestAppContext, handle: WindowHandle<V>) 
                 x: quad.bounds.origin.x.0 / scale,
                 y: quad.bounds.origin.y.0 / scale,
                 w: quad.bounds.size.width.0 / scale,
+                h: quad.bounds.size.height.0 / scale,
                 radius: quad.corner_radii.top_left.0 / scale,
                 border: quad.border_widths.left.0 / scale,
                 bg: quad.background.as_solid(),
@@ -95,6 +97,21 @@ fn trigger<V: Render + 'static>(cx: &mut TestAppContext, handle: WindowHandle<V>
     quads(cx, handle)
         .into_iter()
         .find(|quad| quad.border > 0. && is_circle(quad))
+}
+
+/// The open overflow panel: the 220px surface the group anchors under its
+/// trigger. Its alpha is what the reveal animates.
+fn panel<V: Render + 'static>(cx: &mut TestAppContext, handle: WindowHandle<V>) -> Option<Quad> {
+    quads(cx, handle)
+        .into_iter()
+        .filter(|quad| (quad.w - 220.).abs() < 1.5 && quad.h > 40. && quad.bg.is_some())
+        .max_by(|a, b| a.h.total_cmp(&b.h))
+}
+
+fn advance(cx: &mut TestAppContext, millis: u64) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(millis));
+    cx.run_until_parked();
 }
 
 fn move_to<V: Render + 'static>(
@@ -358,5 +375,108 @@ fn a_press_outside_the_panel_closes_it_again(cx: &mut TestAppContext) {
     assert!(
         roles(&tree, "List").is_empty(),
         "a press far outside dismisses the panel, tree: {tree}"
+    );
+}
+#[gpui::test]
+fn the_overflow_panel_fades_in_when_it_opens(cx: &mut TestAppContext) {
+    let handle = open(
+        cx,
+        OverflowView {
+            count: 7,
+            max_inline_items: 5,
+        },
+    );
+    let trigger = trigger(cx, handle).expect("the trigger is painted");
+    press(cx, handle, point(px(trigger.x + 32.), px(trigger.y + 32.)));
+
+    // Laid out at its final size from the first frame; only the alpha ramps.
+    let first = panel(cx, handle).expect("the panel must be laid out");
+    let first_alpha = first.bg.expect("the panel paints a surface").a;
+    assert!(
+        first_alpha < 0.01,
+        "the panel starts transparent, got alpha {first_alpha}"
+    );
+
+    // 120 ms into a 350 ms ramp the quartic ease-out is at ~0.81.
+    advance(cx, 120);
+    draw(cx, handle);
+    let during = panel(cx, handle).expect("the panel is partially visible mid-fade");
+    let during_alpha = during.bg.expect("surface").a;
+    assert!(
+        during_alpha > 0.5 && during_alpha < 0.99,
+        "the fade must be partway through, got alpha {during_alpha}"
+    );
+    assert!(
+        (during.h - first.h).abs() < 0.6,
+        "the panel must not grow: {} vs {} tall",
+        first.h,
+        during.h
+    );
+
+    advance(cx, 400);
+    draw(cx, handle);
+    let settled = panel(cx, handle).expect("the panel is visible");
+    assert_eq!(
+        settled.bg.expect("surface").a,
+        1.0,
+        "the fade must finish fully opaque"
+    );
+    assert!(
+        first.y < settled.y,
+        "the panel starts higher and settles down: first {}, settled {}",
+        first.y,
+        settled.y
+    );
+}
+
+#[gpui::test]
+fn reopening_the_panel_plays_the_fade_again(cx: &mut TestAppContext) {
+    let handle = open(
+        cx,
+        OverflowView {
+            count: 7,
+            max_inline_items: 5,
+        },
+    );
+    let trigger = trigger(cx, handle).expect("the trigger is painted");
+    let spot = point(px(trigger.x + 32.), px(trigger.y + 32.));
+    press(cx, handle, spot);
+    advance(cx, 400);
+    draw(cx, handle);
+    assert_eq!(
+        panel(cx, handle).expect("open").bg.expect("surface").a,
+        1.0,
+        "the first opening finishes opaque"
+    );
+
+    press(cx, handle, point(px(880.), px(660.)));
+    assert!(panel(cx, handle).is_none(), "the outside press closed it");
+
+    press(cx, handle, spot);
+    let reopened = panel(cx, handle).expect("reopened");
+    assert!(
+        reopened.bg.expect("surface").a < 0.01,
+        "a second opening starts transparent again, got alpha {}",
+        reopened.bg.expect("surface").a
+    );
+}
+
+#[gpui::test]
+fn reduce_motion_opens_the_panel_without_a_fade(cx: &mut TestAppContext) {
+    let handle = open(
+        cx,
+        OverflowView {
+            count: 7,
+            max_inline_items: 5,
+        },
+    );
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let trigger = trigger(cx, handle).expect("the trigger is painted");
+    press(cx, handle, point(px(trigger.x + 32.), px(trigger.y + 32.)));
+
+    assert_eq!(
+        panel(cx, handle).expect("open").bg.expect("surface").a,
+        1.0,
+        "reduce-motion shows the panel at full opacity at once"
     );
 }

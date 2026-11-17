@@ -285,3 +285,38 @@ fn the_menu_reveal_only_rises() {
 pub fn menu_reveal_offset(progress: f32) -> f32 {
     -4.0 * (1.0 - menu_reveal_opacity(progress))
 }
+
+/// How long an anchored surface takes to appear: the menu ramp, reused.
+///
+/// A menu and the panel `AvatarGroup` opens are the same gesture — a small
+/// surface anchored to a control — so they run one ramp. If a Fluent recording
+/// of a popover ever disagrees with the menu measurement, give the popover its
+/// own function here rather than a constant at the call site.
+pub const DURATION_SURFACE_REVEAL: Duration = DURATION_MENU_REVEAL;
+
+/// Opacity for an anchored surface appearing; see [`menu_reveal_opacity`].
+pub fn surface_reveal_opacity(progress: f32) -> f32 {
+    menu_reveal_opacity(progress)
+}
+
+/// Vertical offset of an anchored surface while it fades in; see
+/// [`menu_reveal_offset`].
+pub fn surface_reveal_offset(progress: f32) -> f32 {
+    menu_reveal_offset(progress)
+}
+
+#[test]
+fn a_surface_reveals_on_the_measured_menu_ramp() {
+    assert_eq!(DURATION_SURFACE_REVEAL, DURATION_MENU_REVEAL);
+    for step in 0..=20 {
+        let progress = step as f32 / 20.0;
+        assert_eq!(
+            surface_reveal_opacity(progress),
+            menu_reveal_opacity(progress)
+        );
+        assert_eq!(
+            surface_reveal_offset(progress),
+            menu_reveal_offset(progress)
+        );
+    }
+}

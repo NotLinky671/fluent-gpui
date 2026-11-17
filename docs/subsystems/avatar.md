@@ -76,6 +76,8 @@
 
 触发器与头像同节奏：上游把 `groupChildClassName` 同时 merge 到 `triggerButton`，因此 `+N` 也带一档与相邻头像相同的左间距，而不是紧贴前一个圆。开关状态存在 keyed state 里（`default_open` 只是初值），点击切换，`Escape` 关闭，点击面板外关闭；面板关闭后节点仍留在 AX 树里（Popover 的既有行为），所以测试用 `List` 角色的存在与否判定。
 
+面板展开带 Fluent 的 surface reveal：首帧就按最终尺寸布局，350ms 内按四次方 ease-out 从透明到不透明，同时从高 4px 处落回原位，全程不缩放。曲线与时长来自 `fluent_core::spec::motion` 对 Fluent 文档菜单录屏的测量（`DURATION_SURFACE_REVEAL`、`surface_reveal_opacity`、`surface_reveal_offset`），`crate::motion::surface_reveal` 把它应用到任意锚定表面——菜单与这块面板共用同一份实现，改曲线只需要改一处。面板只在打开时挂载，新挂载无法从元素树里看出来，所以打开计数 `opens` 与开关一起放在 keyed state 里，每次打开加一，动画以它为 generation 重放；系统开启 reduce-motion 时直接显示最终状态。关闭没有动画：`Popover` 在关闭时把面板整个摘出元素树，没有能播放退场的挂载点。
+
 行内头像的 `AvatarGroup` 不重算布局：组只决定圆心距、分隔环与触发器尺寸，头像自身的直径、字号、徽标与 active 环仍由 `Avatar` 的规格负责。行内头像的名字与 presence 仍各自发布 `role=Image` 节点，组不吞掉它们。
 
 ## 与上游的差异
@@ -97,6 +99,6 @@ cargo test -p fluent-components --lib feedback --locked
 cargo test -p fluent-gallery --features screenshot --test baselines --locked
 ```
 
-像素基线 `light-avatar-medium`、`light-avatar-sizes`、`light-avatar-presence`、`light-avatar-active` 覆盖四档常用尺寸、十四档全量表、八种 presence 与 active / inactive / square / brand / colorful；`light-avatar-group-spread`、`light-avatar-group-stack`、`light-avatar-group-overflow` 覆盖两种布局与打开状态的溢出面板。规格单测覆盖尺寸、字号、圆角、环宽与配色、阴影、徽标档位、哈希稳定性与首字母全部分支，组的单测覆盖两种布局的步进断点、分隔环与触发器边框、触发器字号、面板几何与分区边界；行为测试读取 `painted_quads` 与 accesskit 树，断言圆盘直径、外环、徽标位置、空心徽标、图片/首字母/图标三态与无障碍名称，组还断言 84 / 56 的圆心距、`+N` 的 64 直径与 3px 边框，以及溢出面板的 `List` / `ListItem` 结构和点击外部关闭。
+像素基线 `light-avatar-medium`、`light-avatar-sizes`、`light-avatar-presence`、`light-avatar-active` 覆盖四档常用尺寸、十四档全量表、八种 presence 与 active / inactive / square / brand / colorful；`light-avatar-group-spread`、`light-avatar-group-stack`、`light-avatar-group-overflow` 覆盖两种布局与打开状态的溢出面板。规格单测覆盖尺寸、字号、圆角、环宽与配色、阴影、徽标档位、哈希稳定性与首字母全部分支，组的单测覆盖两种布局的步进断点、分隔环与触发器边框、触发器字号、面板几何与分区边界；行为测试读取 `painted_quads` 与 accesskit 树，断言圆盘直径、外环、徽标位置、空心徽标、图片/首字母/图标三态与无障碍名称，组还断言 84 / 56 的圆心距、`+N` 的 64 直径与 3px 边框，溢出面板的 `List` / `ListItem` 结构与点击外部关闭，以及面板展开的三段透明度（首帧 <0.01、120ms 时 0.5–0.99、400ms 后 1.0）、高度不变、起点更高后落回、关闭再开重新淡入，和 reduce-motion 下的直接显示。
 
 尚未验证：真实屏幕阅读器（尤其 `role=img` 与其名称的朗读）、深色与高对比度主题下的徽标对比、真实图片资源与 DPI 缩放。测试平台没有 headless renderer，`render_to_image` 不可用，所以圆点"没有数字"由 `light-badges-matrix` 基线与一次旧实现的像素对比佐证，而不是断言。

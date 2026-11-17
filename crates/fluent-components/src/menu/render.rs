@@ -197,42 +197,14 @@ pub(super) fn reveal(
     let Some(generation) = reveal else {
         return container.into_any_element();
     };
-    if cx.reduce_motion() {
-        return container.into_any_element();
-    }
-
-    let reveal_state = window.use_keyed_state(
-        SharedString::from(format!("menu-reveal-{}", menu_id)),
+    // Measured from a recording of the docs menu: the surface keeps its size and
+    // position, fades in over the ramp and settles down a few pixels. Shared with
+    // every other anchored surface through [`crate::motion::surface_reveal`].
+    crate::motion::surface_reveal(
+        container,
+        format!("menu-reveal-{}", menu_id),
+        generation,
+        window,
         cx,
-        |_, _| (u64::MAX, None::<std::time::Instant>),
-    );
-    let now = cx.background_executor().now();
-    let (stored_generation, stored_start) = *reveal_state.read(cx);
-    let started = match stored_start {
-        Some(start) if stored_generation == generation => start,
-        _ => {
-            reveal_state.update(cx, |state, _| {
-                state.0 = generation;
-                state.1 = Some(now);
-            });
-            now
-        }
-    };
-    let elapsed = now.saturating_duration_since(started).as_secs_f32();
-    let duration = fluent_core::spec::motion::DURATION_MENU_REVEAL.as_secs_f32();
-    let progress = (elapsed / duration).clamp(0.0, 1.0);
-    if progress >= 1.0 {
-        return container.into_any_element();
-    }
-    window.request_animation_frame();
-    let opacity = fluent_core::spec::motion::menu_reveal_opacity(progress);
-    // Measured from the same recording: the content also settles downward by a
-    // few pixels, so it starts slightly closer to the trigger and drops into
-    // place while the opacity ramps.
-    let rise = fluent_core::spec::motion::menu_reveal_offset(progress);
-    container
-        .relative()
-        .top(px(rise))
-        .opacity(opacity)
-        .into_any_element()
+    )
 }
