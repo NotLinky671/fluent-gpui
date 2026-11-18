@@ -12,7 +12,7 @@
 
 | 组件 | 实现范围 | 说明 |
 |---|---|---|
-| `Button` | 基础实现 | Primary / Secondary / Outline / Subtle / Transparent；支持尺寸、形状和图标配置；Toggle / Compound / Menu / Split 派生未实现 |
+| `Button` | 基础实现 | Primary / Secondary / Outline / Subtle / Transparent；支持尺寸、形状和图标配置；`Compound`（两行）、`Toggle`（`checked`）、`SplitButton`，以及作为 menu button 的 `MenuTrigger`。见[按钮专题](docs/subsystems/button.md) |
 | `TextInput` | 基础实现 | 单行，含前置/后置内容、错误态、禁用态；点击别处会清除焦点，Tab 可在字段间切换 |
 | `Textarea` | 基础实现 | 多行，三种外观；点击别处会清除焦点；Tab 默认缩进，`Textarea::tab_behavior(TextareaTabBehavior::Navigate)` 让 Tab/Shift+Tab 移出字段 |
 | `Field` / `Label` | 基础实现 | 垂直/水平布局、hint、Error/Warning/Success 验证消息 |
@@ -135,6 +135,7 @@ GPUI 精确锁定在快照版本（`gpui-pre = 0.3.10`）；用 caret 版本会�
 - Breadcrumb 的当前项只能靠字重和“不可聚焦”表达：本快照的 `gpui::Div` 没有 `aria_current`，读屏听到的是普通文本节点而不是“当前页”。条目也不复用 `Button`（它保留 64/96 DIP 最小宽度，会与上游 `min-width: unset` 冲突）：收起状态的容器里先让内容预排一次，把自然高度写进 keyed state，再让 200 ms 的动效从 0 走到这个值。所以首帧不会闪到某个猜出来的高度，内容也会一直留到收起动画结束
 - `Spinner` 与不定态 `ProgressBar` 每帧从时钟读相位，并在仍需运动时请求下一帧；GPUI 的 `with_animation` 包装进度从不前进，这正是两者此前只画一帧、实际静止的原因。弧线形状、1.5s 周期与颜色来自上游样式表，但不定态进度条的 2s 周期仍是近似值，也没有实测官方录屏。基线只记录 reduced-motion 帧：图库截图统一带 `FLUENT_GALLERY_REDUCE_MOTION=1`，因为循环动画永远等不到截图要求的三帧一致
 - `Button::tooltip` 的翻转由 gpui-base overlay 提供，悬停与翻转位置尚待人工验证；通用 `tooltip(text)` 助手使用 GPUI 原生定位，不提供相同锚定保证。测试只覆盖：根是否发布 service、实体身份是否跨重绘稳定、无根时调用方拿到 `None`
+- 切换按钮无法自己发布开关状态：本快照没有 `aria_pressed`，`Button::checked` 只负责选色板，调用方要把状态写进 `accessibility_label`。浅色主题下 `outline` 的选中态与静止态完全相同（`neutral_foreground_1_selected` 与 `neutral_foreground_1` 同值、底色仍是透明），这是上游行为，不是缺样式
 - 不支持 RTL 布局、`letter_spacing`、CSS `outline`
 - 无通用 live region：保存/删除等状态变化不会主动播报。菜单当前项通过 active descendant 发布，但实际朗读未测
 - `Dialog`/`AlertDialog`/`Sheet` 的模态宿主名称默认取自 `title` 文本；`accessibility_label` 可覆盖，`title_element` 自定义内容不提供名称。模态打开期间 AX 树只保留最上层模态子树（背景节点消失，关闭后恢复）；属于模态的 deferred Popover/Menu 保留，背景中的 Popover/Menu 随背景消失。该行为已有 AX 树测试，但真实窗口中的 VoiceOver/屏幕阅读器表现尚未验证

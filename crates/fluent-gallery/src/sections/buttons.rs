@@ -134,6 +134,100 @@ impl Gallery {
         }
         matrix = matrix.child(icon_row);
 
+        // Toggle buttons: the caller owns the state, so the click only asks for
+        // the opposite of what is on screen.
+        let mut toggle_row = div().flex().items_center().gap(px(12.)).child(
+            div()
+                .w(px(96.))
+                .text_color(t.color.neutral_foreground_3)
+                .child("toggle"),
+        );
+        for (slot, (glyph, label)) in [
+            ("text_bold", "Bold"),
+            ("text_italic", "Italic"),
+            ("text_underline", "Underline"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let on = self.format[slot];
+            toggle_row = toggle_row.child(
+                Button::new(("toggle", slot))
+                    .appearance(ButtonAppearance::Subtle)
+                    .checked(on)
+                    .icon_named(glyph)
+                    .icon_only()
+                    .accessibility_label(if on {
+                        format!("{label}, on")
+                    } else {
+                        format!("{label}, off")
+                    })
+                    .on_click({
+                        let weak = weak.clone();
+                        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                            weak.update(cx, |this, cx| {
+                                this.format[slot] = !this.format[slot];
+                                cx.notify();
+                            })
+                            .ok();
+                        }
+                    }),
+            );
+        }
+        matrix = matrix.child(toggle_row);
+
+        // Compound: a title over a description, both inside one button.
+        let compound_row = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .w(px(96.))
+                    .text_color(t.color.neutral_foreground_3)
+                    .child("compound"),
+            )
+            .child(
+                Button::new("compound-forms")
+                    .appearance(ButtonAppearance::Secondary)
+                    .icon(FluentIcon::Settings)
+                    .description("Microsoft Corporation")
+                    .on_click(handler())
+                    .accessibility_label("Forms, Microsoft Corporation")
+                    .child("Forms"),
+            )
+            .child(
+                Button::new("compound-primary")
+                    .appearance(ButtonAppearance::Primary)
+                    .icon(FluentIcon::Add)
+                    .description("Microsoft Corporation")
+                    .on_click(handler())
+                    .accessibility_label("Forms, Microsoft Corporation")
+                    .child("Forms"),
+            );
+        matrix = matrix.child(compound_row);
+
+        // Split: the label runs, the arrow opens the rest of the actions.
+        let split_menu = Menu::new("split-menu")
+            .item(MenuItem::new("in-person", "Accept in person"))
+            .item(MenuItem::new("virtual", "Accept virtually"));
+        let split_row = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .w(px(96.))
+                    .text_color(t.color.neutral_foreground_3)
+                    .child("split"),
+            )
+            .child(
+                SplitButton::new("split-accept", "Accept", split_menu)
+                    .on_click(handler())
+                    .accessibility_label("Accept"),
+            );
+        matrix = matrix.child(split_row);
+
         matrix.into_any_element()
     }
 }

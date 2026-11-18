@@ -54,6 +54,12 @@ pub struct ButtonProps {
     pub icon: Option<IconPosition>,
     /// Icon without a label: square button sized to the icon.
     pub icon_only: bool,
+    /// Toggle state. Fluent's `ToggleButton` keeps the appearance's layout and
+    /// swaps in its `*Selected` palette while checked.
+    pub checked: bool,
+    /// Two-line button: a title plus a secondary line (Fluent's compound
+    /// button). Changes the block padding and the secondary text size.
+    pub compound: bool,
 }
 
 /// The three colours of one visual state.
@@ -105,6 +111,33 @@ pub struct ButtonSpec {
     pub disabled: ButtonColors,
     pub focus: FocusStyle,
     pub metrics: ButtonMetrics,
+    /// Present for a compound button: the second line and its geometry.
+    pub compound: Option<CompoundStyle>,
+}
+
+/// Geometry and text colours for Fluent's compound button.
+///
+/// Measured from `@fluentui/react-button@9.11.3`
+/// `lib/components/CompoundButton/useCompoundButtonStyles.styles.js`: the root
+/// becomes `height: auto`, gains asymmetric block padding, and the secondary
+/// line is smaller and dimmer than the title.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CompoundStyle {
+    pub padding_top: Pixels,
+    pub padding_bottom: Pixels,
+    /// The title line grows to base300 at small, where a plain button is
+    /// base200, so it cannot reuse [`ButtonMetrics::font_size`].
+    pub title_font_size: Pixels,
+    pub title_line_height: Pixels,
+    pub secondary_font_size: Pixels,
+    pub secondary_line_height: Pixels,
+    pub secondary_rest: Hsla,
+    pub secondary_hover: Hsla,
+    pub secondary_pressed: Hsla,
+    pub secondary_disabled: Hsla,
+    /// Compound icons sit in a 40px box with a 12px gap, whatever the size.
+    pub icon_size: Pixels,
+    pub icon_gap: Pixels,
 }
 
 fn colors(background: Hsla, foreground: Hsla, border: Hsla) -> ButtonColors {
@@ -123,8 +156,9 @@ pub fn resolve(theme: &FluentTheme, props: &ButtonProps) -> ButtonSpec {
     let c = &t.color;
     let transparent = c.transparent_stroke;
 
-    let (rest, hover, pressed) = match props.appearance {
-        // Secondary is Fluent's base style: filled neutral surface + border.
+    // Rest / hover / pressed for the unchecked button. Secondary is Fluent's
+    // base style: filled neutral surface + border.
+    let base = match props.appearance {
         ButtonAppearance::Secondary => (
             colors(
                 c.neutral_background_1,
@@ -209,6 +243,14 @@ pub fn resolve(theme: &FluentTheme, props: &ButtonProps) -> ButtonSpec {
         ),
     };
 
+    // A checked toggle keeps the appearance's geometry but swaps in the
+    // `*Selected` palette (Fluent's `useRootCheckedStyles`).
+    let (rest, hover, pressed) = if props.checked {
+        resolve_checked(c, props.appearance)
+    } else {
+        base
+    };
+
     // Disabled starts from the shared disabled palette; each appearance then
     // overrides the surface or border it owns.
     let disabled_base = colors(
@@ -240,6 +282,166 @@ pub fn resolve(theme: &FluentTheme, props: &ButtonProps) -> ButtonSpec {
         disabled,
         focus: resolve_focus(theme, props),
         metrics: resolve_metrics(theme, props),
+        compound: props.compound.then(|| resolve_compound(theme, props)),
+    }
+}
+
+/// Rest / hover / pressed for a checked toggle.
+///
+/// Source: `@fluentui/react-button@9.11.3`
+/// `lib/components/ToggleButton/useToggleButtonStyles.styles.js`
+/// (`useRootCheckedStyles`). The colours are the appearance's `*Selected`
+/// tokens; hover and pressed then move to that appearance's ordinary hover and
+/// pressed tokens, which is what the stylesheet emits for
+/// `:hover` / `:hover:active`.
+fn resolve_checked(
+    c: &fluent_tokens::ColorTokens,
+    appearance: ButtonAppearance,
+) -> (ButtonColors, ButtonColors, ButtonColors) {
+    match appearance {
+        ButtonAppearance::Secondary => (
+            colors(
+                c.neutral_background_1_selected,
+                c.neutral_foreground_1_selected,
+                c.neutral_stroke_1,
+            ),
+            colors(
+                c.neutral_background_1_hover,
+                c.neutral_foreground_1_hover,
+                c.neutral_stroke_1_hover,
+            ),
+            colors(
+                c.neutral_background_1_pressed,
+                c.neutral_foreground_1_pressed,
+                c.neutral_stroke_1_pressed,
+            ),
+        ),
+        // Outline keeps its transparent surface and its stroke, and only the
+        // text colour moves to the selected token.
+        ButtonAppearance::Outline => (
+            colors(
+                c.transparent_background_selected,
+                c.neutral_foreground_1_selected,
+                c.neutral_stroke_1,
+            ),
+            colors(
+                c.transparent_background,
+                c.neutral_foreground_1_hover,
+                c.neutral_stroke_1_hover,
+            ),
+            colors(
+                c.transparent_background,
+                c.neutral_foreground_1_pressed,
+                c.neutral_stroke_1_pressed,
+            ),
+        ),
+        ButtonAppearance::Primary => (
+            colors(
+                c.brand_background_selected,
+                c.neutral_foreground_on_brand,
+                c.transparent_stroke,
+            ),
+            colors(
+                c.brand_background_hover,
+                c.neutral_foreground_on_brand,
+                c.transparent_stroke,
+            ),
+            colors(
+                c.brand_background_pressed,
+                c.neutral_foreground_on_brand,
+                c.transparent_stroke,
+            ),
+        ),
+        ButtonAppearance::Subtle => (
+            colors(
+                c.subtle_background_selected,
+                c.neutral_foreground_2_selected,
+                c.transparent_stroke,
+            ),
+            colors(
+                c.subtle_background_hover,
+                c.neutral_foreground_2_hover,
+                c.transparent_stroke,
+            ),
+            colors(
+                c.subtle_background_pressed,
+                c.neutral_foreground_2_pressed,
+                c.transparent_stroke,
+            ),
+        ),
+        ButtonAppearance::Transparent => (
+            colors(
+                c.transparent_background_selected,
+                c.neutral_foreground_2_brand_selected,
+                c.transparent_stroke,
+            ),
+            colors(
+                c.transparent_background_hover,
+                c.neutral_foreground_2_brand_hover,
+                c.transparent_stroke,
+            ),
+            colors(
+                c.transparent_background_pressed,
+                c.neutral_foreground_2_brand_pressed,
+                c.transparent_stroke,
+            ),
+        ),
+    }
+}
+
+/// Compound-button geometry and secondary-line colours.
+fn resolve_compound(theme: &FluentTheme, props: &ButtonProps) -> CompoundStyle {
+    let t = theme.tokens();
+    let c = &t.color;
+    let h = &t.spacing.horizontal;
+
+    // Block padding is asymmetric in the stylesheet (`padding: top x bottom x`),
+    // so a compound button cannot reuse the single `padding_y` the other
+    // buttons share.
+    let (padding_top, padding_bottom, title_font_size, secondary_font_size) = match props.size {
+        ControlSize::Small => (h.s, h.m_nudge, t.font_size.base_300, t.font_size.base_200),
+        ControlSize::Medium => (px(14.), h.l, t.font_size.base_300, t.font_size.base_200),
+        ControlSize::Large => (px(18.), h.xl, t.font_size.base_400, t.font_size.base_300),
+    };
+    let title_line_height = match props.size {
+        ControlSize::Large => t.line_height.base_400,
+        ControlSize::Small | ControlSize::Medium => t.line_height.base_300,
+    };
+
+    // Primary writes its secondary line in the on-brand colour; subtle and
+    // transparent only brand the line while the pointer is on the button.
+    let (secondary_rest, secondary_hover, secondary_pressed) = match props.appearance {
+        ButtonAppearance::Primary => (
+            c.neutral_foreground_on_brand,
+            c.neutral_foreground_on_brand,
+            c.neutral_foreground_on_brand,
+        ),
+        ButtonAppearance::Transparent => (
+            c.neutral_foreground_2,
+            c.neutral_foreground_2_brand_hover,
+            c.neutral_foreground_2_brand_pressed,
+        ),
+        ButtonAppearance::Secondary | ButtonAppearance::Outline | ButtonAppearance::Subtle => (
+            c.neutral_foreground_2,
+            c.neutral_foreground_2_hover,
+            c.neutral_foreground_2_pressed,
+        ),
+    };
+
+    CompoundStyle {
+        padding_top,
+        padding_bottom,
+        title_font_size,
+        title_line_height,
+        secondary_font_size,
+        // The stylesheet sets `line-height: 100%` on the secondary line.
+        secondary_line_height: secondary_font_size,
+        secondary_rest,
+        secondary_hover,
+        secondary_pressed,
+        secondary_disabled: c.neutral_foreground_disabled,
+        icon_size: px(40.),
+        icon_gap: h.m,
     }
 }
 
@@ -652,5 +854,200 @@ mod tests {
         let m = resolve(&theme(), &ButtonProps::default()).metrics;
         assert_eq!(m.transition_duration, Duration::from_millis(100));
         assert_eq!(m.transition_curve, t.curve.easy_ease);
+    }
+
+    #[test]
+    fn a_checked_toggle_moves_to_the_selected_palette() {
+        // `useRootCheckedStyles` maps each appearance onto its `*Selected`
+        // tokens; the unchecked button stays on the ordinary ones.
+        let t = Tokens::web_light();
+        let c = &t.color;
+        let expected = [
+            (
+                ButtonAppearance::Secondary,
+                c.neutral_background_1_selected,
+                c.neutral_foreground_1_selected,
+            ),
+            (
+                ButtonAppearance::Primary,
+                c.brand_background_selected,
+                c.neutral_foreground_on_brand,
+            ),
+            (
+                ButtonAppearance::Subtle,
+                c.subtle_background_selected,
+                c.neutral_foreground_2_selected,
+            ),
+            (
+                ButtonAppearance::Transparent,
+                c.transparent_background_selected,
+                c.neutral_foreground_2_brand_selected,
+            ),
+            (
+                ButtonAppearance::Outline,
+                c.transparent_background_selected,
+                c.neutral_foreground_1_selected,
+            ),
+        ];
+        for (appearance, background, foreground) in expected {
+            let props = ButtonProps {
+                appearance,
+                ..Default::default()
+            };
+            let off = resolve(&theme(), &props);
+            let on = resolve(
+                &theme(),
+                &ButtonProps {
+                    checked: true,
+                    ..props
+                },
+            );
+            assert_eq!(
+                on.rest.background, background,
+                "{appearance:?} checked fill"
+            );
+            assert_eq!(
+                on.rest.foreground, foreground,
+                "{appearance:?} checked label"
+            );
+            // Transparent has no fill to change (`transparent_background_selected`
+            // is fully transparent too), so only its label moves. Outline's
+            // selected tokens coincide with the plain ones in this theme, and
+            // the stylesheet's only other cue is a thicker border, which the
+            // spec does not model yet — so it is the one appearance whose
+            // checked state is not visible without also swapping its icon.
+            let turned_checked = (on.rest.background, on.rest.foreground)
+                != (off.rest.background, off.rest.foreground);
+            if appearance == ButtonAppearance::Outline {
+                assert!(!turned_checked, "outline has nothing to change here");
+            } else {
+                assert!(
+                    turned_checked,
+                    "{appearance:?} must look different while checked"
+                );
+            }
+            if appearance == ButtonAppearance::Transparent {
+                assert_eq!(on.rest.background, off.rest.background);
+                assert_ne!(on.rest.foreground, off.rest.foreground);
+            }
+            // Hover and pressed move to the ordinary interaction tokens, as the
+            // stylesheet's `:hover` / `:hover:active` rules do.
+            assert_eq!(on.hover.background, off.hover.background, "{appearance:?}");
+            assert_eq!(
+                on.pressed.background, off.pressed.background,
+                "{appearance:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_compound_button_pads_two_lines_like_the_stylesheet() {
+        // `useCompoundButtonStyles`: padding is `top x bottom x` per size, and
+        // the secondary line drops to base200 except at large.
+        let t = Tokens::web_light();
+        let h = &t.spacing.horizontal;
+        for (size, top, bottom, title, secondary) in [
+            (
+                ControlSize::Small,
+                h.s,
+                h.m_nudge,
+                t.font_size.base_300,
+                t.font_size.base_200,
+            ),
+            (
+                ControlSize::Medium,
+                px(14.),
+                h.l,
+                t.font_size.base_300,
+                t.font_size.base_200,
+            ),
+            (
+                ControlSize::Large,
+                px(18.),
+                h.xl,
+                t.font_size.base_400,
+                t.font_size.base_300,
+            ),
+        ] {
+            let style = resolve(
+                &theme(),
+                &ButtonProps {
+                    size,
+                    compound: true,
+                    ..Default::default()
+                },
+            )
+            .compound
+            .unwrap_or_else(|| panic!("{size:?} must resolve a compound style"));
+            assert_eq!(style.padding_top, top, "{size:?} top padding");
+            assert_eq!(style.padding_bottom, bottom, "{size:?} bottom padding");
+            assert_eq!(style.title_font_size, title, "{size:?} title size");
+            assert_eq!(
+                style.secondary_font_size, secondary,
+                "{size:?} secondary size"
+            );
+            assert_eq!(
+                style.secondary_line_height, secondary,
+                "{size:?} secondary line height is 100%"
+            );
+            // Compound icons are a 40px box with a 12px gap at every size.
+            assert_eq!(style.icon_size, px(40.), "{size:?} icon box");
+            assert_eq!(style.icon_gap, h.m, "{size:?} icon gap");
+        }
+        assert!(
+            resolve(&theme(), &ButtonProps::default())
+                .compound
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_compound_primary_writes_its_second_line_on_brand() {
+        let t = Tokens::web_light();
+        let c = &t.color;
+        let primary = resolve(
+            &theme(),
+            &ButtonProps {
+                appearance: ButtonAppearance::Primary,
+                compound: true,
+                ..Default::default()
+            },
+        )
+        .compound
+        .expect("primary compound style");
+        assert_eq!(primary.secondary_rest, c.neutral_foreground_on_brand);
+        assert_eq!(primary.secondary_hover, c.neutral_foreground_on_brand);
+
+        let secondary = resolve(
+            &theme(),
+            &ButtonProps {
+                compound: true,
+                ..Default::default()
+            },
+        )
+        .compound
+        .expect("secondary compound style");
+        assert_eq!(secondary.secondary_rest, c.neutral_foreground_2);
+        assert_eq!(secondary.secondary_hover, c.neutral_foreground_2_hover);
+        assert_eq!(secondary.secondary_pressed, c.neutral_foreground_2_pressed);
+        assert_eq!(
+            secondary.secondary_disabled, c.neutral_foreground_disabled,
+            "the disabled button dims its second line too"
+        );
+
+        let transparent = resolve(
+            &theme(),
+            &ButtonProps {
+                appearance: ButtonAppearance::Transparent,
+                compound: true,
+                ..Default::default()
+            },
+        )
+        .compound
+        .expect("transparent compound style");
+        assert_eq!(
+            transparent.secondary_hover, c.neutral_foreground_2_brand_hover,
+            "transparent brands the second line on hover"
+        );
     }
 }

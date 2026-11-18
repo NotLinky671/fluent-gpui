@@ -20,6 +20,14 @@ use gpui::AppContext as _;
 /// Click handler shape, matching `gpui_base::Button::on_click`.
 pub type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
+/// Which artwork the icon slot draws: one of the built-in glyphs, or any name
+/// in the Fluent System Icons catalog.
+#[derive(Clone, Copy)]
+enum IconArt {
+    Glyph(FluentIcon),
+    Named(&'static str),
+}
+
 /// A Fluent 2 button.
 ///
 /// ```
@@ -36,7 +44,8 @@ pub struct Button {
     props: ButtonProps,
     children: Vec<AnyElement>,
     style: StyleRefinement,
-    icon: Option<FluentIcon>,
+    icon: Option<IconArt>,
+    description: Option<SharedString>,
     tooltip: Option<SharedString>,
     on_click: Option<ClickHandler>,
     a11y_label: Option<SharedString>,
@@ -54,6 +63,7 @@ impl Button {
             children: Vec::new(),
             style: StyleRefinement::default(),
             icon: None,
+            description: None,
             tooltip: None,
             on_click: None,
             a11y_label: None,
@@ -94,14 +104,25 @@ impl Button {
 
     /// Places an icon before the label.
     pub fn icon(mut self, icon: FluentIcon) -> Self {
-        self.icon = Some(icon);
+        self.icon = Some(IconArt::Glyph(icon));
+        self.props.icon = Some(IconPosition::Before);
+        self
+    }
+
+    /// Places one of the catalog icons before the label, by name.
+    ///
+    /// The same artwork `Icon::named` draws, in the same slot and at the same
+    /// size as [`Button::icon`]. A name the catalog does not know draws nothing
+    /// rather than a fallback glyph, so a typo cannot become another icon.
+    pub fn icon_named(mut self, name: &'static str) -> Self {
+        self.icon = Some(IconArt::Named(name));
         self.props.icon = Some(IconPosition::Before);
         self
     }
 
     /// Places an icon after the label.
     pub fn icon_after(mut self, icon: FluentIcon) -> Self {
-        self.icon = Some(icon);
+        self.icon = Some(IconArt::Glyph(icon));
         self.props.icon = Some(IconPosition::After);
         self
     }
@@ -109,6 +130,32 @@ impl Button {
     /// Square, icon-only button.
     pub fn icon_only(mut self) -> Self {
         self.props.icon_only = true;
+        self
+    }
+
+    /// A second line under the label, which is what makes a button a Fluent
+    /// *compound* button: the title stays on the first line and this
+    /// description sits under it in `colorNeutralForeground2`.
+    ///
+    /// The title grows to base300 at small, and the block padding becomes
+    /// asymmetric, so the control grows with its content instead of keeping the
+    /// 24/32/40 heights the single-line sizes use.
+    pub fn description(mut self, text: impl Into<SharedString>) -> Self {
+        self.description = Some(text.into());
+        self.props.compound = true;
+        self
+    }
+
+    /// The Fluent `checked` prop of a toggle button: an *on* button draws its
+    /// selected palette (and, in Fluent, swaps to the filled artwork).
+    ///
+    /// This is controlled state — the button never flips it on click, the
+    /// caller toggles it in `on_click`, exactly like React's `ToggleButton`.
+    /// GPUI's accesskit layer has no `aria-pressed` in this snapshot, so a
+    /// toggle that is only distinguishable by colour must also carry its state
+    /// in [`Button::accessibility_label`].
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.props.checked = checked;
         self
     }
 
@@ -234,6 +281,27 @@ impl RenderOnce for Button {
         // tooltip wiring still needs it.
         let element_id = self.id.clone();
         let focus_handle = self.focus_handle.clone();
+        // A compound button carries a second line whose colour follows the same
+        // hover/press states as the label, so it animates with them.
+        let compound = spec.compound;
+        let secondary_colour = compound.map(|style| {
+            let target = if is_disabled {
+                style.secondary_disabled
+            } else if is_pressed {
+                style.secondary_pressed
+            } else if hovered {
+                style.secondary_hover
+            } else {
+                style.secondary_rest
+            };
+            crate::motion::state_color(
+                SharedString::from(format!("button-secondary-{:?}", element_id)),
+                target,
+                window,
+                cx,
+            )
+        });
+
         let mut el = gpui_base::Button::new(self.id)
             .disabled(is_disabled)
             .bg(background)
@@ -251,6 +319,16 @@ impl RenderOnce for Button {
             .cursor_pointer()
             // Caller overrides apply last (ADR-0002, layer 3).
             .refine_style(&self.style);
+
+        // The stylesheet gives a compound button `height:auto` and its own
+        // asymmetric block padding, and grows the title one step at small.
+        if let Some(style) = compound {
+            el = el
+                .pt(style.padding_top)
+                .pb(style.padding_bottom)
+                .text_size(style.title_font_size)
+                .line_height(style.title_line_height);
+        }
 
         // A caller that owns a focus handle for this button (a menu trigger,
         // which takes focus back after its menu closes) passes it through.
@@ -376,16 +454,44 @@ impl RenderOnce for Button {
         }
         // Icon placement follows the spec's padding rules; the icon inherits
         // the button's text colour, so hover/pressed tint it automatically.
-        let icon = self.icon.map(|icon| Icon::new(icon).size(m.icon_size));
+        let icon_size = compound.map(|style| style.icon_size).unwrap_or(m.icon_size);
+        let icon = self.icon.map(|art| {
+            let art = match art {
+                IconArt::Glyph(glyph) => Icon::new(glyph),
+                IconArt::Named(name) => Icon::named(name),
+            };
+            art.size(icon_size)
+        });
+        // A compound button stacks its title and description in a column next
+        // to the icon; everything else keeps the single-line flow.
+        let content: Vec<AnyElement> = match (compound, secondary_colour) {
+            (Some(style), Some(colour)) => {
+                let mut column = div().flex().flex_col().justify_center();
+                for child in self.children {
+                    column = column.child(child);
+                }
+                if let Some(description) = self.description {
+                    column = column.child(
+                        div()
+                            .text_size(style.secondary_font_size)
+                            .line_height(style.secondary_line_height)
+                            .text_color(colour)
+                            .child(description),
+                    );
+                }
+                vec![column.into_any_element()]
+            }
+            _ => self.children,
+        };
         if matches!(self.props.icon, Some(IconPosition::Before)) {
             if let Some(icon) = icon {
                 el = el.child(icon);
             }
-            for child in self.children {
+            for child in content {
                 el = el.child(child);
             }
         } else {
-            for child in self.children {
+            for child in content {
                 el = el.child(child);
             }
             if let Some(icon) = icon {
@@ -418,3 +524,6 @@ mod icon_tests;
 
 #[cfg(test)]
 mod tooltip_tests;
+
+#[cfg(test)]
+mod variant_tests;

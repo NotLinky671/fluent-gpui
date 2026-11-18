@@ -25,7 +25,7 @@ use fluent_ui::{
     CounterBadge, Dialog, Divider, Field, FluentIcon, FluentRoot, FluentTheme, FontMode,
     InputAppearance, Link, Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox,
     MenuItemRadio, MenuTrigger, Popover, Presence, ProgressAppearance, ProgressBar, Radio, Sheet,
-    SheetSide, Spinner, SpinnerSize, Switch, TabItem, TabList, TextInput, Textarea,
+    SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem, TabList, TextInput, Textarea,
     TextareaAppearance, TitleBar, TooltipSurface, ValidationMessage, WindowBackdrop,
 };
 
@@ -65,6 +65,9 @@ struct Gallery {
     /// Set by `FLUENT_GALLERY_BACKDROP`: ask the compositor for a material.
     backdrop: Option<WindowBackdrop>,
     clicks: usize,
+    /// Which of the three formatting toggles is on. The caller owns it, as in
+    /// React: Button::checked never flips by itself.
+    format: [bool; 3],
     inputs: Vec<gpui::Entity<InputState>>,
     textareas: Vec<gpui::Entity<TextareaState>>,
     checkbox_a: bool,
@@ -130,6 +133,7 @@ impl Gallery {
         Self {
             appearance: FluentTheme::global(cx).appearance(),
             clicks: 0,
+            format: [true, false, false],
             inputs,
             textareas,
             checkbox_a: true,
