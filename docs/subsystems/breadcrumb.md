@@ -56,6 +56,25 @@ component.
 - 当前项与禁用项都不是 Tab 停点，不响应点击，也不上 hover 色；禁用项用
   `neutralForegroundDisabled`。
 
+## 条目图标
+
+上游的 `icon` 属性接收任意 React 节点；这里给两条路，二选一：
+
+| 写法 | 取到的字形 | 用途 |
+| --- | --- | --- |
+| `BreadcrumbItem::icon(FluentIcon)` | 组件内置的二十个枚举字形 | 组件自己常用的图标 |
+| `BreadcrumbItem::icon_named("calendar_month")` | `fluent-icons` 目录里的任意名字（2,994 个，见 [图标专题](icons.md)） | 产品要一个不在枚举里的字形 |
+
+两者画进同一个槽位：同样的 `metrics.icon_size`（12 / 16 / 20）、同样的
+`metrics.icon_gap`（4px）间距、同样的 hover/press 染色。`icon_named` 收到目录里
+不存在的名字时**画空、槽位留空**，而不是回退到某个内置字形——打错字时应该看见
+缺图，而不是误以为自己用的是另一张图。回归
+`breadcrumb::tests::a_catalog_name_paints_the_icon_slot_like_a_builtin_glyph`
+比对两种写法画出的精灵位置与尺寸，并要求未知名字一个都不画。
+
+图库的三个尺寸（`crates/fluent-gallery/src/sections/controls.rs` 的 `trail`）用的是
+`icon_named("calendar_month")`，所以同一张图会随尺寸重新绘制，而不是缩放。
+
 ## 无障碍
 
 结构是 `Navigation`（`aria_label` 默认 `Breadcrumb`，可用
@@ -91,6 +110,7 @@ cargo test -p fluent-gallery --features screenshot --test baselines --locked
 | `spec::breadcrumb::the_current_crumb_is_the_only_semibold_one` | 当前项字重 |
 | `breadcrumb::tests::a_hovered_crumb_paints_a_fill_as_tall_as_its_size` | 三种尺寸的悬停块真的按尺寸绘制 |
 | `breadcrumb::tests::hovering_a_crumb_tints_its_icon` | 三主题 × 三尺寸下图标独立使用品牌交互色，释放/移出恢复，分隔符不被染色 |
+| `breadcrumb::tests::a_catalog_name_paints_the_icon_slot_like_a_builtin_glyph` | 目录名字与内置枚举画在同一槽位（位置/尺寸差 < 0.5px），未知名字不画 |
 | `breadcrumb::tests::clicking_a_crumb_runs_its_handler` | 点击真的触发回调 |
 | `breadcrumb::tests::releasing_outside_a_crumb_clears_its_pressed_foreground` | 拖出释放恢复图标颜色，取消回调且下次点击正常 |
 | `breadcrumb::tests::keyboard_focus_paints_a_ring_without_moving_the_trail` | 三种尺寸首帧坐标不变，键盘激活一次，仍绘制 2px 内焦点环 |

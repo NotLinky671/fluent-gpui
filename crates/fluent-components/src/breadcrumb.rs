@@ -35,10 +35,21 @@ use crate::icon::Icon;
 /// Runs when a clickable crumb is activated by pointer or keyboard.
 pub type CrumbClick = Box<dyn Fn(&mut Window, &mut App) + 'static>;
 
+/// The artwork in front of a crumb's label.
+///
+/// The library keeps a small enum of glyphs for the components that need one,
+/// and the catalog holds every Fluent System Icon by name. A crumb may want
+/// either: `Home` is built in, `calendar_month` is only in the catalog.
+#[derive(Clone, Copy)]
+enum CrumbMark {
+    Glyph(FluentIcon),
+    Named(&'static str),
+}
+
 /// One step of the trail.
 pub struct BreadcrumbItem {
     label: SharedString,
-    icon: Option<FluentIcon>,
+    mark: Option<CrumbMark>,
     current: bool,
     disabled: bool,
     on_click: Option<CrumbClick>,
@@ -49,7 +60,7 @@ impl BreadcrumbItem {
     pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
             label: label.into(),
-            icon: None,
+            mark: None,
             current: false,
             disabled: false,
             on_click: None,
@@ -58,7 +69,18 @@ impl BreadcrumbItem {
 
     /// An icon before the label, the way `BreadcrumbButton` takes `icon`.
     pub fn icon(mut self, icon: FluentIcon) -> Self {
-        self.icon = Some(icon);
+        self.mark = Some(CrumbMark::Glyph(icon));
+        self
+    }
+
+    /// Any catalog icon before the label, by snake_case name.
+    ///
+    /// This is the same artwork `Icon::named` draws; it exists here so a trail
+    /// can use an icon the component set does not happen to include. A name
+    /// that is not in the catalog draws nothing and keeps the slot empty, so a
+    /// typo shows up as a missing icon rather than as a different one.
+    pub fn icon_named(mut self, name: &'static str) -> Self {
+        self.mark = Some(CrumbMark::Named(name));
         self
     }
 
@@ -169,7 +191,7 @@ impl RenderOnce for Breadcrumb {
         for (index, item) in self.items.into_iter().enumerate() {
             let BreadcrumbItem {
                 label: text,
-                icon,
+                mark,
                 current,
                 disabled,
                 on_click,
@@ -259,10 +281,17 @@ impl RenderOnce for Breadcrumb {
                 .font_weight(weight)
                 .text_color(colour);
 
-            if let Some(icon) = icon {
+            if let Some(mark) = mark {
+                // Both sources produce the same element, so a crumb's icon
+                // takes the size, the gap and the hover/pressed tint the same
+                // way whichever one the caller picked.
+                let art = match mark {
+                    CrumbMark::Glyph(glyph) => Icon::new(glyph),
+                    CrumbMark::Named(name) => Icon::named(name),
+                };
                 crumb = crumb
                     .gap(metrics.icon_gap)
-                    .child(Icon::new(icon).size(metrics.icon_size).color(icon_colour));
+                    .child(art.size(metrics.icon_size).color(icon_colour));
             }
 
             crumb = crumb.child(text.clone());

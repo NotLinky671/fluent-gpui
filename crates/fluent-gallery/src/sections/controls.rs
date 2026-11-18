@@ -387,7 +387,7 @@ impl Gallery {
                 .item(BreadcrumbItem::new("Home").on_click(|_, _| ()))
                 .item(
                     BreadcrumbItem::new("Projects")
-                        .icon(FluentIcon::Home)
+                        .icon_named("calendar_month")
                         .on_click(|_, _| ()),
                 )
                 .item(BreadcrumbItem::new("Fluent").current())

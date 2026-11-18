@@ -623,3 +623,82 @@ fn keyboard_focus_paints_a_ring_without_moving_the_trail(cx: &mut TestAppContext
         );
     }
 }
+
+/// A crumb may take its icon from the whole catalog, not only from the twenty
+/// glyphs the component set happens to carry. Both routes must be
+/// indistinguishable in the drawing apart from which glyph lands in the slot:
+/// one sprite, same origin, same size. A name the catalog does not have draws
+/// nothing, so a typo shows up as a missing icon rather than a different one.
+#[gpui::test]
+fn a_catalog_name_paints_the_icon_slot_like_a_builtin_glyph(cx: &mut TestAppContext) {
+    struct MarkView {
+        name: Option<&'static str>,
+    }
+
+    impl Render for MarkView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+            let item = match self.name {
+                Some(name) => BreadcrumbItem::new("Item").icon_named(name),
+                None => BreadcrumbItem::new("Item").icon(FluentIcon::Home),
+            };
+            FluentRoot::new().child(
+                div()
+                    .size_full()
+                    .p(px(24.))
+                    .child(Breadcrumb::new("mark").item(item)),
+            )
+        }
+    }
+
+    cx.update(|cx| {
+        fluent_core::gpui_compat::init_base(cx);
+        FluentTheme::web_light().install(cx);
+        cx.set_reduce_motion(true);
+    });
+
+    // `(x, y, width, height)` in logical pixels for each painted SVG sprite.
+    let slots = |cx: &mut TestAppContext, name: Option<&'static str>| {
+        let handle = cx.open_window(gpui::size(px(300.), px(120.)), move |_, _| MarkView {
+            name,
+        });
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let scale = window.scale_factor();
+            window
+                .painted_monochrome_sprites()
+                .into_iter()
+                .map(|sprite| {
+                    [
+                        sprite.bounds.origin.x.0 / scale,
+                        sprite.bounds.origin.y.0 / scale,
+                        sprite.bounds.size.width.0 / scale,
+                        sprite.bounds.size.height.0 / scale,
+                    ]
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap()
+    };
+
+    let builtin = slots(cx, None);
+    let catalog = slots(cx, Some("calendar_month"));
+    let missing = slots(cx, Some("no_such_icon_at_all"));
+
+    assert_eq!(builtin.len(), 1, "a builtin glyph must paint one sprite");
+    assert_eq!(
+        builtin.len(),
+        catalog.len(),
+        "a catalog name must paint one sprite in the same slot"
+    );
+    for (left, right) in builtin[0].iter().zip(catalog[0].iter()) {
+        assert!(
+            (left - right).abs() < 0.5,
+            "the catalog icon must occupy the builtin icon's slot: {builtin:?} vs {catalog:?}"
+        );
+    }
+    assert!(
+        missing.is_empty(),
+        "an unknown name must leave the slot empty instead of drawing something else"
+    );
+}
