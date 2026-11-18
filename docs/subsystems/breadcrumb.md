@@ -9,7 +9,7 @@ component.
 1. `crates/fluent-core/src/spec/breadcrumb.rs` —— 尺寸、内边距、颜色、字重。
 2. `crates/fluent-components/src/breadcrumb.rs` —— 结构、指针、无障碍发布。
 3. `crates/fluent-components/src/breadcrumb/tests.rs` —— 行为回归。
-4. `docs/validation/breadcrumb-2026-11-17.md` —— 本次交付的实测数字。
+4. [基础验证](../validation/breadcrumb-2026-11-17.md)与[目录图标及字形切换验证](../validation/breadcrumb-icon-2026-11-18.md)。
 
 ## 规格来源
 
@@ -58,22 +58,23 @@ component.
 
 ## 条目图标
 
-上游的 `icon` 属性接收任意 React 节点；这里给两条路，二选一：
+上游的 `icon` 属性接收任意 React 节点；这里提供三种条目图标：
 
-| 写法 | 取到的字形 | 用途 |
-| --- | --- | --- |
-| `BreadcrumbItem::icon(FluentIcon)` | 组件内置的二十个枚举字形 | 组件自己常用的图标 |
-| `BreadcrumbItem::icon_named("calendar_month")` | `fluent-icons` 目录里的任意名字（2,994 个，见 [图标专题](icons.md)） | 产品要一个不在枚举里的字形 |
+| 写法 | 取到的字形 |
+| --- | --- |
+| `BreadcrumbItem::icon(FluentIcon)` | 内置枚举的 Regular 字形 |
+| `BreadcrumbItem::icon_named("calendar_month")` | [目录](icons.md)中的 Regular 字形 |
+| `BreadcrumbItem::icon_named_bundled("calendar_month")` | 平时 Regular；可点条目悬停或按下时 Filled |
 
-两者画进同一个槽位：同样的 `metrics.icon_size`（12 / 16 / 20）、同样的
-`metrics.icon_gap`（4px）间距、同样的 hover/press 染色。`icon_named` 收到目录里
-不存在的名字时**画空、槽位留空**，而不是回退到某个内置字形——打错字时应该看见
-缺图，而不是误以为自己用的是另一张图。回归
-`breadcrumb::tests::a_catalog_name_paints_the_icon_slot_like_a_builtin_glyph`
-比对两种写法画出的精灵位置与尺寸，并要求未知名字一个都不画。
+三者使用相同的槽位（12 / 16 / 20）、间距（4px）和独立的图标颜色。目录图标取内嵌的
+20px SVG，按条目尺寸栅格化。配对图标只有一种字形时两个状态都用它；两种都缺失时不画图标，
+不替换成其他名字。禁用、当前和无回调条目不切换字形；普通 `icon` / `icon_named` 也不切换。
 
-图库的三个尺寸（`crates/fluent-gallery/src/sections/controls.rs` 的 `trail`）用的是
-`icon_named("calendar_month")`，所以同一张图会随尺寸重新绘制，而不是缩放。
+[官方尺寸示例](https://storybooks.fluentui.dev/react//llms/components-breadcrumb.txt)的
+`Item 2` 传入 `bundleIcon(CalendarMonth20Filled, CalendarMonth20Regular)`。它调用的
+[subtle 按钮样式](https://unpkg.com/@fluentui/react-button@9.7.1/lib/components/Button/useButtonStyles.styles.js.map)
+在交互态除了改色，还切换两个 SVG 的显示。图库的三档 `Projects` 条目使用同一对目录
+字形；移出恢复线框，保持原有的文字、字号、布局和焦点行为。
 
 ## 无障碍
 
@@ -111,6 +112,7 @@ cargo test -p fluent-gallery --features screenshot --test baselines --locked
 | `breadcrumb::tests::a_hovered_crumb_paints_a_fill_as_tall_as_its_size` | 三种尺寸的悬停块真的按尺寸绘制 |
 | `breadcrumb::tests::hovering_a_crumb_tints_its_icon` | 三主题 × 三尺寸下图标独立使用品牌交互色，释放/移出恢复，分隔符不被染色 |
 | `breadcrumb::tests::a_catalog_name_paints_the_icon_slot_like_a_builtin_glyph` | 目录名字与内置枚举画在同一槽位（位置/尺寸差 < 0.5px），未知名字不画 |
+| `breadcrumb::tests::a_bundled_calendar_uses_filled_artwork_only_during_interaction` | 三尺寸下比较实际 SVG 与线框/实心参照，检查悬停、按下、释放及移出；默认与禁用图标不换形 |
 | `breadcrumb::tests::clicking_a_crumb_runs_its_handler` | 点击真的触发回调 |
 | `breadcrumb::tests::releasing_outside_a_crumb_clears_its_pressed_foreground` | 拖出释放恢复图标颜色，取消回调且下次点击正常 |
 | `breadcrumb::tests::keyboard_focus_paints_a_ring_without_moving_the_trail` | 三种尺寸首帧坐标不变，键盘激活一次，仍绘制 2px 内焦点环 |

@@ -11,8 +11,9 @@
 //! instead: it keeps `fontWeightSemibold`, paints no hover or pressed fill, and
 //! never runs a handler. The pointer model is the upstream subtle button:
 //! transparent at rest, `subtleBackgroundHover` / `subtleBackgroundPressed` with
-//! the foreground stepping to `neutralForeground1` while it is hovered or
-//! pressed, and a focus ring only for keyboard focus.
+//! neutral label and brand icon foregrounds in those states, and a focus ring
+//! only for keyboard focus. Bundled icons also switch to their filled artwork
+//! while hovered or pressed.
 //!
 //! Crumbs are rendered directly rather than with [`crate::Button`] because the
 //! crumb must honour `min-width: unset`: the button component keeps Fluent's
@@ -26,7 +27,7 @@ use fluent_core::gpui_compat::{
     div, px,
 };
 use fluent_core::spec::breadcrumb::{self, BreadcrumbSize};
-use fluent_icons::FluentIcon;
+use fluent_icons::{FluentIcon, IconStyle};
 use fluent_theme::FluentTheme;
 use gpui::{BoxShadow, MouseButton, point};
 
@@ -44,6 +45,7 @@ pub type CrumbClick = Box<dyn Fn(&mut Window, &mut App) + 'static>;
 enum CrumbMark {
     Glyph(FluentIcon),
     Named(&'static str),
+    Bundled(&'static str),
 }
 
 /// One step of the trail.
@@ -81,6 +83,16 @@ impl BreadcrumbItem {
     /// typo shows up as a missing icon rather than as a different one.
     pub fn icon_named(mut self, name: &'static str) -> Self {
         self.mark = Some(CrumbMark::Named(name));
+        self
+    }
+
+    /// Uses a catalog icon pair, like Fluent's `bundleIcon(Filled, Regular)`.
+    ///
+    /// Clickable crumbs show the regular artwork at rest and the filled artwork
+    /// when hovered or pressed. If only one 20px style exists, it is used for
+    /// both states. Unknown names draw nothing.
+    pub fn icon_named_bundled(mut self, name: &'static str) -> Self {
+        self.mark = Some(CrumbMark::Bundled(name));
         self
     }
 
@@ -282,12 +294,22 @@ impl RenderOnce for Breadcrumb {
                 .text_color(colour);
 
             if let Some(mark) = mark {
-                // Both sources produce the same element, so a crumb's icon
-                // takes the size, the gap and the hover/pressed tint the same
-                // way whichever one the caller picked.
                 let art = match mark {
                     CrumbMark::Glyph(glyph) => Icon::new(glyph),
                     CrumbMark::Named(name) => Icon::named(name),
+                    CrumbMark::Bundled(name) => {
+                        let (preferred, alternate) = if hovered || pressed {
+                            (IconStyle::Filled, IconStyle::Regular)
+                        } else {
+                            (IconStyle::Regular, IconStyle::Filled)
+                        };
+                        let style = if fluent_icons::svg(name, preferred).is_some() {
+                            preferred
+                        } else {
+                            alternate
+                        };
+                        Icon::named(name).style(style)
+                    }
                 };
                 crumb = crumb
                     .gap(metrics.icon_gap)

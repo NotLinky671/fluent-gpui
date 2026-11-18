@@ -104,7 +104,7 @@ fn open(
     (handle, log)
 }
 
-fn draw(cx: &mut TestAppContext, handle: WindowHandle<TrailView>) {
+fn draw<T: Render>(cx: &mut TestAppContext, handle: WindowHandle<T>) {
     cx.update_window(handle.into(), |_, window, cx| {
         window.refresh();
         window.draw(cx).clear(cx);
@@ -113,7 +113,7 @@ fn draw(cx: &mut TestAppContext, handle: WindowHandle<TrailView>) {
     cx.run_until_parked();
 }
 
-fn hover(cx: &mut TestAppContext, handle: WindowHandle<TrailView>, x: f32, y: f32) {
+fn hover<T: Render>(cx: &mut TestAppContext, handle: WindowHandle<T>, x: f32, y: f32) {
     cx.update_window(handle.into(), move |_, window, cx| {
         window.dispatch_event(
             PlatformInput::MouseMove(MouseMoveEvent {
@@ -701,4 +701,142 @@ fn a_catalog_name_paints_the_icon_slot_like_a_builtin_glyph(cx: &mut TestAppCont
         missing.is_empty(),
         "an unknown name must leave the slot empty instead of drawing something else"
     );
+}
+
+/// The atlas identifies the SVG bytes independently of tint. Compare the
+/// actual crumb sprite to reference sprites for both catalog variants.
+#[gpui::test]
+fn a_bundled_calendar_uses_filled_artwork_only_during_interaction(cx: &mut TestAppContext) {
+    struct MarkView(breadcrumb::BreadcrumbSize);
+
+    impl Render for MarkView {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+            let icon_size = breadcrumb::spec(&FluentTheme::global(cx), self.0)
+                .metrics
+                .icon_size;
+            let row = |id, item| Breadcrumb::new(id).size(self.0).item(item);
+            let reference = |style| {
+                let data = fluent_icons::svg("calendar_month", style).unwrap();
+                gpui::svg()
+                    .data(data)
+                    .w(icon_size)
+                    .h(icon_size)
+                    .text_color(gpui::black())
+            };
+            FluentRoot::new().child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .p(px(24.))
+                    .child(row(
+                        "paired",
+                        BreadcrumbItem::new("Projects")
+                            .icon_named_bundled("calendar_month")
+                            .on_click(|_, _| ()),
+                    ))
+                    .child(row(
+                        "static",
+                        BreadcrumbItem::new("Projects")
+                            .icon_named("calendar_month")
+                            .on_click(|_, _| ()),
+                    ))
+                    .child(row(
+                        "disabled",
+                        BreadcrumbItem::new("Projects")
+                            .icon_named_bundled("calendar_month")
+                            .disabled(true)
+                            .on_click(|_, _| ()),
+                    ))
+                    .child(reference(fluent_icons::IconStyle::Regular))
+                    .child(reference(fluent_icons::IconStyle::Filled)),
+            )
+        }
+    }
+
+    let theme = FluentTheme::web_light();
+    cx.update(|cx| {
+        fluent_core::gpui_compat::init_base(cx);
+        theme.install(cx);
+        cx.set_reduce_motion(true);
+    });
+    let colours = &theme.tokens().color;
+
+    for size in [
+        breadcrumb::BreadcrumbSize::Small,
+        breadcrumb::BreadcrumbSize::Medium,
+        breadcrumb::BreadcrumbSize::Large,
+    ] {
+        let handle = cx.open_window(gpui::size(px(300.), px(280.)), move |_, _| MarkView(size));
+        let sprites = |cx: &mut TestAppContext| {
+            cx.update_window(handle.into(), |_, window, _| {
+                let mut sprites = window.painted_monochrome_sprites();
+                sprites.sort_by(|a, b| a.bounds.origin.y.0.total_cmp(&b.bounds.origin.y.0));
+                assert_eq!(sprites.len(), 5);
+                sprites
+            })
+            .unwrap()
+        };
+        draw(cx, handle);
+        let rest = sprites(cx);
+        let (regular, filled) = (rest[3].tile, rest[4].tile);
+        assert_ne!(regular, filled, "the reference SVGs must be distinct");
+        assert_eq!(rest[0].tile, regular);
+        let y = 24. + f32::from(breadcrumb::spec(&theme, size).metrics.height) / 2.;
+        hover(cx, handle, 40., y);
+        let hovered = sprites(cx);
+        assert_eq!(
+            hovered[0].tile, filled,
+            "{size:?}: hover must use the filled SVG"
+        );
+        assert_eq!(hovered[0].bounds, rest[0].bounds);
+        assert_eq!(hovered[0].color, colours.neutral_foreground_2_brand_hover);
+
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: point(px(40.), px(y)),
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }
+                .to_platform_input(),
+                cx,
+            );
+        })
+        .unwrap();
+        draw(cx, handle);
+        let pressed = sprites(cx);
+        assert_eq!(pressed[0].tile, filled);
+        assert_eq!(pressed[0].color, colours.neutral_foreground_2_brand_pressed);
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: point(px(40.), px(y)),
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }),
+                cx,
+            );
+        })
+        .unwrap();
+        draw(cx, handle);
+        assert_eq!(sprites(cx)[0].tile, filled);
+
+        let row_step = (y - 24.) * 2. + 12.;
+        hover(cx, handle, 40., y + row_step);
+        let static_hovered = sprites(cx);
+        assert_eq!(static_hovered[0].tile, regular, "leaving restores regular");
+        assert_eq!(static_hovered[1].tile, regular, "unbundled stays regular");
+        assert_eq!(
+            static_hovered[1].color,
+            colours.neutral_foreground_2_brand_hover
+        );
+        hover(cx, handle, 40., y + 2. * row_step);
+        let disabled = sprites(cx);
+        assert_eq!(disabled[2].tile, regular, "disabled stays regular");
+        assert_eq!(disabled[2].color, colours.neutral_foreground_disabled);
+    }
 }
