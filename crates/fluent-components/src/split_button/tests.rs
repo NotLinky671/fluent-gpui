@@ -196,3 +196,120 @@ fn only_the_menu_half_opens_the_menu(cx: &mut TestAppContext) {
     );
     assert!(panel(cx, window).is_some(), "the menu half opens the menu");
 }
+
+/// One size at a time, so each row can be measured on its own.
+struct SizedSplitView {
+    control: ControlSize,
+}
+
+impl Render for SizedSplitView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let menu = Menu::new("split-menu").item(MenuItem::new("a", "A").on_click(|_, _| {}));
+        FluentRoot::new().child(
+            div()
+                .size_full()
+                .p(px(20.))
+                .child(SplitButton::new("split", "Accept", menu).size(self.control)),
+        )
+    }
+}
+
+fn sized_window(cx: &mut TestAppContext, control: ControlSize) -> WindowHandle<SizedSplitView> {
+    let window = cx.open_window(size(px(600.), px(400.)), move |_, _| SizedSplitView {
+        control,
+    });
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    for _ in 0..2 {
+        cx.update_window(window.into(), |_, window, cx| {
+            window.simulate_next_frame(cx);
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    window
+}
+
+fn sized_halves(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<SizedSplitView>,
+) -> Vec<Bounds<Pixels>> {
+    let mut out: Vec<Bounds<Pixels>> = Vec::new();
+    cx.update_window(handle.into(), |_, window, _| {
+        let scale = window.scale_factor();
+        let to_px = |value: gpui::ScaledPixels| px(value.0 / scale);
+        for quad in window.painted_quads() {
+            let Some(colour) = quad.background.as_solid() else {
+                continue;
+            };
+            if colour.a < 0.9 {
+                continue;
+            }
+            let bounds = Bounds {
+                origin: Point {
+                    x: to_px(quad.bounds.origin.x),
+                    y: to_px(quad.bounds.origin.y),
+                },
+                size: Size {
+                    width: to_px(quad.bounds.size.width),
+                    height: to_px(quad.bounds.size.height),
+                },
+            };
+            if bounds.size.height > px(12.)
+                && bounds.size.height < px(80.)
+                && bounds.size.width > px(12.)
+                && bounds.size.width < px(200.)
+            {
+                out.push(bounds);
+            }
+        }
+    })
+    .unwrap();
+    out.sort_by(|a, b| {
+        f32::from(a.origin.x)
+            .partial_cmp(&f32::from(b.origin.x))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out
+}
+
+/// Both halves stand at the control height for their size:
+/// `padding * 2 + line height + border * 2`, which is 24 / 32 / 40.
+///
+/// This is the invariant behind the seam. A text half is laid out from its
+/// label's line box, so with a real font it can come out short of the token's
+/// line height (measured: 30.67 px against the stylesheet's 32 px for a medium
+/// button) and the seam steps by the difference. The test font's line box
+/// happens to match the token, so this assertion alone cannot see that; the
+/// `split-button` gallery baseline, recorded through the real font, is what
+/// holds the seam flush.
+#[gpui::test]
+fn both_halves_keep_the_control_height(cx: &mut TestAppContext) {
+    cx.update(fluent_core::gpui_compat::init_base);
+    let theme = FluentTheme::web_light();
+    for control in [ControlSize::Small, ControlSize::Medium, ControlSize::Large] {
+        let window = sized_window(cx, control);
+        let halves = sized_halves(cx, window);
+        assert_eq!(halves.len(), 2, "{control:?} paints two halves");
+        let metrics = button_spec::resolve(
+            &theme,
+            &button_spec::ButtonProps {
+                size: control,
+                appearance: ButtonAppearance::Primary,
+                ..Default::default()
+            },
+        )
+        .metrics;
+        let expected = metrics.padding_y * 2.0 + metrics.line_height + metrics.border_width * 2.0;
+        for (index, half) in halves.iter().enumerate() {
+            assert!(
+                (half.size.height - expected).abs() < px(1.5),
+                "{control:?} half {index} must stand {expected:?} tall, measured {:?}",
+                half.size.height
+            );
+        }
+    }
+}

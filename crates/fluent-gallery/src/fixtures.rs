@@ -14,8 +14,8 @@ use fluent_ui::{
     Badge, BadgeAppearance, BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb,
     BreadcrumbItem, BreadcrumbSize, Button, ButtonAppearance, Checkbox, ControlSize, CounterBadge,
     Dialog, Divider, Field, FluentIcon, Link, Menu, MenuHeader, MenuItem, Popover, Presence,
-    ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, Switch, TabItem, TabList,
-    TextInput,
+    ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem,
+    TabList, TextInput,
 };
 
 /// One baseline fixture.
@@ -44,6 +44,11 @@ pub const FIXTURES: &[Fixture] = &[
     },
     Fixture {
         name: "button-subtle",
+        width: W,
+        height: 60.0,
+    },
+    Fixture {
+        name: "split-button",
         width: W,
         height: 60.0,
     },
@@ -255,6 +260,14 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
             .accessibility_label("Subtle")
             .child("Subtle")
             .into_any_element(),
+        "split-button" => SplitButton::new(
+            "fx-split-button",
+            "Accept",
+            Menu::new("fx-split-menu")
+                .item(MenuItem::new("fx-split-in-person", "Accept in person")),
+        )
+        .accessibility_label("Accept")
+        .into_any_element(),
         "checkbox-unchecked" => Checkbox::new("fx-checkbox-unchecked")
             .label("Send updates")
             .into_any_element(),

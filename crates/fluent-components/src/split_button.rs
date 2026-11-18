@@ -183,31 +183,12 @@ impl RenderOnce for SplitButton {
             .read(cx)
             .clone();
 
-        let primary_id = ElementId::from(SharedString::from(format!("{}-primary", self.id)));
-        let mut primary = crate::Button::new(primary_id)
-            .appearance(self.appearance)
-            .size(self.size)
-            .disabled(self.disabled)
-            .child(self.label.clone())
-            // Square off the side that meets the menu half; the focus ring
-            // follows the same corners, as the stylesheet's `:focus-visible`
-            // rules do for the focused side.
-            .rounded_tr(px(0.))
-            .rounded_br(px(0.));
-        if let Some(icon) = self.icon {
-            primary = primary.icon(icon);
-        }
-        if let Some(label) = self.a11y_label {
-            primary = primary.accessibility_label(label);
-        }
-        if let Some(handler) = self.on_click {
-            primary = primary.on_click(handler);
-        }
-
-        let arrow_id = ElementId::from(SharedString::from(format!("{}-menu", self.id)));
-        // The arrow carries no text, so its height would come from the icon
-        // alone and fall short of the primary half. Fluent gives both halves the
-        // same control height, so pin the arrow to it.
+        // Fluent gives both halves one control height. The text half cannot be
+        // trusted to reach it on its own: its label is laid out with the font's
+        // own line box (measured 30.67 px for a medium button), not with the
+        // token's 20 px line height, while the icon half lands on exactly
+        // `padding * 2 + line_height + border * 2`. Pinning the two halves to
+        // the same height is what keeps the seam flush.
         let theme = self
             .theme
             .clone()
@@ -223,6 +204,30 @@ impl RenderOnce for SplitButton {
         .metrics;
         let control_height =
             metrics.padding_y * 2.0 + metrics.line_height + metrics.border_width * 2.0;
+
+        let primary_id = ElementId::from(SharedString::from(format!("{}-primary", self.id)));
+        let mut primary = crate::Button::new(primary_id)
+            .appearance(self.appearance)
+            .size(self.size)
+            .disabled(self.disabled)
+            .child(self.label.clone())
+            // Square off the side that meets the menu half; the focus ring
+            // follows the same corners, as the stylesheet's `:focus-visible`
+            // rules do for the focused side.
+            .rounded_tr(px(0.))
+            .rounded_br(px(0.))
+            .min_h(control_height);
+        if let Some(icon) = self.icon {
+            primary = primary.icon(icon);
+        }
+        if let Some(label) = self.a11y_label {
+            primary = primary.accessibility_label(label);
+        }
+        if let Some(handler) = self.on_click {
+            primary = primary.on_click(handler);
+        }
+
+        let arrow_id = ElementId::from(SharedString::from(format!("{}-menu", self.id)));
         let mut arrow = crate::Button::new(arrow_id)
             .appearance(self.appearance)
             .size(self.size)
@@ -280,7 +285,7 @@ impl RenderOnce for SplitButton {
 
         // `justify-content:stretch` keeps the two halves flush and lets the
         // primary take the width its label needs.
-        div().flex().items_center().child(primary).child(dropdown)
+        div().flex().items_stretch().child(primary).child(dropdown)
     }
 }
 

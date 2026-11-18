@@ -78,3 +78,34 @@ cargo build -p fluent-gallery --locked                         ok
 - Split 两半的 Tab 顺序（先主半后箭头）没有键盘测试，只有点击测试。
 - 深色与高对比度下的选中态没有截图；outline 的选中态在浅色下与静止态相同（上游行为）。
 - 没有 `aria-pressed`，toggle 的开关状态没有发布到无障碍树。
+
+## 接缝修正（2026-11-19 补，用户截图指出）
+
+现象：split 按钮两半之间有一级台阶，右半（箭头）比左半（"Accept"）高 2 物理像素，
+接缝处上下各露一条。对照官方参考图（同一尺寸的 728×480 截图），两半同色且
+没有分隔线（曾怀疑是缺一条分隔线，逐列取色推翻）。
+
+实测（`target/buttons-fix.png`，900×1000 逻辑尺寸取得 1350×1500，1.5 倍缩放）：
+
+| 位置 | 修正前 | 修正后 |
+|---|---|---|
+| 主半（x=250 列） | y 937..982，46 物理像素 = 30.67 逻辑 | y 937..984，48 物理像素 = 32 逻辑 |
+| 箭头（x=350 列） | y 937..984，48 物理像素 = 32 逻辑 | 同左，48 |
+| 接缝处 x=329…331 | 46 息 48，有台阶 | 逐列都是 48，无台阶 |
+
+根因：只给箭头加了 `min_h(control_height)`（`padding_y*2 + line_height + border*2`）。
+箭头无文字，高度恰好等于控件高度；主半有文字，高度来自**字体的行盒**
+（18.67 px）而不是 token 的 `line_height`（20 px），于是比箭头矮 1.33 px。
+
+修法：两半都钉到同一个 `control_height`，并把根容器改成
+`div().flex().items_stretch()`（两半始终共一行）。
+
+回归证据：
+
+- `crates/fluent-components/src/split_button/tests.rs` 的 `both_halves_keep_the_control_height`：
+  小/中/大三档各开一个窗口，断言两半高度都等于 `padding_y*2 + line_height + border*2`（24 / 32 / 40）。
+- fixture `split-button` + 基线 `crates/fluent-gallery/tests/baselines/windows/light-split-button.png`
+  （240×60，3,278 B）。定向破坏（去掉主半的 `min_h`）：
+  `split-button: 820 px differ (2.531%)`，差异集中在 y=67/68 那条底边（x 84..227）。
+- 注意：单元测试用的测试字体行盒恰好等于 token，所以那一层**看不见**这个缺陷；
+  像素基线才是真正兜住它的那一层，这一点写进了两个测试的文档注释。

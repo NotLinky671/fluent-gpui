@@ -53,11 +53,23 @@ Fluent 2 的 Button 页把按钮分成四类：单一动作的 `Button`、带两
 ```text
 messages: primary (rounded_tl/bl) | arrow (rounded_tr/br, border-left 0)
           └── 同一个高度 control_height = padding_y*2 + line_height + border*2
+              (small 24 / medium 32 / large 40)
 ```
 
-箭头没有文字，高度会只由图标决定（实测 24 px），所以必须给 `min_h(control_height)`，
-否则两半不一样高。回归测试用绘制四元组断言 `arrow.x == primary.x + primary.w`、
-`arrow.y == primary.y`、`arrow.h == primary.h`，实测 96×32 + 32×32 紧贴。
+两半都必须用 `min_h(control_height)` 钉住，缺一不可，因为它们高度的来源不同：
+
+- 箭头没有文字，高度只由图标决定（20 px 图标 + 上下 5 px + 边框 = 32 px），
+  `min_h` 在小/大档上是把它固定到控件高度。
+- 主半相反：它的高度来自**标签字体的行盒**，不是 token 里的 `line_height`。
+  实测（原生截图，1.5 倍缩放）medium 主半只有 30.67 px、箭头 32 px，
+  接缝处上下各露一级 2 物理像素的台阶——就是用户截图里那条缝。
+
+回归分两层：绘制四元组断言 `arrow.x == primary.x + primary.w`、两半 `y`/`h` 相等且都等于
+`control_height`（`the_two_halves_are_flush`、`both_halves_keep_the_control_height`，测试字体实测 96×32 + 32×32）；
+但测试字体的行盒恰好等于 token，所以“主半偏矮”只有真字体能看见——像素基线
+`crates/fluent-gallery/tests/baselines/windows/light-split-button.png`（fixture `split-button`）
+才是兜住这条缝的那一层：去掉主半的 `min_h` 会让它差 820 px（2.531%），
+差异集中在 y=67/68 那条底边。
 
 ## 无障碍
 
@@ -81,6 +93,8 @@ messages: primary (rounded_tl/bl) | arrow (rounded_tr/br, border-left 0)
 | 点击不自己翻转 | 同文件的 `clicking_a_toggle_leaves_the_state_to_its_caller` |
 | Compound 比单行高 | 同文件的 `a_compound_button_stands_two_lines_tall` |
 | 两半紧贴、高度一致 | `crates/fluent-components/src/split_button/tests.rs` 的 `the_two_halves_are_flush` |
+| 两半都等于控件高度（小/中/大） | 同文件的 `both_halves_keep_the_control_height` |
+| 接缝在真字体下不跳 | 像素基线 `crates/fluent-gallery/tests/baselines/windows/light-split-button.png`（fixture `split-button`） |
 | 只有箭头开菜单 | 同文件的 `only_the_menu_half_opens_the_menu` |
 
 ```text
