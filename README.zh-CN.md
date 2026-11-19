@@ -30,6 +30,7 @@
 | `Tabs` / `TabList` / `Tab` | 基础实现 | 横向/纵向标签条；选中/hover/禁用三态，指示条按上一帧记录的标签绘制边界滑动；方向键与 Home/End 移动并跳过禁用项，`role=tablist`/`tab`；聚焦时不加外框 |
 | `Accordion` / `AccordionItem` | 基础实现 | 默认一次只展开一块，`multiple` 可各自展开，`collapsible` 控制最后一块能否收起；标题 44px（`Small` 32px，`Large`/`ExtraLarge` 只放大字号），内边距 10/12，面板左右各留 12；面板按 `motionTokens.durationNormal`（200 ms）+ `curveEasyEaseMax` 展开，高度取自自身内容，收起动画结束才卸载；图标在 SVG 变换上按 `ease-out` 转 90°（不是换图形）；每个可用标题是独立 Tab stop，方向键与 Home/End 移动焦点，焦点环只对键盘出现（2px 内描边）；见 [Accordion 专题](docs/subsystems/accordion.md) |
 | `Breadcrumb` / `BreadcrumbItem` | 基础实现 | 以当前页结尾的路径：`Small`/`Medium`/`Large` 行高 24/32/40，左右内边距 6（`Large` 为 8），图标间距 4，悬停/按下时图标用品牌色、文字保持中性，可用 `icon_named_bundled` 在交互时切换实心字形，分隔符 12/16/20 且不进无障碍树；每个可点条目独立 Tab stop，焦点环只对键盘出现（2px 内描边），`current` 条目加粗、不可聚焦也不可点；结构发布为 `Navigation` -> `List` -> 每条一个 `ListItem` -> `Link`；见 [Breadcrumb 专题](docs/subsystems/breadcrumb.md) |
+| `Card` | 基础实现 | 承载单一对象的容器，preview / header / 正文 / footer / floating action 全部可选；filled / filled-alternative / outline / subtle 四种外观，内边距 8/12/16、圆角 2/4/6，hover 时 `shadow4` 升到 `shadow8`；1px 描边画在内容之上，键盘焦点时换成 2px `colorStrokeFocus2` 环；`interactive` 卡是一个 Tab stop，`selectable` 卡发布 `CheckBox` + `aria_toggled`，而 `selected` 由调用方持有；preview 出血到卡片边缘并由卡片裁切；见 [Card 专题](docs/subsystems/card.md) |
 | `TitleBar` | 基础实现 | Windows 原生命中、最大化/还原图形与 hover/pressed；macOS 原生红绿灯、Linux 按实际装饰绘制按钮；配套窗口配置与可本地化无障碍名称；标题前有 16px 图标槽（Fluent 字形、位图 logo 或空槽预留），系统窗口图标仅在 X11 生效；见[标题栏专题](docs/subsystems/titlebar.md) |
 
 ## 快速开始
@@ -136,6 +137,7 @@ GPUI 精确锁定在快照版本（`gpui-pre = 0.3.10`）；用 caret 版本会�
 - `Spinner` 与不定态 `ProgressBar` 每帧从时钟读相位，并在仍需运动时请求下一帧；GPUI 的 `with_animation` 包装进度从不前进，这正是两者此前只画一帧、实际静止的原因。弧线形状、1.5s 周期与颜色来自上游样式表，但不定态进度条的 2s 周期仍是近似值，也没有实测官方录屏。基线只记录 reduced-motion 帧：图库截图统一带 `FLUENT_GALLERY_REDUCE_MOTION=1`，因为循环动画永远等不到截图要求的三帧一致
 - `Button::tooltip` 的翻转由 gpui-base overlay 提供，悬停与翻转位置尚待人工验证；通用 `tooltip(text)` 助手使用 GPUI 原生定位，不提供相同锚定保证。测试只覆盖：根是否发布 service、实体身份是否跨重绘稳定、无根时调用方拿到 `None`
 - 切换按钮无法自己发布开关状态：本快照没有 `aria_pressed`，`Button::checked` 只负责选色板，调用方要把状态写进 `accessibility_label`。浅色主题下 `outline` 的选中态与静止态完全相同（`neutral_foreground_1_selected` 与 `neutral_foreground_1` 同值、底色仍是透明），这是上游行为，不是缺样式
+- `Card` 未实现上游的 `focusMode`：卡片是单个 Tab stop，Tab 直接离开，不做陷阱或循环。本快照没有 `aria_disabled`，禁用只体现在外观与不可聚焦上；选中态默认不画指示器（上游默认也如此），需要更明显时用 `floating_action`。`CardPreview` 没有固有尺寸，内容尺寸要由调用方给。
 - 不支持 RTL 布局、`letter_spacing`、CSS `outline`
 - 无通用 live region：保存/删除等状态变化不会主动播报。菜单当前项通过 active descendant 发布，但实际朗读未测
 - `Dialog`/`AlertDialog`/`Sheet` 的模态宿主名称默认取自 `title` 文本；`accessibility_label` 可覆盖，`title_element` 自定义内容不提供名称。模态打开期间 AX 树只保留最上层模态子树（背景节点消失，关闭后恢复）；属于模态的 deferred Popover/Menu 保留，背景中的 Popover/Menu 随背景消失。该行为已有 AX 树测试，但真实窗口中的 VoiceOver/屏幕阅读器表现尚未验证

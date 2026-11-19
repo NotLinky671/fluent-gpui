@@ -13,6 +13,7 @@
 | 按钮的外观/尺寸/选中态、两行 compound、split 的两半等高、展开态与菜单锚定 | [Button 专题](button.md) |
 | 折叠面板开合、标题行高或焦点环不对 | [Accordion 专题](accordion.md) |
 | 面包屑的尺寸、当前项、图标字形/颜色、分隔符或无障碍结构不对 | [Breadcrumb 专题](breadcrumb.md) |
+| 卡片的外观/尺寸、preview 出血、选中态、焦点环或禁用态不对 | [Card 专题](card.md) |
 | 图标名字、尺寸档位或目录查询 | [图标专题](icons.md) |
 | 头像尺寸、首字母、presence 徽标、active 外环或头像组的排布 / `+N` 溢出不对 | [Avatar 专题](avatar.md) |
 | 尺寸、外观、状态样式不对 | [样式解析与组件渲染](#样式解析与组件渲染) |

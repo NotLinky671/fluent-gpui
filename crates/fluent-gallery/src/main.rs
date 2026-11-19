@@ -21,11 +21,12 @@ use fluent_ui::{
     Accordion, AccordionItem, AccordionSize, AlertDialog, Appearance, Avatar, AvatarActive,
     AvatarColor, AvatarGroup, AvatarGroupLayout, AvatarShape, AvatarSize, Badge, BadgeAppearance,
     BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb, BreadcrumbItem,
-    BreadcrumbSize, Button, ButtonAppearance, ButtonShape, Checkbox, ContextMenu, ControlSize,
-    CounterBadge, Dialog, Divider, Field, FluentIcon, FluentRoot, FluentTheme, FontMode,
-    InputAppearance, Link, Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox,
-    MenuItemRadio, MenuTrigger, Popover, Presence, ProgressAppearance, ProgressBar, Radio, Sheet,
-    SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem, TabList, TextInput, Textarea,
+    BreadcrumbSize, Button, ButtonAppearance, ButtonShape, Card, CardAppearance, CardFooter,
+    CardHeader, CardOrientation, CardPreview, Checkbox, ContextMenu, ControlSize, CounterBadge,
+    Dialog, Divider, Field, FluentIcon, FluentRoot, FluentTheme, FontMode, InputAppearance, Link,
+    Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio,
+    MenuTrigger, Popover, Presence, ProgressAppearance, ProgressBar, Radio, Sheet, SheetSide,
+    Spinner, SpinnerSize, SplitButton, Switch, TabItem, TabList, TextInput, Textarea,
     TextareaAppearance, TitleBar, TooltipSurface, ValidationMessage, WindowBackdrop,
 };
 
@@ -68,6 +69,8 @@ struct Gallery {
     /// Which of the three formatting toggles is on. The caller owns it, as in
     /// React: Button::checked never flips by itself.
     format: [bool; 3],
+    /// The two selectable cards. Card::selected is controlled too.
+    card_selected: [bool; 2],
     inputs: Vec<gpui::Entity<InputState>>,
     textareas: Vec<gpui::Entity<TextareaState>>,
     checkbox_a: bool,
@@ -134,6 +137,7 @@ impl Gallery {
             appearance: FluentTheme::global(cx).appearance(),
             clicks: 0,
             format: [true, false, false],
+            card_selected: [false, true],
             inputs,
             textareas,
             checkbox_a: true,
@@ -210,6 +214,7 @@ impl Render for Gallery {
         // are visible side by side.
         let accordion_section = self.accordion_section(cx);
         let breadcrumb_section = self.breadcrumb_section(cx);
+        let card_section = self.card_section(cx, &theme);
         let feedback_section = self.feedback_section();
         let dialog_section = self.dialog_section(cx, &theme);
         let sheet_section = self.sheet_section(cx, &theme);
@@ -254,6 +259,9 @@ impl Render for Gallery {
         }
         if want("breadcrumb") {
             sections.push(breadcrumb_section.into_any_element());
+        }
+        if want("cards") {
+            sections.push(card_section.into_any_element());
         }
         if want("dialog") {
             sections.push(dialog_section.into_any_element());

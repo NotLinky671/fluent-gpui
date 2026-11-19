@@ -12,10 +12,10 @@ use fluent_ui::gpui_base::input::InputState;
 use fluent_ui::{
     Avatar, AvatarActive, AvatarColor, AvatarGroup, AvatarGroupLayout, AvatarShape, AvatarSize,
     Badge, BadgeAppearance, BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb,
-    BreadcrumbItem, BreadcrumbSize, Button, ButtonAppearance, Checkbox, ControlSize, CounterBadge,
-    Dialog, Divider, Field, FluentIcon, Link, Menu, MenuHeader, MenuItem, Popover, Presence,
-    ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem,
-    TabList, TextInput,
+    BreadcrumbItem, BreadcrumbSize, Button, ButtonAppearance, Card, CardFooter, CardHeader,
+    Checkbox, ControlSize, CounterBadge, Dialog, Divider, Field, FluentIcon, FluentTheme, Link,
+    Menu, MenuHeader, MenuItem, Popover, Presence, ProgressBar, Radio, Sheet, SheetSide, Spinner,
+    SpinnerSize, SplitButton, Switch, TabItem, TabList, TextInput,
 };
 
 /// One baseline fixture.
@@ -46,6 +46,16 @@ pub const FIXTURES: &[Fixture] = &[
         name: "button-subtle",
         width: W,
         height: 60.0,
+    },
+    Fixture {
+        name: "card-medium",
+        width: 320.0,
+        height: 220.0,
+    },
+    Fixture {
+        name: "card-selectable",
+        width: 320.0,
+        height: 220.0,
     },
     Fixture {
         name: "split-button",
@@ -270,6 +280,69 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
             .accessibility_label("Subtle")
             .child("Subtle")
             .into_any_element(),
+        "card-medium" => {
+            let theme = FluentTheme::global(cx);
+            let t = theme.tokens();
+            Card::new("fx-card-medium")
+                .w(px(280.))
+                .header(
+                    CardHeader::new()
+                        .title(
+                            div()
+                                .text_size(t.font_size.base_300)
+                                .child("Presentation deck"),
+                        )
+                        .description(
+                            div()
+                                .text_size(t.font_size.base_200)
+                                .text_color(t.color.neutral_foreground_2)
+                                .child("Mona Kane"),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(t.font_size.base_200)
+                        .text_color(t.color.neutral_foreground_2)
+                        .child("Quarterly review"),
+                )
+                .footer(
+                    CardFooter::new()
+                        .child(Button::new("fx-card-action").child("Action"))
+                        .action(
+                            Button::new("fx-card-more")
+                                .appearance(ButtonAppearance::Subtle)
+                                .icon(FluentIcon::MoreHorizontal)
+                                .icon_only()
+                                .accessibility_label("More actions"),
+                        ),
+                )
+                .into_any_element()
+        }
+        "card-selectable" => {
+            let theme = FluentTheme::global(cx);
+            let t = theme.tokens();
+            Card::new("fx-card-selectable")
+                .w(px(280.))
+                .selectable(true)
+                .selected(true)
+                .header(
+                    CardHeader::new()
+                        .title(div().text_size(t.font_size.base_300).child("App Name"))
+                        .description(
+                            div()
+                                .text_size(t.font_size.base_200)
+                                .text_color(t.color.neutral_foreground_2)
+                                .child("Developer"),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(t.font_size.base_200)
+                        .text_color(t.color.neutral_foreground_2)
+                        .child("Bring your team together."),
+                )
+                .into_any_element()
+        }
         "split-button" => SplitButton::new(
             "fx-split-button",
             "Accept",

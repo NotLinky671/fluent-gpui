@@ -2,6 +2,7 @@
 use super::*;
 
 mod buttons;
+mod cards;
 mod controls;
 mod header;
 mod overlays;

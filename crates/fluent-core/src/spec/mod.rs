@@ -10,6 +10,7 @@ pub mod avatar_group;
 pub mod backdrop;
 pub mod breadcrumb;
 pub mod button;
+pub mod card;
 pub mod dialog;
 pub mod feedback;
 pub mod field;
