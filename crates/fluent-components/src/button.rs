@@ -16,6 +16,7 @@ use fluent_core::spec::button::{self, ButtonAppearance, ButtonProps, ButtonShape
 use fluent_icons::FluentIcon;
 use fluent_theme::FluentTheme;
 use gpui::AppContext as _;
+use gpui::prelude::FluentBuilder as _;
 
 /// Click handler shape, matching `gpui_base::Button::on_click`.
 pub type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -50,6 +51,9 @@ pub struct Button {
     on_click: Option<ClickHandler>,
     a11y_label: Option<SharedString>,
     focus_handle: Option<gpui::FocusHandle>,
+    stretch_height: bool,
+    menu_expanded: Option<bool>,
+    trailing_border: Option<gpui::Hsla>,
     theme: Option<FluentTheme>,
 }
 
@@ -68,8 +72,29 @@ impl Button {
             on_click: None,
             a11y_label: None,
             focus_handle: None,
+            stretch_height: false,
+            menu_expanded: None,
+            trailing_border: None,
             theme: None,
         }
+    }
+
+    /// Pass the parent row’s height through to the painted button and hitbox.
+    pub(crate) fn stretch_height(mut self) -> Self {
+        self.stretch_height = true;
+        self
+    }
+
+    /// Draw and announce the menu trigger’s expanded state, without toggling it.
+    pub(crate) fn menu_expanded(mut self, expanded: bool) -> Self {
+        self.menu_expanded = Some(expanded);
+        self
+    }
+
+    /// GPUI has a shared colour for all borders; overlay this one edge only.
+    pub(crate) fn trailing_border(mut self, color: Option<gpui::Hsla>) -> Self {
+        self.trailing_border = color;
+        self
     }
 
     /// Fluent `appearance` prop.
@@ -212,7 +237,11 @@ impl RenderOnce for Button {
         let spec = button::resolve(&theme, &self.props);
         let m = spec.metrics;
 
-        let rest = spec.rest;
+        let rest = if self.menu_expanded == Some(true) {
+            button::expanded_menu_colors(&theme, self.props.appearance)
+        } else {
+            spec.rest
+        };
         let hover = spec.hover;
         let pressed = spec.pressed;
         let disabled = spec.disabled;
@@ -370,6 +399,9 @@ impl RenderOnce for Button {
         if let Some(label) = self.a11y_label {
             el = el.accessibility_label(label);
         }
+        if let Some(expanded) = self.menu_expanded {
+            el = el.aria_expanded(expanded);
+        }
 
         let tooltip_bounds: Option<
             std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
@@ -504,6 +536,7 @@ impl RenderOnce for Button {
         let hover_bounds_out = hover_bounds.read(cx).clone();
         let tooltip_bounds_out = tooltip_bounds.clone();
         div()
+            .when(self.stretch_height, |el| el.flex().items_stretch())
             .on_children_prepainted(move |children, _, _| {
                 if let Some(bounds) = children.first() {
                     hover_bounds_out.set(Some(*bounds));
@@ -513,6 +546,17 @@ impl RenderOnce for Button {
                 }
             })
             .child(el)
+            .when_some(self.trailing_border, |el, color| {
+                el.relative().child(
+                    div()
+                        .absolute()
+                        .right_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(m.border_width)
+                        .bg(color),
+                )
+            })
             .into_any_element()
     }
 }

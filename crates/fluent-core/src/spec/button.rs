@@ -286,6 +286,45 @@ pub fn resolve(theme: &FluentTheme, props: &ButtonProps) -> ButtonSpec {
     }
 }
 
+/// Resting colours of an expanded Fluent MenuButton. Pointer states still use
+/// the ordinary hover / pressed palettes; disabled still wins over all three.
+pub fn expanded_menu_colors(theme: &FluentTheme, appearance: ButtonAppearance) -> ButtonColors {
+    let c = &theme.tokens().color;
+    let mut selected = resolve_checked(c, appearance).0;
+    if matches!(
+        appearance,
+        ButtonAppearance::Secondary | ButtonAppearance::Outline
+    ) {
+        selected.border = c.neutral_stroke_1_selected;
+    }
+    selected
+}
+
+/// A split button's arrow is a MenuButton, not a general-purpose icon button.
+pub fn split_arrow_metrics(size: ControlSize) -> (Pixels, Pixels) {
+    let chevron = match size {
+        ControlSize::Small | ControlSize::Medium => px(12.),
+        ControlSize::Large => px(16.),
+    };
+    (px(24.), chevron)
+}
+
+/// Colour of the primary half’s trailing edge, where it meets the arrow.
+pub fn split_divider(
+    theme: &FluentTheme,
+    appearance: ButtonAppearance,
+    disabled: bool,
+) -> Option<Hsla> {
+    let c = &theme.tokens().color;
+    if disabled {
+        Some(c.neutral_stroke_disabled)
+    } else if appearance == ButtonAppearance::Primary {
+        Some(c.neutral_stroke_on_brand)
+    } else {
+        None
+    }
+}
+
 /// Rest / hover / pressed for a checked toggle.
 ///
 /// Source: `@fluentui/react-button@9.11.3`

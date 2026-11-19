@@ -13,7 +13,8 @@ fn panel_keeps_the_trigger_gap_inside_the_viewport() {
             size(px(160.), px(64.)),
             size(px(800.), px(600.)),
             px(8.),
-            px(4.)
+            px(4.),
+            TriggerPlacement::BelowStart,
         ),
         point(px(20.), px(134.)),
     );
@@ -32,7 +33,14 @@ fn panel_clamps_continuously_at_both_window_edges() {
             point(px(desired), px(desired - 34.)),
             size(px(100.), px(30.)),
         );
-        let actual = panel_origin(trigger, panel, viewport, px(8.), px(4.));
+        let actual = panel_origin(
+            trigger,
+            panel,
+            viewport,
+            px(8.),
+            px(4.),
+            TriggerPlacement::BelowStart,
+        );
         assert_eq!(actual.x, px(desired.clamp(8., 632.)));
         assert_eq!(actual.y, px(desired.clamp(8., 528.)));
     }
@@ -40,7 +48,15 @@ fn panel_clamps_continuously_at_both_window_edges() {
     let positions: Vec<_> = (520..545)
         .map(|y| {
             let trigger = Bounds::new(point(px(20.), px(y as f32 - 34.)), size(px(100.), px(30.)));
-            panel_origin(trigger, panel, viewport, px(8.), px(4.)).y
+            panel_origin(
+                trigger,
+                panel,
+                viewport,
+                px(8.),
+                px(4.),
+                TriggerPlacement::BelowStart,
+            )
+            .y
         })
         .collect();
     for pair in positions.windows(2) {
@@ -50,11 +66,35 @@ fn panel_clamps_continuously_at_both_window_edges() {
 }
 
 #[test]
+fn split_panel_flips_above_before_overlapping_the_trigger_at_the_bottom() {
+    let trigger = Bounds::new(point(px(150.), px(110.)), size(px(24.), px(32.)));
+    let panel = size(px(138.), px(74.));
+    assert_eq!(
+        panel_origin(
+            trigger,
+            panel,
+            size(px(300.), px(160.)),
+            px(8.),
+            px(4.),
+            TriggerPlacement::BelowEndFlush,
+        ),
+        point(px(36.), px(36.)),
+    );
+}
+
+#[test]
 fn oversized_panel_aligns_to_the_inset_without_panicking() {
     let trigger = Bounds::new(point(px(100.), px(100.)), size(px(100.), px(30.)));
     for viewport in [size(px(80.), px(40.)), size(px(0.), px(0.))] {
         assert_eq!(
-            panel_origin(trigger, size(px(160.), px(64.)), viewport, px(8.), px(4.)),
+            panel_origin(
+                trigger,
+                size(px(160.), px(64.)),
+                viewport,
+                px(8.),
+                px(4.),
+                TriggerPlacement::BelowStart
+            ),
             point(px(8.), px(8.)),
         );
     }

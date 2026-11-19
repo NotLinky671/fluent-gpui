@@ -946,6 +946,7 @@ pub struct Menu {
     /// "inside this menu" from "outside the overlay".
     interior: Option<InteriorRegions>,
     a11y_label: Option<SharedString>,
+    compact_actions: bool,
     style: StyleRefinement,
 }
 
@@ -958,6 +959,7 @@ impl Menu {
             reveal: None,
             interior: None,
             a11y_label: None,
+            compact_actions: false,
             style: StyleRefinement::default(),
         }
     }
@@ -1003,6 +1005,25 @@ impl Menu {
 
     pub fn header(mut self, header: MenuHeader) -> Self {
         self.entries.push(Entry::Header(header));
+        self
+    }
+
+    /// Use the compact Fluent action layout for a split button’s plain menu.
+    /// Keep the normal panel and aligned indicator slots for richer menus.
+    pub(crate) fn compact_split_actions(mut self) -> Self {
+        self.compact_actions = !self.entries.is_empty()
+            && self.entries.iter().all(|entry| {
+                matches!(entry, Entry::Item(item)
+                    if item.icon.is_none() && item.check.is_none() && item.radio.is_none()
+                        && item.secondary.is_none() && item.submenu.is_none())
+            });
+        if self.compact_actions {
+            for entry in &mut self.entries {
+                if let Entry::Item(item) = entry {
+                    item.compact_action = true;
+                }
+            }
+        }
         self
     }
 
@@ -1056,10 +1077,15 @@ impl RenderOnce for Menu {
             reveal,
             interior,
             a11y_label,
+            compact_actions,
             style,
         } = self;
         let theme = FluentTheme::global(cx);
-        let surface = menu::surface(&theme);
+        let surface = if compact_actions {
+            menu::split_action_surface(&theme)
+        } else {
+            menu::surface(&theme)
+        };
         let shadow = feedback::tooltip(&theme).shadow.to_vec();
         let menu_id = SharedString::from(format!("{:?}", id));
 
@@ -1649,6 +1675,8 @@ fn filler(clear: LevelClear, path: Vec<ElementId>, id: SharedString) -> gpui::St
 pub struct MenuDropdown {
     id: ElementId,
     trigger: Option<AnyElement>,
+    stretch_trigger_height: bool,
+    below_end_flush: bool,
     menu: Menu,
     open: Option<bool>,
     default_open: bool,
@@ -1663,6 +1691,8 @@ impl MenuDropdown {
         Self {
             id: id.into(),
             trigger: Some(trigger.into_any_element()),
+            stretch_trigger_height: false,
+            below_end_flush: false,
             menu,
             open: None,
             default_open: false,
@@ -1676,6 +1706,17 @@ impl MenuDropdown {
     /// Accessible name for the menu surface; overrides `Menu::accessibility_label`.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.a11y_label = Some(label.into());
+        self
+    }
+
+    /// Keep the trigger at its flex row’s height without sizing the panel.
+    pub(crate) fn stretch_trigger_height(mut self) -> Self {
+        self.stretch_trigger_height = true;
+        self
+    }
+
+    pub(crate) fn below_end_flush(mut self) -> Self {
+        self.below_end_flush = true;
         self
     }
 
@@ -1772,6 +1813,12 @@ impl RenderOnce for MenuDropdown {
         if let Some(trigger) = self.trigger {
             popover = popover.trigger(trigger);
         }
+        if self.stretch_trigger_height {
+            popover = popover.stretch_trigger_height();
+        }
+        if self.below_end_flush {
+            popover = popover.below_end_flush();
+        }
         if let Some(open) = self.open {
             popover = popover.open(open);
         }
@@ -1809,6 +1856,7 @@ pub struct MenuItem {
     /// Second line under the label. Fluent uses it for a short explanation or
     /// the shortcut-equivalent description; the row grows to fit it.
     secondary: Option<SharedString>,
+    compact_action: bool,
     icon: Option<FluentIcon>,
     /// `Some(checked)` renders a check mark in the leading slot.
     check: Option<bool>,
@@ -1840,6 +1888,7 @@ impl MenuItem {
             id: id.into(),
             label: label.into(),
             secondary: None,
+            compact_action: false,
             icon: None,
             check: None,
             radio: None,
@@ -1998,13 +2047,15 @@ impl MenuItem {
 impl RenderOnce for MenuItem {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = FluentTheme::global(cx);
-        let spec = menu::item(
-            &theme,
-            &MenuItemProps {
-                danger: self.danger,
-                disabled: self.disabled,
-            },
-        );
+        let props = MenuItemProps {
+            danger: self.danger,
+            disabled: self.disabled,
+        };
+        let spec = if self.compact_action {
+            menu::split_action_item(&theme, &props)
+        } else {
+            menu::item(&theme, &props)
+        };
 
         let foreground = if self.disabled {
             spec.disabled_foreground
@@ -2014,7 +2065,7 @@ impl RenderOnce for MenuItem {
 
         let label = self.label.clone();
         let secondary = self.secondary.clone();
-        let leading = self.leading_slot(&spec, foreground);
+        let leading = (!self.compact_action).then(|| self.leading_slot(&spec, foreground));
         // One row can look current, and this is the only input to that decision.
         // An expanded parent row uses a separate path-hint fill, so the deepest
         // current row is unambiguous.
@@ -2043,7 +2094,7 @@ impl RenderOnce for MenuItem {
                 // descendant assistive technology should announce.
                 el.aria_active_descendant()
             })
-            .child(leading)
+            .when_some(leading, |el, leading| el.child(leading))
             .child(match secondary {
                 // Two lines need a column: the label keeps the row's own text
                 // metrics and the secondary line takes the muted 12px style.

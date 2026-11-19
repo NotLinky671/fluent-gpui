@@ -53,6 +53,16 @@ pub const FIXTURES: &[Fixture] = &[
         height: 60.0,
     },
     Fixture {
+        name: "split-button-open",
+        width: 364.0,
+        height: 240.0,
+    },
+    Fixture {
+        name: "split-button-multiline",
+        width: 360.0,
+        height: 240.0,
+    },
+    Fixture {
         name: "checkbox-unchecked",
         width: W,
         height: 50.0,
@@ -267,6 +277,25 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
                 .item(MenuItem::new("fx-split-in-person", "Accept in person")),
         )
         .accessibility_label("Accept")
+        .into_any_element(),
+        "split-button-open" => SplitButton::new(
+            "fx-split-open",
+            "Accept",
+            Menu::new("fx-split-open-menu")
+                .item(MenuItem::new("fx-split-open-in-person", "Accept in person"))
+                .item(MenuItem::new("fx-split-open-virtually", "Accept virtually")),
+        )
+        .accessibility_label("Accept")
+        .open(true)
+        .into_any_element(),
+        "split-button-multiline" => SplitButton::new(
+            "fx-split-multiline",
+            "Accept\nNow",
+            Menu::new("fx-split-multiline-menu")
+                .item(MenuItem::new("fx-split-multiline-later", "Accept later")),
+        )
+        .accessibility_label("Accept now")
+        .open(true)
         .into_any_element(),
         "checkbox-unchecked" => Checkbox::new("fx-checkbox-unchecked")
             .label("Send updates")

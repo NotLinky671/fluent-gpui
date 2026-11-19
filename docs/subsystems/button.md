@@ -52,24 +52,33 @@ Fluent 2 的 Button 页把按钮分成四类：单一动作的 `Button`、带两
 
 ```text
 messages: primary (rounded_tl/bl) | arrow (rounded_tr/br, border-left 0)
-          └── 同一个高度 control_height = padding_y*2 + line_height + border*2
+          └── 两半同高，下限 control_height = padding_y*2 + line_height + border*2
               (small 24 / medium 32 / large 40)
 ```
 
-两半都必须用 `min_h(control_height)` 钉住，缺一不可，因为它们高度的来源不同：
+两半都使用 `min_h(control_height)` 设定下限，因为它们高度的来源不同：
 
-- 箭头没有文字，高度只由图标决定（20 px 图标 + 上下 5 px + 边框 = 32 px），
-  `min_h` 在小/大档上是把它固定到控件高度。
+- 箭头没有文字，使用 12 px（小/中）或 16 px（大）的 chevron 和 24 px 最小宽度；
+  `min_h` 提供与主半相同的控件高度下限。
 - 主半相反：它的高度来自**标签字体的行盒**，不是 token 里的 `line_height`。
   实测（原生截图，1.5 倍缩放）medium 主半只有 30.67 px、箭头 32 px，
   接缝处上下各露一级 2 物理像素的台阶——就是用户截图里那条缝。
 
-回归分两层：绘制四元组断言 `arrow.x == primary.x + primary.w`、两半 `y`/`h` 相等且都等于
-`control_height`（`the_two_halves_are_flush`、`both_halves_keep_the_control_height`，测试字体实测 96×32 + 32×32）；
-但测试字体的行盒恰好等于 token，所以“主半偏矮”只有真字体能看见——像素基线
-`crates/fluent-gallery/tests/baselines/windows/light-split-button.png`（fixture `split-button`）
-才是兜住这条缝的那一层：去掉主半的 `min_h` 会让它差 820 px（2.531%），
-差异集中在 y=67/68 那条底边。
+多行标签会把这一行撑高。`SplitButton` 让横向 flex 的交叉轴拉伸穿过
+[Button 的测量包装层](../../crates/fluent-components/src/button.rs)和
+[Popover 的菜单触发器包装层](overlays.md#坐标与时序约束)，直到真正绘制并响应点击的两个半边。
+箭头宽度不随高度变；菜单面板不参与这行的布局，并在 prepaint 读取拉伸后的锚点。
+这条接线只由 `SplitButton` 启用，不改变单独使用的 `Button`、`MenuTrigger` 或 `Popover` 的布局。
+
+回归分别覆盖单行两半等于 `control_height`、标签从单行变多行时两半同帧贴齐且仍可分别点击、
+以及菜单打开后随标签缩回单行重新定位。测试字体的行盒与真实字体并不相同；
+Windows 像素基线分别检查单行关闭、单行打开和多行打开的实际绘制。
+
+### 官方单行展开示例
+
+[官方 SplitButton 示例](https://raw.githubusercontent.com/microsoft/fluentui/master/packages/react-components/react-button/stories/src/SplitButton/SplitButtonDefault.stories.tsx)的 `Accept` 是单行。菜单默认贴住按钮底部、右缘与箭头右缘对齐（`below-end`）；下方放不下且上方放得下时改到上方。
+Primary 的分隔线使用 `neutral_stroke_on_brand`，展开态只给箭头半边换色；悬停、按下和禁用仍优先使用各自的色板。
+纯文本动作菜单最小宽度 138 px，不留空白图标列；包含图标、选中标记、副文案或子菜单的内容仍用常规菜单布局。
 
 ## 无障碍
 
@@ -96,6 +105,9 @@ messages: primary (rounded_tl/bl) | arrow (rounded_tr/br, border-left 0)
 | 两半都等于控件高度（小/中/大） | 同文件的 `both_halves_keep_the_control_height` |
 | 接缝在真字体下不跳 | 像素基线 `crates/fluent-gallery/tests/baselines/windows/light-split-button.png`（fixture `split-button`） |
 | 只有箭头开菜单 | 同文件的 `only_the_menu_half_opens_the_menu` |
+| 单行展开态：分隔线、箭头色板、紧凑菜单贴底右对齐 | 同文件的 `open_primary_split_matches_the_painted_below_end_example`；[Windows 像素基线](../../crates/fluent-gallery/tests/baselines/windows/light-split-button-open.png) |
+| 多行等高、扩出的区域可点击、菜单同帧重新锚定 | 同文件的 `the_arrow_stretches_and_stays_clickable_when_the_label_grows` |
+| 真字体下多行接缝与打开的菜单 | [Windows 像素基线](../../crates/fluent-gallery/tests/baselines/windows/light-split-button-multiline.png)（fixture `split-button-multiline`） |
 
 ```text
 cargo test -p fluent-core --lib spec::button --locked
@@ -108,6 +120,4 @@ cargo test -p fluent-components --lib split_button --locked
 - 没有 `aria-pressed`（见上）。
 - Compound 的图标是普通图标槽位放大到 40 px，不是上游的"应用磁贴"；上游允许任意图片，
   本版只接 `FluentIcon` 或目录名字。
-- Split 的箭头宽度由 `icon_only` 的最小宽度决定（32 px），不是上游的 `min-width:24px`
-  加上内容；窄到 24 px 会小于我们的最小点击区，故保留 32。
 - 没有实现 Fluent 页面的布局规则检查（"一个布局只放一个 primary"），那是使用约定。

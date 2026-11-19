@@ -66,6 +66,14 @@ struct PopoverPositioner {
     panel_bounds: TriggerBounds,
     panel: AnyElement,
     geometry: fluent_core::spec::popover::PopoverSpec,
+    placement: TriggerPlacement,
+}
+
+#[derive(Clone, Copy, Default)]
+enum TriggerPlacement {
+    #[default]
+    BelowStart,
+    BelowEndFlush,
 }
 
 /// Clamp against the inset viewport from the outset, rather than applying the
@@ -76,13 +84,27 @@ fn panel_origin(
     viewport: Size<Pixels>,
     margin: Pixels,
     gap: Pixels,
+    placement: TriggerPlacement,
 ) -> Point<Pixels> {
     let fit = |desired: Pixels, panel: Pixels, viewport: Pixels| {
         desired.clamp(margin, (viewport - panel - margin).max(margin))
     };
+    let (x, y) = match placement {
+        TriggerPlacement::BelowStart => (trigger.left(), trigger.bottom() + gap),
+        TriggerPlacement::BelowEndFlush => {
+            let below = trigger.bottom();
+            let above = trigger.top() - panel_size.height;
+            let y = if below + panel_size.height > viewport.height - margin && above >= margin {
+                above
+            } else {
+                below
+            };
+            (trigger.right() - panel_size.width, y)
+        }
+    };
     point(
-        fit(trigger.left(), panel_size.width, viewport.width),
-        fit(trigger.bottom() + gap, panel_size.height, viewport.height),
+        fit(x, panel_size.width, viewport.width),
+        fit(y, panel_size.height, viewport.height),
     )
 }
 
@@ -154,6 +176,7 @@ impl Element for PopoverPositioner {
                 window.viewport_size(),
                 margin,
                 self.geometry.anchor_gap,
+                self.placement,
             ),
             (None, None) => return false,
         };
@@ -190,6 +213,8 @@ pub type OpenChangeHandler = std::rc::Rc<dyn Fn(bool, &mut Window, &mut App) + '
 pub struct Popover {
     id: ElementId,
     trigger: Option<AnyElement>,
+    stretch_trigger_height: bool,
+    placement: TriggerPlacement,
     content: Option<AnyElement>,
     /// Whether `Popover` draws the panel surface, or the content brings its own.
     draw_surface: bool,
@@ -214,6 +239,8 @@ impl Popover {
         Self {
             id: id.into(),
             trigger: None,
+            stretch_trigger_height: false,
+            placement: TriggerPlacement::default(),
             content: None,
             draw_surface: true,
             open: None,
@@ -234,7 +261,19 @@ impl Popover {
         self
     }
 
-    /// The floating panel's body.
+    /// Pass a flex row’s height through every in-flow trigger wrapper. The
+    /// out-of-flow panel cannot affect the trigger’s height.
+    pub(crate) fn stretch_trigger_height(mut self) -> Self {
+        self.stretch_trigger_height = true;
+        self
+    }
+
+    /// Align the panel to the trigger’s trailing edge, with no vertical gap.
+    pub(crate) fn below_end_flush(mut self) -> Self {
+        self.placement = TriggerPlacement::BelowEndFlush;
+        self
+    }
+
     /// Anchors the panel to a window-space point instead of the trigger.
     ///
     /// The positioner reads the point during prepaint, so the caller can write
@@ -245,6 +284,7 @@ impl Popover {
         self
     }
 
+    /// The floating panel's body.
     pub fn content(mut self, content: impl IntoElement) -> Self {
         self.content = Some(content.into_any_element());
         self
@@ -457,7 +497,9 @@ impl RenderOnce for Popover {
         };
 
         let panel_focus = focus.clone();
+        let stretch_trigger_height = self.stretch_trigger_height;
         let anchor = div()
+            .when(stretch_trigger_height, |el| el.flex().items_stretch())
             .on_children_prepainted({
                 let trigger_bounds = trigger_bounds.clone();
                 move |children, _, _| {
@@ -467,6 +509,7 @@ impl RenderOnce for Popover {
             .child(
                 div()
                     .id(self.id)
+                    .when(stretch_trigger_height, |el| el.flex().items_stretch())
                     .when(is_open, |el| {
                         let dismiss = close_with.clone();
                         let next = close_with.clone();
@@ -517,6 +560,7 @@ impl RenderOnce for Popover {
         let interior = self.interior.clone();
 
         div()
+            .when(stretch_trigger_height, |el| el.flex().items_stretch())
             .child(anchor)
             .when(is_open, |el| {
                 let mut panel = div().whitespace_nowrap();
@@ -614,6 +658,7 @@ impl RenderOnce for Popover {
                         panel_bounds,
                         panel,
                         geometry,
+                        placement: self.placement,
                     })
                     .with_priority(gpui_base::POPUP_PRIORITY),
                 )

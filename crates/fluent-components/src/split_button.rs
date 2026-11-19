@@ -3,7 +3,8 @@
 //! The two halves are ordinary buttons that share one border: the primary keeps
 //! its rounded left corners and squares off on the right, the menu half does the
 //! mirror image and draws no left border, so the primary's right border is the
-//! divider the Fluent stylesheet asks for.
+//! divider the Fluent stylesheet asks for. The primary appearance paints it
+//! in a contrasting on-brand stroke, not the transparent outer stroke.
 //!
 //! The menu half is a [`crate::MenuDropdown`] whose trigger is that arrow, which
 //! is the same object [`crate::MenuTrigger`] builds — open state, focus return,
@@ -187,8 +188,8 @@ impl RenderOnce for SplitButton {
         // trusted to reach it on its own: its label is laid out with the font's
         // own line box (measured 30.67 px for a medium button), not with the
         // token's 20 px line height, while the icon half lands on exactly
-        // `padding * 2 + line_height + border * 2`. Pinning the two halves to
-        // the same height is what keeps the seam flush.
+        // `padding * 2 + line_height + border * 2`. Set that shared minimum,
+        // but let a taller label set the height of the entire row.
         let theme = self
             .theme
             .clone()
@@ -205,8 +206,12 @@ impl RenderOnce for SplitButton {
         let control_height =
             metrics.padding_y * 2.0 + metrics.line_height + metrics.border_width * 2.0;
 
+        let (arrow_min_width, chevron_size) = button_spec::split_arrow_metrics(self.size);
+        let divider = button_spec::split_divider(&theme, self.appearance, self.disabled);
         let primary_id = ElementId::from(SharedString::from(format!("{}-primary", self.id)));
         let mut primary = crate::Button::new(primary_id)
+            .theme(&theme)
+            .trailing_border(divider)
             .appearance(self.appearance)
             .size(self.size)
             .disabled(self.disabled)
@@ -216,7 +221,8 @@ impl RenderOnce for SplitButton {
             // rules do for the focused side.
             .rounded_tr(px(0.))
             .rounded_br(px(0.))
-            .min_h(control_height);
+            .min_h(control_height)
+            .stretch_height();
         if let Some(icon) = self.icon {
             primary = primary.icon(icon);
         }
@@ -229,6 +235,8 @@ impl RenderOnce for SplitButton {
 
         let arrow_id = ElementId::from(SharedString::from(format!("{}-menu", self.id)));
         let mut arrow = crate::Button::new(arrow_id)
+            .theme(&theme)
+            .menu_expanded(open)
             .appearance(self.appearance)
             .size(self.size)
             .disabled(self.disabled)
@@ -240,7 +248,9 @@ impl RenderOnce for SplitButton {
             // would double it.
             .border_l(px(0.))
             .min_h(control_height)
-            .child(Icon::new(FluentIcon::ChevronDown).size(metrics.icon_size))
+            .min_w(arrow_min_width)
+            .stretch_height()
+            .child(Icon::new(FluentIcon::ChevronDown).size(chevron_size))
             .on_click({
                 let store = store.clone();
                 let on_change = self.on_open_change.clone();
@@ -267,9 +277,11 @@ impl RenderOnce for SplitButton {
         let dropdown = MenuDropdown::new(
             ElementId::from(SharedString::from(format!("{}-dropdown", self.id))),
             arrow,
-            self.menu,
+            self.menu.compact_split_actions(),
         )
         .open(open)
+        .stretch_trigger_height()
+        .below_end_flush()
         .restore_focus(&arrow_focus)
         .track_focus(&menu_focus)
         .on_open_change({
@@ -283,8 +295,8 @@ impl RenderOnce for SplitButton {
             }
         });
 
-        // `justify-content:stretch` keeps the two halves flush and lets the
-        // primary take the width its label needs.
+        // Stretch on the cross axis, all the way through both trigger trees
+        // to the painted buttons. Each half retains its own intrinsic width.
         div().flex().items_stretch().child(primary).child(dropdown)
     }
 }

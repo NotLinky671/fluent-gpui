@@ -145,6 +145,25 @@ pub fn surface(theme: &FluentTheme) -> MenuSurfaceSpec {
     }
 }
 
+/// Fluent’s all-text action menu shown by the SplitButton example.
+pub fn split_action_surface(theme: &FluentTheme) -> MenuSurfaceSpec {
+    MenuSurfaceSpec {
+        min_width: px(138.),
+        ..surface(theme)
+    }
+}
+
+/// With no icon or checkmark column, the label starts at row padding (6px)
+/// plus content padding (2px). Keep the ordinary 32px row height.
+pub fn split_action_item(theme: &FluentTheme, props: &MenuItemProps) -> MenuItemSpec {
+    let mut spec = item(theme, props);
+    spec.padding_x = px(8.);
+    if !props.danger {
+        spec.foreground = theme.tokens().color.neutral_foreground_2;
+    }
+    spec
+}
+
 /// The tallest a menu panel may be before its rows scroll.
 ///
 /// A menu never outgrows the window: the same margin that keeps a popover off

@@ -8,14 +8,25 @@ use super::*;
 use crate::FluentRoot;
 use crate::menu::{Menu, MenuItem};
 use gpui::{
-    AppContext, Bounds, Context, InputEvent, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
-    Pixels, PlatformInput, Point, Render, Size, TestAppContext, Window, WindowHandle, point, size,
+    AppContext, Bounds, Context, InputEvent, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, Render, Size, TestAppContext,
+    Window, WindowHandle, point, size,
 };
 use std::cell::Cell;
 use std::rc::Rc;
 
 /// Logical pixels of every painted solid quad.
 fn quads(cx: &mut TestAppContext, handle: WindowHandle<SplitView>) -> Vec<Bounds<Pixels>> {
+    solid_quads(cx, handle)
+        .into_iter()
+        .map(|(bounds, _)| bounds)
+        .collect()
+}
+
+fn solid_quads(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<SplitView>,
+) -> Vec<(Bounds<Pixels>, gpui::Hsla)> {
     let mut out = Vec::new();
     cx.update_window(handle.into(), |_, window, _| {
         let scale = window.scale_factor();
@@ -27,16 +38,19 @@ fn quads(cx: &mut TestAppContext, handle: WindowHandle<SplitView>) -> Vec<Bounds
             if colour.a < 0.9 {
                 continue;
             }
-            out.push(Bounds {
-                origin: Point {
-                    x: to_px(quad.bounds.origin.x),
-                    y: to_px(quad.bounds.origin.y),
+            out.push((
+                Bounds {
+                    origin: Point {
+                        x: to_px(quad.bounds.origin.x),
+                        y: to_px(quad.bounds.origin.y),
+                    },
+                    size: Size {
+                        width: to_px(quad.bounds.size.width),
+                        height: to_px(quad.bounds.size.height),
+                    },
                 },
-                size: Size {
-                    width: to_px(quad.bounds.size.width),
-                    height: to_px(quad.bounds.size.height),
-                },
-            });
+                colour,
+            ));
         }
     })
     .unwrap();
@@ -45,6 +59,8 @@ fn quads(cx: &mut TestAppContext, handle: WindowHandle<SplitView>) -> Vec<Bounds
 
 struct SplitView {
     clicks: Rc<Cell<u32>>,
+    label: &'static str,
+    control: ControlSize,
 }
 
 impl Render for SplitView {
@@ -54,8 +70,9 @@ impl Render for SplitView {
             .item(MenuItem::new("in-person", "Accept in person").on_click(|_, _| {}))
             .item(MenuItem::new("virtually", "Accept virtually").on_click(|_, _| {}));
         FluentRoot::new().child(
-            div().size_full().p(px(20.)).child(
-                SplitButton::new("split", "Accept", menu)
+            div().size_full().pt(px(20.)).pl(px(160.)).child(
+                SplitButton::new("split", self.label, menu)
+                    .size(self.control)
                     .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
             ),
         )
@@ -63,6 +80,13 @@ impl Render for SplitView {
 }
 
 fn split_view(cx: &mut TestAppContext) -> (WindowHandle<SplitView>, Rc<Cell<u32>>) {
+    open_split(cx, ControlSize::Medium)
+}
+
+fn open_split(
+    cx: &mut TestAppContext,
+    control: ControlSize,
+) -> (WindowHandle<SplitView>, Rc<Cell<u32>>) {
     cx.update(fluent_core::gpui_compat::init_base);
     cx.update(|cx| {
         cx.bind_keys([
@@ -74,6 +98,8 @@ fn split_view(cx: &mut TestAppContext) -> (WindowHandle<SplitView>, Rc<Cell<u32>
     let for_view = clicks.clone();
     let window = cx.open_window(size(px(600.), px(400.)), move |_, _| SplitView {
         clicks: for_view,
+        label: "Accept",
+        control,
     });
     cx.run_until_parked();
     settle(cx, window);
@@ -85,14 +111,18 @@ fn settle(cx: &mut TestAppContext, handle: WindowHandle<SplitView>) {
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(400));
     for _ in 0..2 {
-        cx.update_window(handle.into(), |_, window, cx| {
-            window.simulate_next_frame(cx);
-            window.refresh();
-            window.draw(cx).clear(cx);
-        })
-        .unwrap();
+        draw_frame(cx, handle);
         cx.run_until_parked();
     }
+}
+
+fn draw_frame(cx: &mut TestAppContext, handle: WindowHandle<SplitView>) {
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.simulate_next_frame(cx);
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
 }
 
 /// The two halves' surfaces, left to right.
@@ -100,7 +130,8 @@ fn halves(cx: &mut TestAppContext, handle: WindowHandle<SplitView>) -> Vec<Bound
     let mut halves: Vec<Bounds<Pixels>> = quads(cx, handle)
         .into_iter()
         .filter(|bounds| {
-            bounds.size.height > px(20.)
+            bounds.top() == px(20.)
+                && bounds.size.height > px(20.)
                 && bounds.size.height < px(60.)
                 && bounds.size.width > px(12.)
                 && bounds.size.width < px(200.)
@@ -142,6 +173,22 @@ fn click_at(cx: &mut TestAppContext, handle: WindowHandle<SplitView>, position: 
     settle(cx, handle);
 }
 
+fn move_to(cx: &mut TestAppContext, handle: WindowHandle<SplitView>, position: Point<Pixels>) {
+    cx.update_window(handle.into(), move |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position,
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    settle(cx, handle);
+}
+
 fn centre(bounds: Bounds<Pixels>) -> Point<Pixels> {
     point(
         bounds.origin.x + bounds.size.width / 2.0,
@@ -153,7 +200,7 @@ fn centre(bounds: Bounds<Pixels>) -> Point<Pixels> {
 fn panel(cx: &mut TestAppContext, handle: WindowHandle<SplitView>) -> Option<Bounds<Pixels>> {
     quads(cx, handle)
         .into_iter()
-        .find(|bounds| bounds.size.width < px(400.) && bounds.size.height > px(40.))
+        .find(|bounds| bounds.size.width < px(400.) && bounds.top() > px(20.))
 }
 
 #[gpui::test]
@@ -197,83 +244,57 @@ fn only_the_menu_half_opens_the_menu(cx: &mut TestAppContext) {
     assert!(panel(cx, window).is_some(), "the menu half opens the menu");
 }
 
-/// One size at a time, so each row can be measured on its own.
-struct SizedSplitView {
-    control: ControlSize,
-}
+#[gpui::test]
+fn open_primary_split_matches_the_painted_below_end_example(cx: &mut TestAppContext) {
+    let (window, _) = split_view(cx);
+    let halves = halves(cx, window);
+    let (primary, arrow) = (halves[0], halves[1]);
+    click_at(cx, window, centre(arrow));
+    let menu = panel(cx, window).expect("arrow opens the menu");
+    assert_eq!(menu.right(), arrow.right(), "align the trailing edges");
+    assert_eq!(menu.top(), arrow.bottom(), "no gap under the split button");
+    // The fake font can exceed the CSS minimum; an empty leading column
+    // would add 28px in this test, making the menu wider than the normal minimum.
+    assert!(
+        (px(138.)..px(160.)).contains(&menu.size.width),
+        "plain menu width: {:?}",
+        menu.size.width
+    );
+    assert_eq!(menu.size.height, px(74.));
+    assert_eq!(arrow.size.width, px(24.));
 
-impl Render for SizedSplitView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let menu = Menu::new("split-menu").item(MenuItem::new("a", "A").on_click(|_, _| {}));
-        FluentRoot::new().child(
-            div()
-                .size_full()
-                .p(px(20.))
-                .child(SplitButton::new("split", "Accept", menu).size(self.control)),
-        )
-    }
-}
+    // The pointer may still be on the arrow after the click; sample the
+    // expanded resting palette after it leaves both the button and menu.
+    move_to(cx, window, point(px(450.), px(150.)));
+    assert!(panel(cx, window).is_some());
+    let theme = FluentTheme::web_light();
+    let tokens = theme.tokens();
+    let paints = solid_quads(cx, window);
+    let fill_at = |bounds| {
+        paints
+            .iter()
+            .find(|(quad, _)| *quad == bounds)
+            .map(|(_, colour)| *colour)
+    };
+    assert_eq!(fill_at(primary), Some(tokens.color.brand_background));
+    assert_eq!(fill_at(arrow), Some(tokens.color.brand_background_selected));
+    assert!(
+        paints.iter().any(|(bounds, colour)| {
+            *colour == tokens.color.neutral_stroke_on_brand
+                && bounds.right() == primary.right()
+                && bounds.top() == primary.top()
+                && bounds.bottom() == primary.bottom()
+                && (bounds.size.width - tokens.stroke_width.thin).abs() < px(0.75)
+        }),
+        "the on-brand separator belongs to the primary edge"
+    );
 
-fn sized_window(cx: &mut TestAppContext, control: ControlSize) -> WindowHandle<SizedSplitView> {
-    let window = cx.open_window(size(px(600.), px(400.)), move |_, _| SizedSplitView {
-        control,
-    });
-    cx.run_until_parked();
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(400));
-    for _ in 0..2 {
-        cx.update_window(window.into(), |_, window, cx| {
-            window.simulate_next_frame(cx);
-            window.refresh();
-            window.draw(cx).clear(cx);
-        })
-        .unwrap();
-        cx.run_until_parked();
-    }
-    window
-}
-
-fn sized_halves(
-    cx: &mut TestAppContext,
-    handle: WindowHandle<SizedSplitView>,
-) -> Vec<Bounds<Pixels>> {
-    let mut out: Vec<Bounds<Pixels>> = Vec::new();
-    cx.update_window(handle.into(), |_, window, _| {
-        let scale = window.scale_factor();
-        let to_px = |value: gpui::ScaledPixels| px(value.0 / scale);
-        for quad in window.painted_quads() {
-            let Some(colour) = quad.background.as_solid() else {
-                continue;
-            };
-            if colour.a < 0.9 {
-                continue;
-            }
-            let bounds = Bounds {
-                origin: Point {
-                    x: to_px(quad.bounds.origin.x),
-                    y: to_px(quad.bounds.origin.y),
-                },
-                size: Size {
-                    width: to_px(quad.bounds.size.width),
-                    height: to_px(quad.bounds.size.height),
-                },
-            };
-            if bounds.size.height > px(12.)
-                && bounds.size.height < px(80.)
-                && bounds.size.width > px(12.)
-                && bounds.size.width < px(200.)
-            {
-                out.push(bounds);
-            }
-        }
-    })
-    .unwrap();
-    out.sort_by(|a, b| {
-        f32::from(a.origin.x)
-            .partial_cmp(&f32::from(b.origin.x))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    out
+    // A second click on the flush anchor still belongs to the trigger, not
+    // the outside-press dismissal path. Once closed it paints the rest fill.
+    click_at(cx, window, centre(arrow));
+    assert!(panel(cx, window).is_none());
+    move_to(cx, window, point(px(450.), px(150.)));
+    assert!(solid_quads(cx, window).contains(&(arrow, tokens.color.brand_background)));
 }
 
 /// Both halves stand at the control height for their size:
@@ -288,11 +309,10 @@ fn sized_halves(
 /// holds the seam flush.
 #[gpui::test]
 fn both_halves_keep_the_control_height(cx: &mut TestAppContext) {
-    cx.update(fluent_core::gpui_compat::init_base);
     let theme = FluentTheme::web_light();
     for control in [ControlSize::Small, ControlSize::Medium, ControlSize::Large] {
-        let window = sized_window(cx, control);
-        let halves = sized_halves(cx, window);
+        let (window, _) = open_split(cx, control);
+        let halves = halves(cx, window);
         assert_eq!(halves.len(), 2, "{control:?} paints two halves");
         let metrics = button_spec::resolve(
             &theme,
@@ -312,4 +332,54 @@ fn both_halves_keep_the_control_height(cx: &mut TestAppContext) {
             );
         }
     }
+}
+
+#[gpui::test]
+fn the_arrow_stretches_and_stays_clickable_when_the_label_grows(cx: &mut TestAppContext) {
+    let (window, clicks) = split_view(cx);
+    let single_line = halves(cx, window);
+    assert_eq!(single_line.len(), 2);
+    let original_arrow = single_line[1];
+
+    window
+        .update(cx, |view, _, _| view.label = "Accept\nNow")
+        .unwrap();
+    draw_frame(cx, window);
+    let multiline = halves(cx, window);
+    assert_eq!(multiline.len(), 2, "{multiline:?}");
+    let (primary, arrow) = (multiline[0], multiline[1]);
+    assert!(primary.size.height > original_arrow.size.height);
+    assert_eq!(primary.top(), arrow.top());
+    assert_eq!(primary.right(), arrow.left());
+    assert_eq!(primary.bottom(), arrow.bottom());
+    assert_eq!(original_arrow.size.width, arrow.size.width);
+
+    let grown_y = (original_arrow.bottom() + arrow.bottom()) / 2.0;
+    click_at(cx, window, point(centre(primary).x, grown_y));
+    assert_eq!(clicks.get(), 1);
+    assert!(panel(cx, window).is_none());
+
+    click_at(cx, window, point(centre(arrow).x, grown_y));
+    assert_eq!(
+        clicks.get(),
+        1,
+        "the taller arrow is still a separate target"
+    );
+    let opened = panel(cx, window).expect("the arrow opens from its expanded area");
+    assert_eq!(opened.right(), arrow.right());
+    assert_eq!(opened.top(), arrow.bottom());
+    assert_eq!(
+        halves(cx, window),
+        multiline,
+        "the menu does not size the row"
+    );
+
+    window
+        .update(cx, |view, _, _| view.label = "Accept")
+        .unwrap();
+    draw_frame(cx, window);
+    assert_eq!(halves(cx, window), single_line);
+    let moved = panel(cx, window).expect("changing the label does not dismiss the menu");
+    assert_eq!(moved.right(), original_arrow.right());
+    assert_eq!(moved.top(), original_arrow.bottom());
 }

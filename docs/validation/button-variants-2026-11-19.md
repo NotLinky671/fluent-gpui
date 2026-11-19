@@ -109,3 +109,32 @@ cargo build -p fluent-gallery --locked                         ok
   `split-button: 820 px differ (2.531%)`，差异集中在 y=67/68 那条底边（x 84..227）。
 - 注意：单元测试用的测试字体行盒恰好等于 token，所以那一层**看不见**这个缺陷；
   像素基线才是真正兜住它的那一层，这一点写进了两个测试的文档注释。
+
+## 多行接缝与菜单锚点（2026-11-19 审核后修复）
+
+- 基准 `70f4d9b9d908de1cf80a5c58bce6bd0183315fee`；本节验证该提交以上未提交的 SplitButton 布局、回归测试和 Gallery 夹具变更。没有改公共 API、样式 token 或打开状态归属。
+- 回归输入：主按钮标签从 `Accept` 切成 `Accept\nNow`，旧实现同帧测到主半底边 72、箭头底边 52（逻辑像素）。根容器拉伸了直属子节点，但中间的 block 包装没有把高度交给实际绘制/命中的按钮。
+- 修复：保留单行控件高度下限；通过 Button 测量包装和 MenuDropdown / Popover 触发器包装传递交叉轴拉伸。箭头宽度、分隔线和两个点击目标不变；绝对定位的面板不参与按钮行布局。普通 Button、MenuTrigger 和其他 Popover 调用方均未启用这条接线。
+- [行为回归](../../crates/fluent-components/src/split_button/tests.rs)在旧实现上 **3 通过 / 1 失败**（底边 72 != 52），修复后 **4 通过**。新增断言覆盖两半首帧等高、扩展区独立命中、打开面板距箭头底边 4px、打开时切回单行首帧重定位。
+- 原生夹具 `split-button-multiline`：Windows 10.0.26200.9974 / AMD64，rustc 1.98.0 (88d9e12ae 2026-08-18)，Gallery 默认系统字体和 GPUI Windows 渲染路径，360×240 逻辑画布 → 540×360 PNG（150% 缩放），reduced motion。浅色、深色、高对比度三张截图均看到等高的多行按钮和下方菜单；窄画布内，菜单按原有视口限位规则向左收。已审核的浅色图作为[新增基线](../../crates/fluent-gallery/tests/baselines/windows/light-split-button-multiline.png)，不重录单行或其他旧图。
+- 此处原生证据为稳定截图，不是物理鼠标、键盘或读屏验收；动态切换和点击由 GPUI 回归覆盖。本次没有复测其他 DPI、macOS 或 Linux；如需发布级覆盖，由组件维护者在目标平台补测。
+
+| 检查 | 本轮结果 |
+|---|---|
+| `cargo fmt --all --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo doc --workspace --no-deps --locked` | 通过 |
+| `cargo test --workspace --locked` | 563 通过、0 失败、1 忽略（组件 358、spec/core 168） |
+| `cargo run -p xtask --locked -- gen-tokens --check`、`cargo run -p xtask --locked -- gen-icons --check`、`cargo xtask tasks --check` | 通过；39 个本地任务索引同步 |
+| `cargo test -p fluent-gallery --features screenshot --test baselines --locked` | 3 通过，含 36 个 Windows 浅色夹具的像素比对 |
+| `cargo deny check` | 通过；首次受工作区沙箱限制，无法锁定只读公告数据库；授权原样重试退出 0，仅 51 条既有重复版本告警 |
+
+工作区与基线检查的完整本地日志为 `target/split-button-multiline-checks.log`。本次修复未提交。
+
+## 官方单行展开示例的对照修正
+
+上一节的多行夹具是布局回归，不是官方示例；上一节的 4 px 间隙和旧箭头宽度也是当时记录，不再是 SplitButton 的规则。
+
+- 对照用户提供的单行 `Accept` 展开截图和 [Fluent UI 的 SplitButton story](https://raw.githubusercontent.com/microsoft/fluentui/master/packages/react-components/react-button/stories/src/SplitButton/SplitButtonDefault.stories.tsx)。官方以 `below-end` 放置菜单；[SplitButton 样式](https://unpkg.com/@fluentui/react-button@9.11.3/lib/components/SplitButton/useSplitButtonStyles.styles.js)给出 24 px 箭头最小宽度和 Primary 的 on-brand 分隔线，[MenuButton 样式](https://unpkg.com/@fluentui/react-button@9.11.3/lib/components/MenuButton/useMenuButtonStyles.styles.js)给出展开色板与 chevron 尺寸。
+- GPUI 回归先验证到旧菜单右缘 311 px、箭头右缘 148 px，不贴齐；修复后 5 项 split 用例通过，检查贴底、右对齐、选中色板、分隔线和再点箭头关闭，多行变高/恢复的点击区域与锚点也通过。另有靠窗口底部翻到上方的定位回归。
+- Windows 浅色原生夹具 `split-button-open` 在 150% 缩放输出 546×360 PNG：单行 Accept、加深箭头、白色分隔线以及贴底右对齐的两行纯文本菜单。仅录入检查过的 [单行关闭](../../crates/fluent-gallery/tests/baselines/windows/light-split-button.png)、[单行展开](../../crates/fluent-gallery/tests/baselines/windows/light-split-button-open.png)和[多行展开](../../crates/fluent-gallery/tests/baselines/windows/light-split-button-multiline.png)；其他基线未改。截图不代表物理指针、读屏、深色/高对比度或其他平台的本轮验收。
+- 本轮 fmt、Clippy、doc、token / icon 生成检查及任务索引检查均通过；工作区测试 **565 通过 / 1 忽略**，Windows 基线 **3 通过**（37 个夹具）。本地日志：`target/split-open-checks.log`。
+- `cargo deny check` 首次因沙箱无法锁公告数据库退出 1，授权后原样重跑退出 0；本地日志：`target/split-open-deny.log`。
