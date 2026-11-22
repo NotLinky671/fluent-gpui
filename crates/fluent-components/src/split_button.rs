@@ -281,7 +281,7 @@ impl RenderOnce for SplitButton {
         )
         .open(open)
         .stretch_trigger_height()
-        .below_end_flush()
+        .below_end()
         .restore_focus(&arrow_focus)
         .track_focus(&menu_focus)
         .on_open_change({

@@ -1676,7 +1676,7 @@ pub struct MenuDropdown {
     id: ElementId,
     trigger: Option<AnyElement>,
     stretch_trigger_height: bool,
-    below_end_flush: bool,
+    below_end: bool,
     menu: Menu,
     open: Option<bool>,
     default_open: bool,
@@ -1692,7 +1692,7 @@ impl MenuDropdown {
             id: id.into(),
             trigger: Some(trigger.into_any_element()),
             stretch_trigger_height: false,
-            below_end_flush: false,
+            below_end: false,
             menu,
             open: None,
             default_open: false,
@@ -1715,8 +1715,9 @@ impl MenuDropdown {
         self
     }
 
-    pub(crate) fn below_end_flush(mut self) -> Self {
-        self.below_end_flush = true;
+    /// Align the panel to the trigger’s trailing edge, one anchor gap below it.
+    pub(crate) fn below_end(mut self) -> Self {
+        self.below_end = true;
         self
     }
 
@@ -1816,8 +1817,8 @@ impl RenderOnce for MenuDropdown {
         if self.stretch_trigger_height {
             popover = popover.stretch_trigger_height();
         }
-        if self.below_end_flush {
-            popover = popover.below_end_flush();
+        if self.below_end {
+            popover = popover.below_end();
         }
         if let Some(open) = self.open {
             popover = popover.open(open);

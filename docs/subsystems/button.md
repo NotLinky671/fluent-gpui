@@ -76,7 +76,7 @@ Windows 像素基线分别检查单行关闭、单行打开和多行打开的实
 
 ### 官方单行展开示例
 
-[官方 SplitButton 示例](https://raw.githubusercontent.com/microsoft/fluentui/master/packages/react-components/react-button/stories/src/SplitButton/SplitButtonDefault.stories.tsx)的 `Accept` 是单行。菜单默认贴住按钮底部、右缘与箭头右缘对齐（`below-end`）；下方放不下且上方放得下时改到上方。
+[官方 SplitButton 示例](https://raw.githubusercontent.com/microsoft/fluentui/master/packages/react-components/react-button/stories/src/SplitButton/SplitButtonDefault.stories.tsx)的 `Accept` 是单行。菜单默认落在按钮下方一个锚点间隙（4px，与库内其它菜单共用 `PopoverSpec::anchor_gap`）、右缘与箭头右缘对齐（`below-end`）；下方放不下且上方放得下时改到上方。
 Primary 的分隔线使用 `neutral_stroke_on_brand`，展开态只给箭头半边换色；悬停、按下和禁用仍优先使用各自的色板。
 纯文本动作菜单最小宽度 138 px，不留空白图标列；包含图标、选中标记、副文案或子菜单的内容仍用常规菜单布局。
 
@@ -105,7 +105,7 @@ Primary 的分隔线使用 `neutral_stroke_on_brand`，展开态只给箭头半�
 | 两半都等于控件高度（小/中/大） | 同文件的 `both_halves_keep_the_control_height` |
 | 接缝在真字体下不跳 | 像素基线 `crates/fluent-gallery/tests/baselines/windows/light-split-button.png`（fixture `split-button`） |
 | 只有箭头开菜单 | 同文件的 `only_the_menu_half_opens_the_menu` |
-| 单行展开态：分隔线、箭头色板、紧凑菜单贴底右对齐 | 同文件的 `open_primary_split_matches_the_painted_below_end_example`；[Windows 像素基线](../../crates/fluent-gallery/tests/baselines/windows/light-split-button-open.png) |
+| 单行展开态：分隔线、箭头色板、紧凑菜单与按钮留 4px 间隙并右对齐 | 同文件的 `open_primary_split_matches_the_painted_below_end_example`；[Windows 像素基线](../../crates/fluent-gallery/tests/baselines/windows/light-split-button-open.png) |
 | 多行等高、扩出的区域可点击、菜单同帧重新锚定 | 同文件的 `the_arrow_stretches_and_stays_clickable_when_the_label_grows` |
 | 真字体下多行接缝与打开的菜单 | [Windows 像素基线](../../crates/fluent-gallery/tests/baselines/windows/light-split-button-multiline.png)（fixture `split-button-multiline`） |
 

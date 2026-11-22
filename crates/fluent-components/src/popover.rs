@@ -73,7 +73,7 @@ struct PopoverPositioner {
 enum TriggerPlacement {
     #[default]
     BelowStart,
-    BelowEndFlush,
+    BelowEnd,
 }
 
 /// Clamp against the inset viewport from the outset, rather than applying the
@@ -91,9 +91,9 @@ fn panel_origin(
     };
     let (x, y) = match placement {
         TriggerPlacement::BelowStart => (trigger.left(), trigger.bottom() + gap),
-        TriggerPlacement::BelowEndFlush => {
-            let below = trigger.bottom();
-            let above = trigger.top() - panel_size.height;
+        TriggerPlacement::BelowEnd => {
+            let below = trigger.bottom() + gap;
+            let above = trigger.top() - gap - panel_size.height;
             let y = if below + panel_size.height > viewport.height - margin && above >= margin {
                 above
             } else {
@@ -269,8 +269,8 @@ impl Popover {
     }
 
     /// Align the panel to the trigger’s trailing edge, with no vertical gap.
-    pub(crate) fn below_end_flush(mut self) -> Self {
-        self.placement = TriggerPlacement::BelowEndFlush;
+    pub(crate) fn below_end(mut self) -> Self {
+        self.placement = TriggerPlacement::BelowEnd;
         self
     }
 

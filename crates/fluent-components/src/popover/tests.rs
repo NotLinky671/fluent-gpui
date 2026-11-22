@@ -76,9 +76,9 @@ fn split_panel_flips_above_before_overlapping_the_trigger_at_the_bottom() {
             size(px(300.), px(160.)),
             px(8.),
             px(4.),
-            TriggerPlacement::BelowEndFlush,
+            TriggerPlacement::BelowEnd,
         ),
-        point(px(36.), px(36.)),
+        point(px(36.), px(32.)),
     );
 }
 

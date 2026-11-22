@@ -196,6 +196,11 @@ fn centre(bounds: Bounds<Pixels>) -> Point<Pixels> {
     )
 }
 
+/// The vertical gap the popover leaves between a trigger and its panel.
+fn anchor_gap() -> Pixels {
+    fluent_core::spec::popover::resolve(&FluentTheme::web_light()).anchor_gap
+}
+
 /// The menu's painted surface, when there is one.
 fn panel(cx: &mut TestAppContext, handle: WindowHandle<SplitView>) -> Option<Bounds<Pixels>> {
     quads(cx, handle)
@@ -252,7 +257,11 @@ fn open_primary_split_matches_the_painted_below_end_example(cx: &mut TestAppCont
     click_at(cx, window, centre(arrow));
     let menu = panel(cx, window).expect("arrow opens the menu");
     assert_eq!(menu.right(), arrow.right(), "align the trailing edges");
-    assert_eq!(menu.top(), arrow.bottom(), "no gap under the split button");
+    assert_eq!(
+        menu.top(),
+        arrow.bottom() + anchor_gap(),
+        "the panel hangs one anchor gap below the split button"
+    );
     // The fake font can exceed the CSS minimum; an empty leading column
     // would add 28px in this test, making the menu wider than the normal minimum.
     assert!(
@@ -367,7 +376,7 @@ fn the_arrow_stretches_and_stays_clickable_when_the_label_grows(cx: &mut TestApp
     );
     let opened = panel(cx, window).expect("the arrow opens from its expanded area");
     assert_eq!(opened.right(), arrow.right());
-    assert_eq!(opened.top(), arrow.bottom());
+    assert_eq!(opened.top(), arrow.bottom() + anchor_gap());
     assert_eq!(
         halves(cx, window),
         multiline,
@@ -381,5 +390,5 @@ fn the_arrow_stretches_and_stays_clickable_when_the_label_grows(cx: &mut TestApp
     assert_eq!(halves(cx, window), single_line);
     let moved = panel(cx, window).expect("changing the label does not dismiss the menu");
     assert_eq!(moved.right(), original_arrow.right());
-    assert_eq!(moved.top(), original_arrow.bottom());
+    assert_eq!(moved.top(), original_arrow.bottom() + anchor_gap());
 }
