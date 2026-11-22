@@ -16,13 +16,15 @@ use fluent_core::gpui_compat::{
 use fluent_core::spec::card::{CardAppearance, CardOrientation};
 use fluent_theme::FluentTheme;
 use gpui::{
-    AppContext as _, InputEvent, KeyBinding, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, Point,
-    TestAppContext, WindowHandle, point, size,
+    AppContext as _, ClickEvent, FocusHandle, InputEvent, KeyBinding, KeyDownEvent, KeyUpEvent,
+    KeyboardButton, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PlatformInput, Point, TestAppContext, WindowHandle, point, size,
 };
 
+use crate::Button;
 use crate::card::{Card, CardFooter, CardHeader, CardPreview};
 use crate::root::FluentRoot;
+use fluent_icons::FluentIcon;
 
 /// A painted quad, in logical pixels.
 #[derive(Clone, Copy, Debug)]
@@ -177,6 +179,13 @@ fn press<V: Render + 'static>(cx: &mut TestAppContext, handle: WindowHandle<V>, 
 
 type Requests = Rc<RefCell<Vec<bool>>>;
 
+/// What the card's `on_click` was handed, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Seen {
+    Mouse { x: f32, y: f32, shift: bool },
+    Keyboard { enter: bool, w: f32, h: f32 },
+}
+
 struct CardView {
     focus: gpui::FocusHandle,
     requests: Requests,
@@ -189,6 +198,14 @@ struct CardView {
     disabled: bool,
     preview: bool,
     preview_first: bool,
+    actions: bool,
+    action_focus: Option<[FocusHandle; 3]>,
+    external: bool,
+    external_focus: Option<FocusHandle>,
+    header_clicks: Rc<Cell<u32>>,
+    footer_clicks: Rc<Cell<u32>>,
+    floating_clicks: Rc<Cell<u32>>,
+    seen: Rc<RefCell<Vec<Seen>>>,
 }
 
 impl CardView {
@@ -205,6 +222,14 @@ impl CardView {
             disabled: false,
             preview: false,
             preview_first: false,
+            actions: false,
+            action_focus: None,
+            external: false,
+            external_focus: None,
+            header_clicks: Rc::new(Cell::new(0)),
+            footer_clicks: Rc::new(Cell::new(0)),
+            floating_clicks: Rc::new(Cell::new(0)),
+            seen: Rc::new(RefCell::new(Vec::new())),
         }
     }
 }
@@ -215,6 +240,11 @@ impl Render for CardView {
         let tokens = theme.tokens();
         let requests = self.requests.clone();
         let clicks = self.clicks.clone();
+        let seen = self.seen.clone();
+        let action_focus = self.action_focus.clone();
+        let header_clicks = self.header_clicks.clone();
+        let footer_clicks = self.footer_clicks.clone();
+        let floating_clicks = self.floating_clicks.clone();
         let mut card = Card::new("deck")
             .appearance(self.appearance)
             .orientation(self.orientation)
@@ -225,15 +255,51 @@ impl Render for CardView {
             .interactive(self.interactive)
             .disabled(self.disabled)
             .on_select(move |next, _, _| requests.borrow_mut().push(next))
-            .on_click(move |_, _, _| clicks.set(clicks.get() + 1));
+            .on_click(move |event, _window, _| {
+                clicks.set(clicks.get() + 1);
+                let record = match event {
+                    ClickEvent::Mouse(click) => Seen::Mouse {
+                        x: f32::from(click.up.position.x),
+                        y: f32::from(click.up.position.y),
+                        shift: click.up.modifiers.shift,
+                    },
+                    ClickEvent::Keyboard(click) => Seen::Keyboard {
+                        enter: matches!(click.button, KeyboardButton::Enter),
+                        w: f32::from(click.bounds.size.width),
+                        h: f32::from(click.bounds.size.height),
+                    },
+                    // A touch tap is not exercised here; record it as a click at
+                    // the element's own origin so a surprise shows up as a
+                    // coordinate mismatch rather than a missing event.
+                    ClickEvent::Touch(_) => Seen::Mouse {
+                        x: f32::NAN,
+                        y: f32::NAN,
+                        shift: false,
+                    },
+                };
+                seen.borrow_mut().push(record);
+            });
 
         let preview = || {
             CardPreview::new().child(div().w_full().h(px(80.)).bg(tokens.color.brand_background))
         };
         let header = || {
-            CardHeader::new()
+            let header = CardHeader::new()
                 .title("Presentation deck")
-                .description("Mona Kane")
+                .description("Mona Kane");
+            if self.actions {
+                let clicks = header_clicks.clone();
+                let mut button = Button::new("header-action")
+                    .appearance(crate::ButtonAppearance::Primary)
+                    .child("Details")
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1));
+                if let Some(focus) = action_focus.as_ref() {
+                    button = button.track_focus(&focus[0]);
+                }
+                header.action(button)
+            } else {
+                header
+            }
         };
         if self.preview_first {
             card = card.preview(preview()).header(header());
@@ -244,22 +310,50 @@ impl Render for CardView {
             }
         }
 
-        card = card.child(div().h(px(40.)).child("Body")).footer(
-            CardFooter::new().child(
-                div()
-                    .h(px(20.))
-                    .w(px(60.))
-                    .bg(tokens.color.neutral_background_3),
-            ),
-        );
-
-        FluentRoot::new().child(
+        let mut footer = CardFooter::new().child(
             div()
-                .size_full()
-                .track_focus(&self.focus)
-                .p(px(40.))
-                .child(card),
-        )
+                .h(px(20.))
+                .w(px(60.))
+                .bg(tokens.color.neutral_background_3),
+        );
+        if self.actions {
+            let clicks = footer_clicks.clone();
+            let mut button = Button::new("footer-action")
+                .appearance(crate::ButtonAppearance::Primary)
+                .child("Share")
+                .on_click(move |_, _, _| clicks.set(clicks.get() + 1));
+            if let Some(focus) = action_focus.as_ref() {
+                button = button.track_focus(&focus[1]);
+            }
+            footer = footer.action(button);
+        }
+        card = card.child(div().h(px(40.)).child("Body")).footer(footer);
+
+        if self.actions {
+            let clicks = floating_clicks.clone();
+            let mut button = Button::new("floating-action")
+                .appearance(crate::ButtonAppearance::Primary)
+                .icon_only()
+                .icon(FluentIcon::MoreHorizontal)
+                .on_click(move |_, _, _| clicks.set(clicks.get() + 1));
+            if let Some(focus) = action_focus.as_ref() {
+                button = button.track_focus(&focus[2]);
+            }
+            card = card.floating_action(button);
+        }
+
+        let mut page = div().size_full().track_focus(&self.focus).p(px(40.));
+        page = page.child(card);
+        if let Some(external) = self.external_focus.clone() {
+            page = page.child(
+                div()
+                    .id("outside")
+                    .mt(px(16.))
+                    .track_focus(&external)
+                    .child("Outside"),
+            );
+        }
+        FluentRoot::new().child(page)
     }
 }
 
@@ -270,6 +364,11 @@ fn view(
     init(cx);
     let handle = cx.open_window(size(px(640.), px(640.)), move |_, cx| {
         let mut view = CardView::new(cx.focus_handle().tab_stop(true));
+        view.action_focus = Some([
+            cx.focus_handle().tab_stop(true),
+            cx.focus_handle().tab_stop(true),
+            cx.focus_handle().tab_stop(true),
+        ]);
         setup(&mut view);
         view
     });
@@ -506,4 +605,394 @@ fn card_node<V: Render + 'static>(
             .expect("the card publishes a node")
     })
     .unwrap()
+}
+
+fn click_with<V: Render + 'static>(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<V>,
+    position: Point<gpui::Pixels>,
+    modifiers: Modifiers,
+) {
+    cx.update_window(handle.into(), move |_, window, cx| {
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers,
+                click_count: 1,
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    draw(cx, handle);
+}
+
+/// Presses and holds, so a test can drag the pointer before releasing.
+fn down<V: Render + 'static>(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<V>,
+    position: Point<gpui::Pixels>,
+) {
+    cx.update_window(handle.into(), move |_, window, cx| {
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    draw(cx, handle);
+}
+
+fn up<V: Render + 'static>(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<V>,
+    position: Point<gpui::Pixels>,
+) {
+    cx.update_window(handle.into(), move |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    draw(cx, handle);
+}
+
+/// Moves the pointer with the left button still held.
+fn drag_to<V: Render + 'static>(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<V>,
+    position: Point<gpui::Pixels>,
+) {
+    cx.update_window(handle.into(), move |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::default(),
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    draw(cx, handle);
+}
+
+/// Holds a key down three times, the way an operating system repeats it, and
+/// then releases it once.
+fn hold<V: Render + 'static>(cx: &mut TestAppContext, handle: WindowHandle<V>, key: &'static str) {
+    let keystroke = Keystroke::parse(key).unwrap();
+    cx.update_window(handle.into(), move |_, window, cx| {
+        for _ in 0..3 {
+            window.dispatch_event(
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: true,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+        }
+        window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    draw(cx, handle);
+}
+
+fn focused<V: Render + 'static>(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<V>,
+) -> Option<FocusHandle> {
+    cx.update_window(handle.into(), |_, window, cx| window.focused(cx))
+        .unwrap()
+}
+
+/// The three brand-coloured action buttons, top of the window first: the
+/// floating action, the header action, then the footer action.
+fn action_quads<V: Render + 'static>(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<V>,
+) -> Vec<Quad> {
+    let theme = FluentTheme::web_light();
+    let brand = theme.tokens().color.brand_background;
+    let mut found: Vec<Quad> = quads(cx, handle)
+        .into_iter()
+        .filter(|quad| quad.bg == Some(brand))
+        .collect();
+    found.sort_by(|a, b| a.y.total_cmp(&b.y));
+    assert_eq!(found.len(), 3, "three action buttons paint");
+    found
+}
+
+#[gpui::test]
+fn a_child_action_button_does_not_activate_the_card(cx: &mut TestAppContext) {
+    let window = view(cx, |state| {
+        state.actions = true;
+        state.selectable = true;
+        state.interactive = true;
+    });
+    let (requests, card_clicks, header, footer, floating) = window
+        .read_with(cx, |view, _| {
+            (
+                view.requests.clone(),
+                view.clicks.clone(),
+                view.header_clicks.clone(),
+                view.footer_clicks.clone(),
+                view.floating_clicks.clone(),
+            )
+        })
+        .unwrap();
+
+    for spot in action_quads(cx, window) {
+        click(cx, window, centre(spot));
+    }
+
+    assert_eq!(header.get(), 1, "the header action runs once");
+    assert_eq!(footer.get(), 1, "the footer action runs once");
+    assert_eq!(floating.get(), 1, "the floating action runs once");
+    assert_eq!(
+        card_clicks.get(),
+        0,
+        "an action inside the card must not also activate the card"
+    );
+    assert!(
+        requests.borrow().is_empty(),
+        "an action inside the card must not toggle the selection"
+    );
+}
+
+#[gpui::test]
+fn a_presentation_card_takes_no_tab_stop(cx: &mut TestAppContext) {
+    let external = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    let window = view(cx, move |state| {
+        state.external = true;
+        state.external_focus = Some(external);
+    });
+    focus_before(cx, window);
+
+    press(cx, window, "tab");
+    let landed = focused(cx, window);
+    assert_eq!(
+        landed,
+        window
+            .read_with(cx, |view, _| view.external_focus.clone())
+            .unwrap(),
+        "a card with nothing to do is not in the tab order"
+    );
+
+    // The disabled card is equally skipped.
+    let external = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    let window = view(cx, move |state| {
+        state.external = true;
+        state.external_focus = Some(external);
+        state.interactive = true;
+        state.disabled = true;
+    });
+    focus_before(cx, window);
+    press(cx, window, "tab");
+    assert_eq!(
+        focused(cx, window),
+        window
+            .read_with(cx, |view, _| view.external_focus.clone())
+            .unwrap(),
+        "a disabled card is not in the tab order"
+    );
+}
+
+#[gpui::test]
+fn a_disabled_card_keeps_the_focus_it_found(cx: &mut TestAppContext) {
+    let window = view(cx, |state| {
+        state.interactive = true;
+        state.disabled = true;
+    });
+    focus_before(cx, window);
+    let page = window.read_with(cx, |view, _| view.focus.clone()).unwrap();
+    assert_eq!(focused(cx, window), Some(page.clone()));
+
+    let card = card_quad(cx, window);
+    click(cx, window, centre(card));
+    assert_eq!(
+        focused(cx, window),
+        Some(page),
+        "clicking a disabled card leaves the keyboard where it was"
+    );
+}
+
+#[gpui::test]
+fn dragging_off_the_card_cancels_the_press(cx: &mut TestAppContext) {
+    let window = view(cx, |state| state.interactive = true);
+    let theme = FluentTheme::web_light();
+    let tokens = theme.tokens();
+    let card = card_quad(cx, window);
+    let clicks = window.read_with(cx, |view, _| view.clicks.clone()).unwrap();
+
+    down(cx, window, centre(card));
+    drag_to(
+        cx,
+        window,
+        point(px(card.x + card.w / 2.), px(card.y - 20.)),
+    );
+    up(
+        cx,
+        window,
+        point(px(card.x + card.w / 2.), px(card.y - 20.)),
+    );
+
+    assert_eq!(clicks.get(), 0, "releasing outside cancels the click");
+    assert_eq!(
+        card_quad(cx, window).bg,
+        Some(tokens.color.neutral_background_1),
+        "the pressed surface is cleared even though the pointer left"
+    );
+
+    move_to(cx, window, centre(card));
+    assert_eq!(
+        card_quad(cx, window).bg,
+        Some(tokens.color.neutral_background_1_hover),
+        "coming back shows the hover surface again"
+    );
+
+    click(cx, window, centre(card));
+    assert_eq!(clicks.get(), 1, "the next click still works");
+}
+
+#[gpui::test]
+fn the_click_handler_receives_the_real_event(cx: &mut TestAppContext) {
+    let window = view(cx, |state| {
+        state.selectable = true;
+        state.interactive = true;
+    });
+    let seen = window.read_with(cx, |view, _| view.seen.clone()).unwrap();
+    let card = card_quad(cx, window);
+    let spot = centre(card);
+
+    let modifiers = Modifiers {
+        shift: true,
+        ..Default::default()
+    };
+    click_with(cx, window, spot, modifiers);
+
+    let recorded = seen.borrow().clone();
+    assert_eq!(recorded.len(), 1);
+    match recorded[0] {
+        Seen::Mouse { x, y, shift } => {
+            assert!((x - (card.x + card.w / 2.)).abs() < 0.51, "x was {x}");
+            assert!((y - (card.y + card.h / 2.)).abs() < 0.51, "y was {y}");
+            assert!(shift, "the shift modifier reaches the handler");
+        }
+        other => panic!("a mouse click must arrive as a mouse event, got {other:?}"),
+    }
+
+    focus_before(cx, window);
+    press(cx, window, "tab");
+    press(cx, window, "enter");
+
+    let recorded = seen.borrow().clone();
+    assert_eq!(recorded.len(), 2, "the keyboard click is a second event");
+    match recorded[1] {
+        Seen::Keyboard { enter, w, h } => {
+            assert!(enter, "the handler learns it was enter, not space");
+            assert!(
+                (w - card.w).abs() < 0.51,
+                "the bounds are the card's, got {w}"
+            );
+            assert!(
+                (h - card.h).abs() < 0.51,
+                "the bounds are the card's, got {h}"
+            );
+        }
+        other => panic!("a key press must arrive as a keyboard click, got {other:?}"),
+    }
+}
+
+#[gpui::test]
+fn keyboard_activation_fires_once(cx: &mut TestAppContext) {
+    let window = view(cx, |state| {
+        state.selectable = true;
+        state.interactive = true;
+    });
+    let clicks = window.read_with(cx, |view, _| view.clicks.clone()).unwrap();
+    focus_before(cx, window);
+    press(cx, window, "tab");
+    assert_eq!(clicks.get(), 0, "focusing alone activates nothing");
+
+    press(cx, window, "enter");
+    assert_eq!(clicks.get(), 1, "enter activates once");
+
+    press(cx, window, "space");
+    assert_eq!(clicks.get(), 2, "space activates once");
+
+    press(cx, window, "ctrl-space");
+    assert_eq!(clicks.get(), 2, "a modified space activates nothing");
+
+    hold(cx, window, "enter");
+    assert_eq!(
+        clicks.get(),
+        3,
+        "holding a key repeats it, but only one activation happens"
+    );
+}
+
+#[gpui::test]
+fn a_child_button_takes_the_keyboard_activation(cx: &mut TestAppContext) {
+    let window = view(cx, |state| {
+        state.actions = true;
+        state.interactive = true;
+    });
+    let (card_clicks, footer) = window
+        .read_with(cx, |view, _| {
+            (view.clicks.clone(), view.footer_clicks.clone())
+        })
+        .unwrap();
+
+    // Clicking the button hands it the keyboard, as a real pointer would.
+    let footer_spot = action_quads(cx, window).pop().unwrap();
+    click(cx, window, centre(footer_spot));
+    assert_eq!(footer.get(), 1, "the click reaches the button");
+    let footer_focus = window
+        .read_with(cx, |view, _| view.action_focus.clone())
+        .unwrap()
+        .expect("the view gives its buttons handles");
+    assert_eq!(
+        focused(cx, window),
+        Some(footer_focus[1].clone()),
+        "the click hands the keyboard to the button"
+    );
+
+    press(cx, window, "space");
+    assert_eq!(footer.get(), 2, "space activates the focused button");
+    assert_eq!(
+        card_clicks.get(),
+        0,
+        "the card is never activated from inside"
+    );
 }

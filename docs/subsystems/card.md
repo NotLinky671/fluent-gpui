@@ -37,14 +37,23 @@ Card 是承载"单一对象"的容器：一个 preview、一个 header、一段�
 | `interactive` / `selectable` | 调用方 | 决定卡片是否可点、是否发布 `CheckBox` 与 `aria_toggled` |
 | `disabled` | 调用方 | 可点性、hover/press 跟踪与色板一起关掉 |
 | hover / press | 组件 | 每个实例一个 keyed flag，重绘不丢 |
-| 焦点 | 组件 | `use_keyed_state` 里的 `FocusHandle`（`tab_stop(true)`） |
+| 焦点 | 组件 | `use_keyed_state` 里的 `FocusHandle`；只有 `interactive`/`selectable` 且未禁用的卡片才注册 Tab stop |
 
 ## 焦点环
 
 上游用 `::after` 画 1px 描边，focus-visible 时换成 2px `colorStrokeFocus2`、内缩 2px。本快照的 GPUI 把 border 画在子元素**之前**，preview 一旦出血就会盖住它，所以：
 
 - 1px ring 是**最后一个子元素**（`absolute` + `size_full` + 同圆角 + 透明或中性描边），画在内容之上；
-- 焦点环是再往后的一个 `absolute` 子元素，`track_focus(&卡片 handle)` + `focus_visible(..)`。`vendor/gpui-pre/src/elements/div.rs` 的 `compute_style` 只看被 track 的 handle 是否聚焦、且 `window.last_input_was_keyboard()`，因此这个子元素能拿到 focus-visible 样式而不必自己成为 Tab stop。
+- 焦点环由 `canvas` 在最上层画：`focus.is_focused(window) && window.last_input_was_keyboard()` 时用 `paint_quad` 画 2px `colorStrokeFocus2`、圆角与卡片一致。
+- 焦点环**不能**做成 `track_focus` 的 `absolute` 子元素：`vendor/gpui-pre/src/elements/div.rs` 的 `paint_mouse_listeners` 会给每个 track 了 handle 的元素注册"鼠标按下移焦"，而这个子元素铺满整张卡，于是在 header/footer 的按钮收到按下之前就把焦点抢到卡片上。`canvas` 不进入 hitbox 链，既保留层级（画在出血的 preview 之上），又不干扰子控件。
+- Tab 注册：只有 `live`（`interactive` 或 `selectable`，且未禁用）的卡片才 `track_focus` + `tab_stop(true)`；焦点 handle 同时 `tab_stop(live)`，纯展示与禁用卡因此既不进 Tab 序，也不会抢走调用方已有的焦点。
+
+## 子控件与激活
+
+- header/footer 的 `action` 与 `floating_action` 都经 `action_zone(..)` 包裹：在指针按下的冒泡阶段 `stop_propagation`，因此点这些按钮不会点亮卡片的 pressed、也不会触发卡片的 `on_click`/`on_select`。键盘激活走焦点路径，不经过这层。
+- 键盘激活不手写 `on_key_down`：GPUI 自己的 click 监听在元素聚焦时把一次完整的 Enter/Space 转成 `ClickEvent::Keyboard`，并且已经拒绝带修饰键的组合与按键重复（`pending_keyboard_down` 按 `focus_generation` 去重）。再写一份就会每次按两下。
+- `on_click` 收到的是 GPUI 原始 `ClickEvent`：鼠标保留下按/抬起的坐标与修饰键，键盘保留键位与元素边界。
+- 卡内按下、拖到卡外释放：`on_mouse_up` 要求指针仍在 hitbox 内，所以额外挂 `on_mouse_up_out` 清 pressed；下次移回是 hover 面，再点仍然命中。
 
 ## 无障碍
 
@@ -56,7 +65,7 @@ Card 是承载"单一对象"的容器：一个 preview、一个 header、一段�
 ## 与上游的差异
 
 1. 选择指示器：上游默认不画，需要更强提示时用 `floatingAction`；我们的示例同样不画，选中态只靠底面色（这是文档里写明的默认行为）。
-2. 焦点环是后画的子元素而非 `::after` 伪元素，视觉一致、实现不同。
+2. 焦点环由 canvas 画在最上层而非 `::after` 伪元素，视觉一致、实现不同（用 canvas 是为了不进入 hitbox 链）。
 3. `focusMode` 的焦点陷阱（`no-tab` / `tab-exit`）尚未实现：卡片是单个 Tab stop，Tab 直接离开。
 4. 没有 `CardPreview` 的图片裁切策略（`object-fit` 等价物），由调用方给尺寸。
 
@@ -69,5 +78,5 @@ cargo test -p fluent-gallery --features screenshot --test baselines --locked
 ```
 
 - spec 六条：尺寸表、medium 与实测一致、四种外观各自成对、选中在 hover 下保持、禁用压过一切、horizontal 出血在块轴。
-- 组件八条：表面圆角、preview 出血、可选中卡请求下一个值且不自己翻转、禁用不响应指针、hover 换面、焦点环只对键盘出现、`Outline` 有可见描边而 `Filled` 没有、可选卡发布 `CheckBox` + `toggled`。
+- 组件十五条：表面圆角、preview 出血、可选中卡请求下一个值且不自己翻转、禁用不响应指针、hover 换面、焦点环只对键盘出现、`Outline` 有可见描边而 `Filled` 没有、可选卡发布 `CheckBox` + `toggled`，以及交互审核补充的七条：子控件激活隔离、纯展示卡不进 Tab 序、禁用卡保留原有焦点、拖出卡外取消按下、`ClickEvent` 原样送达、一次完整按键只激活一次、子按钮聚焦时按空格只激活按钮。
 - 像素基线：`light-card-medium.png`、`light-card-selectable.png`（320×220 画布）。

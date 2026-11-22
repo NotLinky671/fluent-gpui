@@ -32,9 +32,9 @@ use fluent_core::gpui_compat::{
 };
 use fluent_core::spec::card::{self, CardAppearance, CardOrientation, CardProps};
 use fluent_theme::FluentTheme;
-use gpui::KeyDownEvent;
 use gpui::accesskit::Toggled;
 use gpui::prelude::FluentBuilder as _;
+use gpui::{Edges, fill, transparent_black};
 
 /// Select handler: receives the value the caller should adopt.
 pub type SelectHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
@@ -43,7 +43,7 @@ pub type SelectHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 pub type CardClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// What a pointer click and the keyboard both run once the card activates.
-pub type ActivateHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+pub type ActivateHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// One child of a card, kept apart so the card can lay each kind out.
 enum Slot {
@@ -238,6 +238,10 @@ impl RenderOnce for Card {
         // Only a card that does something reacts to the pointer: upstream's
         // `interactive` styles hang off having event handlers.
         let live = (props.interactive || props.selectable) && !props.disabled;
+        // A presentation or disabled card is not in the tab order and does not
+        // take focus when it is clicked; the handle's flag follows `live` so a
+        // card that switches state mid-life leaves the order with it.
+        let focus = focus.tab_stop(live);
         let hovered = live && *hovered_state.read(cx);
         let pressed = live && *pressed_state.read(cx);
 
@@ -349,27 +353,40 @@ impl RenderOnce for Card {
                     .absolute()
                     .top(spec.floating_action_inset)
                     .right(spec.floating_action_inset)
-                    .child(action),
+                    .child(action_zone(action)),
             );
         }
 
-        // The focus ring tracks the card's handle, so it paints when the card
-        // itself is focus-visible without becoming a second tab stop.
-        let focus_ring = spec.focus_ring;
-        let focus_width = spec.focus_width;
-        root = root.child(
-            div()
-                .id(ElementId::Name(
-                    format!("card-focus-ring-{:?}", self.id).into(),
-                ))
+        // The focus ring is painted above the preview, the way upstream's
+        // `::after` sits over the content. A canvas draws it without joining
+        // the hitbox chain: a tracked `div` this large would also register
+        // GPUI's mouse-down focus transfer across the whole card, pulling
+        // focus off a header or footer button before that button could take it.
+        if live {
+            let focus = focus.clone();
+            let focus_ring = spec.focus_ring;
+            let focus_width = spec.focus_width;
+            let radius = spec.radius;
+            root = root.child(
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        if focus.is_focused(window) && window.last_input_was_keyboard() {
+                            window.paint_quad(
+                                fill(bounds, transparent_black())
+                                    .corner_radii(radius)
+                                    .border_widths(Edges::all(focus_width))
+                                    .border_color(focus_ring),
+                            );
+                        }
+                    },
+                )
                 .absolute()
                 .top_0()
                 .left_0()
-                .size_full()
-                .rounded(spec.radius)
-                .track_focus(&focus)
-                .focus_visible(move |style| style.border(focus_width).border_color(focus_ring)),
-        );
+                .size_full(),
+            );
+        }
 
         root = root.role(if props.selectable {
             Role::CheckBox
@@ -395,18 +412,22 @@ impl RenderOnce for Card {
             let select = self.on_select.clone();
             let click = self.on_click.clone();
             let selected = props.selected;
-            Rc::new(move |window: &mut Window, cx: &mut App| {
-                if let Some(select) = select.as_ref() {
-                    select(!selected, window, cx);
-                }
-                if let Some(click) = click.as_ref() {
-                    click(&ClickEvent::default(), window, cx);
-                }
-            })
+            Rc::new(
+                move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    if let Some(select) = select.as_ref() {
+                        select(!selected, window, cx);
+                    }
+                    if let Some(click) = click.as_ref() {
+                        click(event, window, cx);
+                    }
+                },
+            )
         };
-        let click_activate = activate.clone();
-        let key_activate = activate;
+        let click_activate = activate;
         let release_state = pressed_state.clone();
+        // A release outside the card never reaches `on_mouse_up` (it requires a
+        // hovered hitbox), so the pressed surface would otherwise stay lit.
+        let out_state = pressed_state.clone();
 
         root.tab_stop(true)
             .track_focus(&focus)
@@ -420,13 +441,14 @@ impl RenderOnce for Card {
             .on_mouse_up(gpui::MouseButton::Left, move |_, _, cx| {
                 crate::interaction::set(&release_state, false, cx);
             })
-            .on_click(move |_, window, cx| click_activate(window, cx))
-            .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                    cx.stop_propagation();
-                    key_activate(window, cx);
-                }
+            .on_mouse_up_out(gpui::MouseButton::Left, move |_, _, cx| {
+                crate::interaction::set(&out_state, false, cx);
             })
+            // GPUI's own click listener already maps a complete Enter/Space
+            // press on the focused element to `ClickEvent::Keyboard`, refusing
+            // modified strokes and key repeats. Handling the keys here as well
+            // fired every activation twice.
+            .on_click(move |event, window, cx| click_activate(event, window, cx))
     }
 }
 
@@ -438,6 +460,25 @@ fn column(elements: Vec<AnyElement>) -> AnyElement {
         .flex_1()
         .justify_center()
         .children(elements)
+        .into_any_element()
+}
+
+/// Wraps an action slot so the card never sees the pointer that hit it.
+///
+/// Upstream keeps `Card`'s click handler off action children because the
+/// button's own handler calls `stopPropagation`. GPUI's `Button` does not, so
+/// the listeners here do it: the child runs first (it is deeper), then the
+/// zone stops the mouse-down and the mouse-up before the card's own
+/// `on_mouse_down` (which lights the pressed surface) and `on_click` run.
+///
+/// Keyboard activation never travels this path: GPUI's keyboard click is sent
+/// to the focused element only, so a focused button inside the zone activates
+/// itself and the card is not focused at all.
+fn action_zone(element: AnyElement) -> AnyElement {
+    div()
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_up(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(element)
         .into_any_element()
 }
 
@@ -518,7 +559,7 @@ impl RenderOnce for CardHeader {
             .gap(gap)
             .when_some(self.image, |row, image| row.child(image))
             .child(texts)
-            .when_some(self.action, |row, action| row.child(action))
+            .when_some(self.action, |row, action| row.child(action_zone(action)))
             .refine_style(&self.style)
     }
 }
@@ -577,7 +618,7 @@ impl RenderOnce for CardFooter {
             .flex_shrink_0()
             .children(self.children)
             .when_some(self.action, |row, action| {
-                row.child(div().ml_auto().child(action))
+                row.child(div().ml_auto().child(action_zone(action)))
             })
             .refine_style(&self.style)
     }
