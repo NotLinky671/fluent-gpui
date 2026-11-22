@@ -791,6 +791,41 @@ fn a_child_action_button_does_not_activate_the_card(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_header_action_keeps_its_flex_sizing(cx: &mut TestAppContext) {
+    struct HeaderView;
+
+    impl Render for HeaderView {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let theme = FluentTheme::global(cx);
+            FluentRoot::new().child(
+                CardHeader::new().w(px(300.)).title("Title").action(
+                    div()
+                        .flex_1()
+                        .h(px(32.))
+                        .bg(theme.tokens().color.brand_background)
+                        .child("Action"),
+                ),
+            )
+        }
+    }
+
+    init(cx);
+    let window = cx.open_window(size(px(640.), px(640.)), |_, _| HeaderView);
+    draw(cx, window);
+    let theme = FluentTheme::web_light();
+    let action = quads(cx, window)
+        .into_iter()
+        .find(|quad| quad.bg == Some(theme.tokens().color.brand_background))
+        .expect("the header action paints");
+    let gap = fluent_core::spec::card::resolve(&theme, &Default::default()).header_gap;
+    let expected_width = (300. - f32::from(gap)) / 2.;
+    assert!(
+        (action.w - expected_width).abs() < 0.51,
+        "the title and action share the available width, got {action:?}"
+    );
+}
+
+#[gpui::test]
 fn a_presentation_card_takes_no_tab_stop(cx: &mut TestAppContext) {
     let external = cx.update(|cx| cx.focus_handle().tab_stop(true));
     let window = view(cx, move |state| {
@@ -883,6 +918,56 @@ fn dragging_off_the_card_cancels_the_press(cx: &mut TestAppContext) {
 
     click(cx, window, centre(card));
     assert_eq!(clicks.get(), 1, "the next click still works");
+}
+
+#[gpui::test]
+fn releasing_over_an_action_cancels_the_card_press(cx: &mut TestAppContext) {
+    let window = view(cx, |state| {
+        state.actions = true;
+        state.interactive = true;
+        state.selectable = true;
+    });
+    let theme = FluentTheme::web_light();
+    let tokens = theme.tokens();
+    let body = centre(card_quad(cx, window));
+    let actions = action_quads(cx, window);
+    let (requests, clicks, action_clicks) = window
+        .read_with(cx, |view, _| {
+            (
+                view.requests.clone(),
+                view.clicks.clone(),
+                [
+                    view.floating_clicks.clone(),
+                    view.header_clicks.clone(),
+                    view.footer_clicks.clone(),
+                ],
+            )
+        })
+        .unwrap();
+
+    for (action, action_clicks) in actions.into_iter().zip(action_clicks) {
+        down(cx, window, body);
+        assert_eq!(
+            card_quad(cx, window).bg,
+            Some(tokens.color.neutral_background_1_pressed)
+        );
+        drag_to(cx, window, centre(action));
+        up(cx, window, centre(action));
+        assert_eq!(action_clicks.get(), 0, "the press started on the card");
+        assert_eq!(clicks.get(), 0, "the release hit an action");
+        assert!(requests.borrow().is_empty());
+
+        move_to(cx, window, body);
+        assert_eq!(
+            card_quad(cx, window).bg,
+            Some(tokens.color.neutral_background_1_hover),
+            "releasing over an action clears the card's pressed surface"
+        );
+    }
+
+    click(cx, window, body);
+    assert_eq!(clicks.get(), 1, "the next card click still works");
+    assert_eq!(*requests.borrow(), [true]);
 }
 
 #[gpui::test]

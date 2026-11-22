@@ -50,10 +50,10 @@ Card 是承载"单一对象"的容器：一个 preview、一个 header、一段�
 
 ## 子控件与激活
 
-- header/footer 的 `action` 与 `floating_action` 都经 `action_zone(..)` 包裹：在指针按下的冒泡阶段 `stop_propagation`，因此点这些按钮不会点亮卡片的 pressed、也不会触发卡片的 `on_click`/`on_select`。键盘激活走焦点路径，不经过这层。
+- header/footer 的 `action` 与 `floating_action` 由 `ActionZone` 隔离。它直接使用操作项的布局节点，保留调用方设置的伸缩和对齐。鼠标左键按下和抬起时，操作项先收到冒泡事件，再由该区域拦截传向卡片的事件。键盘激活沿操作项自己的焦点路径分发。
 - 键盘激活不手写 `on_key_down`：GPUI 自己的 click 监听在元素聚焦时把一次完整的 Enter/Space 转成 `ClickEvent::Keyboard`，并且已经拒绝带修饰键的组合与按键重复（`pending_keyboard_down` 按 `focus_generation` 去重）。再写一份就会每次按两下。
 - `on_click` 收到的是 GPUI 原始 `ClickEvent`：鼠标保留下按/抬起的坐标与修饰键，键盘保留键位与元素边界。
-- 卡内按下、拖到卡外释放：`on_mouse_up` 要求指针仍在 hitbox 内，所以额外挂 `on_mouse_up_out` 清 pressed；下次移回是 hover 面，再点仍然命中。
+- 卡片在鼠标左键释放的捕获阶段清除 pressed。`capture_any_mouse_up` 处理卡片命中范围内的释放，`on_mouse_up_out` 处理其余释放，因此拖到操作项或卡片外松开后都能恢复正常的 hover。
 
 ## 无障碍
 
@@ -78,5 +78,5 @@ cargo test -p fluent-gallery --features screenshot --test baselines --locked
 ```
 
 - spec 六条：尺寸表、medium 与实测一致、四种外观各自成对、选中在 hover 下保持、禁用压过一切、horizontal 出血在块轴。
-- 组件十五条：表面圆角、preview 出血、可选中卡请求下一个值且不自己翻转、禁用不响应指针、hover 换面、焦点环只对键盘出现、`Outline` 有可见描边而 `Filled` 没有、可选卡发布 `CheckBox` + `toggled`，以及交互审核补充的七条：子控件激活隔离、纯展示卡不进 Tab 序、禁用卡保留原有焦点、拖出卡外取消按下、`ClickEvent` 原样送达、一次完整按键只激活一次、子按钮聚焦时按空格只激活按钮。
+- 组件测试覆盖圆角、preview 出血、各外观的描边、hover/pressed、受控选中和 AccessKit 状态。交互回归覆盖操作项激活隔离、拖到三个操作槽或卡片外释放时清理按下态、焦点和 Tab 顺序、原始 `ClickEvent` 和键盘单次激活。布局回归验证 Header 操作项可以按 flex 分配宽度。公开的 `ActivateHandler` 用文档测试验证双参数闭包仍可赋值。
 - 像素基线：`light-card-medium.png`、`light-card-selectable.png`（320×220 画布）。

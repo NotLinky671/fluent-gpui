@@ -11,9 +11,8 @@
 //!   pseudo-element sits above the preview. GPUI paints a border under the
 //!   children of the same element, so the ring is a child painted last.
 //! - The focus ring replaces that border with a 2px `colorStrokeFocus2` outline
-//!   inset to the card edge. GPUI resolves a `focus_visible` style from the
-//!   focus handle an element tracks, so the ring element tracks the card's
-//!   handle rather than being focusable itself.
+//!   inset to the card edge. A canvas paints the ring when the card's own focus
+//!   handle has keyboard-visible focus.
 //! - A preview bleeds past the padding with negative margins, and the card
 //!   clips it with `overflow: hidden`.
 //!
@@ -34,7 +33,10 @@ use fluent_core::spec::card::{self, CardAppearance, CardOrientation, CardProps};
 use fluent_theme::FluentTheme;
 use gpui::accesskit::Toggled;
 use gpui::prelude::FluentBuilder as _;
-use gpui::{Edges, fill, transparent_black};
+use gpui::{
+    Bounds, Edges, Element, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, LayoutId,
+    MouseButton, MouseDownEvent, MouseUpEvent, Pixels, fill, transparent_black,
+};
 
 /// Select handler: receives the value the caller should adopt.
 pub type SelectHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
@@ -42,8 +44,15 @@ pub type SelectHandler = Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>;
 /// Click handler shape, matching [`crate::Button::on_click`].
 pub type CardClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
-/// What a pointer click and the keyboard both run once the card activates.
-pub type ActivateHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+/// An activation callback that takes the window and app.
+///
+/// ```
+/// use std::rc::Rc;
+/// use fluent_components::card::ActivateHandler;
+///
+/// let handler: ActivateHandler = Rc::new(|_window, _app| {});
+/// ```
+pub type ActivateHandler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 
 /// One child of a card, kept apart so the card can lay each kind out.
 enum Slot {
@@ -353,7 +362,7 @@ impl RenderOnce for Card {
                     .absolute()
                     .top(spec.floating_action_inset)
                     .right(spec.floating_action_inset)
-                    .child(action_zone(action)),
+                    .child(ActionZone(action)),
             );
         }
 
@@ -408,25 +417,10 @@ impl RenderOnce for Card {
             return root;
         }
 
-        let activate: ActivateHandler = {
-            let select = self.on_select.clone();
-            let click = self.on_click.clone();
-            let selected = props.selected;
-            Rc::new(
-                move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    if let Some(select) = select.as_ref() {
-                        select(!selected, window, cx);
-                    }
-                    if let Some(click) = click.as_ref() {
-                        click(event, window, cx);
-                    }
-                },
-            )
-        };
-        let click_activate = activate;
+        let select = self.on_select;
+        let click = self.on_click;
+        let selected = props.selected;
         let release_state = pressed_state.clone();
-        // A release outside the card never reaches `on_mouse_up` (it requires a
-        // hovered hitbox), so the pressed surface would otherwise stay lit.
         let out_state = pressed_state.clone();
 
         root.tab_stop(true)
@@ -435,20 +429,29 @@ impl RenderOnce for Card {
             .on_hover(move |hovered, _, cx| {
                 crate::interaction::set(&hovered_state, *hovered, cx);
             })
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 crate::interaction::set(&pressed_state, true, cx);
             })
-            .on_mouse_up(gpui::MouseButton::Left, move |_, _, cx| {
-                crate::interaction::set(&release_state, false, cx);
+            // Clear before action slots can stop the release from bubbling.
+            // GPUI splits capture into hovered and non-hovered listeners.
+            .capture_any_mouse_up(move |event, _, cx| {
+                if event.button == MouseButton::Left {
+                    crate::interaction::set(&release_state, false, cx);
+                }
             })
-            .on_mouse_up_out(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
                 crate::interaction::set(&out_state, false, cx);
             })
-            // GPUI's own click listener already maps a complete Enter/Space
-            // press on the focused element to `ClickEvent::Keyboard`, refusing
-            // modified strokes and key repeats. Handling the keys here as well
-            // fired every activation twice.
-            .on_click(move |event, window, cx| click_activate(event, window, cx))
+            // GPUI sends one click per complete Enter or Space press on the
+            // focused element and supplies the original pointer event.
+            .on_click(move |event, window, cx| {
+                if let Some(select) = &select {
+                    select(!selected, window, cx);
+                }
+                if let Some(click) = &click {
+                    click(event, window, cx);
+                }
+            })
     }
 }
 
@@ -463,23 +466,81 @@ fn column(elements: Vec<AnyElement>) -> AnyElement {
         .into_any_element()
 }
 
-/// Wraps an action slot so the card never sees the pointer that hit it.
-///
-/// Upstream keeps `Card`'s click handler off action children because the
-/// button's own handler calls `stopPropagation`. GPUI's `Button` does not, so
-/// the listeners here do it: the child runs first (it is deeper), then the
-/// zone stops the mouse-down and the mouse-up before the card's own
-/// `on_mouse_down` (which lights the pressed surface) and `on_click` run.
-///
-/// Keyboard activation never travels this path: GPUI's keyboard click is sent
-/// to the focused element only, so a focused button inside the zone activates
-/// itself and the card is not focused at all.
-fn action_zone(element: AnyElement) -> AnyElement {
-    div()
-        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_up(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(element)
-        .into_any_element()
+/// Isolates pointer activation while keeping the action's own layout node in
+/// the slot, including flex sizing and alignment supplied by the caller.
+struct ActionZone(AnyElement);
+
+impl IntoElement for ActionZone {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for ActionZone {
+    type RequestLayoutState = ();
+    type PrepaintState = Hitbox;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.0.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Hitbox {
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        self.0.prepaint(window, cx);
+        hitbox
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Hitbox,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // Bubble runs in reverse paint order, so the action gets these events
+        // before the zone stops them from reaching the card.
+        let down_hitbox = hitbox.clone();
+        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+            if phase.bubble() && event.button == MouseButton::Left && down_hitbox.is_hovered(window)
+            {
+                cx.stop_propagation();
+            }
+        });
+        let up_hitbox = hitbox.clone();
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+            if phase.bubble() && event.button == MouseButton::Left && up_hitbox.is_hovered(window) {
+                cx.stop_propagation();
+            }
+        });
+        self.0.paint(window, cx);
+    }
 }
 
 /// Fluent `CardHeader`: image, title, optional description, optional action.
@@ -559,7 +620,7 @@ impl RenderOnce for CardHeader {
             .gap(gap)
             .when_some(self.image, |row, image| row.child(image))
             .child(texts)
-            .when_some(self.action, |row, action| row.child(action_zone(action)))
+            .when_some(self.action, |row, action| row.child(ActionZone(action)))
             .refine_style(&self.style)
     }
 }
@@ -618,7 +679,7 @@ impl RenderOnce for CardFooter {
             .flex_shrink_0()
             .children(self.children)
             .when_some(self.action, |row, action| {
-                row.child(div().ml_auto().child(action_zone(action)))
+                row.child(div().ml_auto().child(ActionZone(action)))
             })
             .refine_style(&self.style)
     }
