@@ -21,12 +21,13 @@ pub use fluent_components::backdrop;
 pub use fluent_components::{
     Accordion, AccordionItem, AccordionToggle, AlertDialog, Avatar, AvatarGroup, Badge,
     BadgeIconPosition, Breadcrumb, BreadcrumbItem, Button, Card, CardFooter, CardHeader,
-    CardPreview, Checkbox, ContextMenu, CounterBadge, Dialog, DialogOpenChange, Divider, Field,
-    FluentIcon, FluentRoot, Icon, IconStyle, InputAppearance, Label, Link, Menu, MenuDropdown,
-    MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio, MenuSeparator, MenuTrigger,
-    Popover, ProgressBar, Radio, RadioGroup, Sheet, SheetOpenChange, Spinner, SplitButton, Switch,
-    TabItem, TabList, TextInput, Textarea, TextareaAppearance, TextareaTabBehavior, TitleBar,
-    TitleBarLabels, TooltipSurface, TooltipView, ValidationMessage, tooltip,
+    CardPreview, Carousel, Checkbox, ContextMenu, CounterBadge, Dialog, DialogOpenChange, Divider,
+    Field, FluentIcon, FluentRoot, Icon, IconStyle, InputAppearance, Label, Link, Menu,
+    MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio, MenuSeparator,
+    MenuTrigger, Popover, ProgressBar, Radio, RadioGroup, Sheet, SheetOpenChange, Spinner,
+    SplitButton, Switch, TabItem, TabList, TextInput, Textarea, TextareaAppearance,
+    TextareaTabBehavior, TitleBar, TitleBarLabels, TooltipSurface, TooltipView, ValidationMessage,
+    tooltip,
 };
 pub use fluent_core::spec::ControlSize;
 pub use fluent_core::spec::accordion::AccordionSize;
@@ -39,6 +40,7 @@ pub use fluent_core::spec::backdrop::WindowBackdrop;
 pub use fluent_core::spec::breadcrumb::BreadcrumbSize;
 pub use fluent_core::spec::button::{ButtonAppearance, ButtonShape, IconPosition};
 pub use fluent_core::spec::card::{CardAppearance, CardOrientation};
+pub use fluent_core::spec::carousel::{CarouselLayout, CarouselNavAppearance, CarouselNavType};
 pub use fluent_core::spec::feedback::{
     BadgeAppearance, BadgeColor, BadgeShape, BadgeSize, ProgressAppearance, SpinnerSize,
 };

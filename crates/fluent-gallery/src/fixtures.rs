@@ -13,9 +13,10 @@ use fluent_ui::{
     Avatar, AvatarActive, AvatarColor, AvatarGroup, AvatarGroupLayout, AvatarShape, AvatarSize,
     Badge, BadgeAppearance, BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb,
     BreadcrumbItem, BreadcrumbSize, Button, ButtonAppearance, Card, CardFooter, CardHeader,
-    Checkbox, ControlSize, CounterBadge, Dialog, Divider, Field, FluentIcon, FluentTheme, Link,
-    Menu, MenuHeader, MenuItem, Popover, Presence, ProgressBar, Radio, Sheet, SheetSide, Spinner,
-    SpinnerSize, SplitButton, Switch, TabItem, TabList, TextInput,
+    Carousel, CarouselNavType, Checkbox, ControlSize, CounterBadge, Dialog, Divider, Field,
+    FluentIcon, FluentTheme, Link, Menu, MenuHeader, MenuItem, Popover, Presence, ProgressBar,
+    Radio, Sheet, SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem, TabList,
+    TextInput,
 };
 
 /// One baseline fixture.
@@ -55,6 +56,16 @@ pub const FIXTURES: &[Fixture] = &[
     Fixture {
         name: "card-selectable",
         width: 320.0,
+        height: 220.0,
+    },
+    Fixture {
+        name: "carousel-steps",
+        width: 400.0,
+        height: 220.0,
+    },
+    Fixture {
+        name: "carousel-gallery",
+        width: 400.0,
         height: 220.0,
     },
     Fixture {
@@ -280,6 +291,79 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
             .accessibility_label("Subtle")
             .child("Subtle")
             .into_any_element(),
+        "carousel-steps" => {
+            let theme = FluentTheme::global(cx);
+            let t = theme.tokens();
+            let slide = |index: usize, label: &'static str, background, foreground| {
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .p(px(12.))
+                    .rounded(t.radius.medium)
+                    .bg(background)
+                    .child(
+                        div()
+                            .text_size(t.font_size.base_300)
+                            .font_weight(t.font_weight.semibold)
+                            .text_color(foreground)
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .text_size(t.font_size.base_200)
+                            .text_color(foreground)
+                            .child(format!("Slide {}", index + 1)),
+                    )
+            };
+            Carousel::new("fx-carousel-steps")
+                .slide(slide(
+                    0,
+                    "Hero banner",
+                    t.color.brand_background,
+                    t.color.neutral_foreground_on_brand,
+                ))
+                .slide(slide(
+                    1,
+                    "Release notes",
+                    t.color.neutral_background_3,
+                    t.color.neutral_foreground_1,
+                ))
+                .slide(slide(
+                    2,
+                    "Get started",
+                    t.color.neutral_background_5,
+                    t.color.neutral_foreground_1,
+                ))
+                .nav(CarouselNavType::Steps)
+                .w(px(360.))
+                .h(px(180.))
+                .into_any_element()
+        }
+        "carousel-gallery" => {
+            let theme = FluentTheme::global(cx);
+            let t = theme.tokens();
+            Carousel::new("fx-carousel-gallery")
+                .slide(
+                    div()
+                        .size_full()
+                        .rounded(t.radius.medium)
+                        .bg(t.color.brand_background),
+                )
+                .slide(
+                    div()
+                        .size_full()
+                        .rounded(t.radius.medium)
+                        .bg(t.color.neutral_background_3),
+                )
+                .thumbnail(div().size_full().bg(t.color.brand_background))
+                .thumbnail(div().size_full().bg(t.color.neutral_background_3))
+                .nav(CarouselNavType::Gallery)
+                .w(px(360.))
+                .h(px(180.))
+                .into_any_element()
+        }
         "card-medium" => {
             let theme = FluentTheme::global(cx);
             let t = theme.tokens();

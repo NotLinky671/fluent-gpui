@@ -22,12 +22,13 @@ use fluent_ui::{
     AvatarColor, AvatarGroup, AvatarGroupLayout, AvatarShape, AvatarSize, Badge, BadgeAppearance,
     BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb, BreadcrumbItem,
     BreadcrumbSize, Button, ButtonAppearance, ButtonShape, Card, CardAppearance, CardFooter,
-    CardHeader, CardOrientation, CardPreview, Checkbox, ContextMenu, ControlSize, CounterBadge,
-    Dialog, Divider, Field, FluentIcon, FluentRoot, FluentTheme, FontMode, InputAppearance, Link,
-    Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio,
-    MenuTrigger, Popover, Presence, ProgressAppearance, ProgressBar, Radio, Sheet, SheetSide,
-    Spinner, SpinnerSize, SplitButton, Switch, TabItem, TabList, TextInput, Textarea,
-    TextareaAppearance, TitleBar, TooltipSurface, ValidationMessage, WindowBackdrop,
+    CardHeader, CardOrientation, CardPreview, Carousel, CarouselLayout, CarouselNavAppearance,
+    CarouselNavType, Checkbox, ContextMenu, ControlSize, CounterBadge, Dialog, Divider, Field,
+    FluentIcon, FluentRoot, FluentTheme, FontMode, InputAppearance, Link, Menu, MenuDropdown,
+    MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio, MenuTrigger, Popover,
+    Presence, ProgressAppearance, ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize,
+    SplitButton, Switch, TabItem, TabList, TextInput, Textarea, TextareaAppearance, TitleBar,
+    TooltipSurface, ValidationMessage, WindowBackdrop,
 };
 
 const APPEARANCES: [ButtonAppearance; 5] = [
@@ -215,6 +216,7 @@ impl Render for Gallery {
         let accordion_section = self.accordion_section(cx);
         let breadcrumb_section = self.breadcrumb_section(cx);
         let card_section = self.card_section(cx, &theme);
+        let carousel_section = self.carousel_section(cx, &theme);
         let feedback_section = self.feedback_section();
         let dialog_section = self.dialog_section(cx, &theme);
         let sheet_section = self.sheet_section(cx, &theme);
@@ -262,6 +264,9 @@ impl Render for Gallery {
         }
         if want("cards") {
             sections.push(card_section.into_any_element());
+        }
+        if want("carousel") {
+            sections.push(carousel_section.into_any_element());
         }
         if want("dialog") {
             sections.push(dialog_section.into_any_element());

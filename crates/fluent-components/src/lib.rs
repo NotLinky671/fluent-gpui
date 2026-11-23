@@ -68,6 +68,7 @@ pub mod backdrop;
 pub mod breadcrumb;
 pub mod button;
 pub mod card;
+pub mod carousel;
 mod circle;
 pub mod context_menu;
 pub mod dialog;
@@ -97,6 +98,7 @@ pub use avatar_group::AvatarGroup;
 pub use breadcrumb::{Breadcrumb, BreadcrumbItem};
 pub use button::Button;
 pub use card::{Card, CardFooter, CardHeader, CardPreview};
+pub use carousel::Carousel;
 pub use context_menu::ContextMenu;
 pub use dialog::{AlertDialog, Dialog, DialogOpenChange};
 pub use feedback::{
@@ -111,6 +113,7 @@ pub use fluent_core::spec::avatar::{
 };
 pub use fluent_core::spec::button::{ButtonAppearance, ButtonShape, IconPosition};
 pub use fluent_core::spec::card::{CardAppearance, CardOrientation};
+pub use fluent_core::spec::carousel::{CarouselLayout, CarouselNavAppearance, CarouselNavType};
 pub use fluent_core::spec::input::InputAppearance;
 pub use fluent_core::spec::textarea::TextareaAppearance;
 pub use fluent_icons::{FluentIcon, IconStyle};
