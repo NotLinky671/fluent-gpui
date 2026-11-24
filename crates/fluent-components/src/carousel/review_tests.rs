@@ -141,6 +141,10 @@ fn open(cx: &mut TestAppContext, look: Look) -> Opened {
     let inner: Rc<RefCell<Vec<usize>>> = Rc::new(RefCell::new(vec![0; SLIDES.len()]));
     let focus = cx.update(|cx| cx.focus_handle().tab_stop(true));
     let outside = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    // The slide trip has its own tests; these read the resting layout, and a
+    // clock jump long enough to finish a trip would also fire the autoplay
+    // timers they measure.
+    cx.update(|cx| cx.set_reduce_motion(true));
     cx.update(fluent_core::gpui_compat::init_base);
     cx.update(|cx| {
         cx.bind_keys([

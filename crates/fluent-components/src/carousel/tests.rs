@@ -252,6 +252,9 @@ fn settle(cx: &mut TestAppContext, handle: WindowHandle<ClipView>) {
         draw(cx, handle);
         cx.run_until_parked();
     }
+    // Whatever the last interaction started has to finish: every test that
+    // clicks or presses reads the resting layout, never a frame mid-slide.
+    animate(cx, handle);
 }
 
 fn click_at(

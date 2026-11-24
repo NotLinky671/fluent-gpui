@@ -1,0 +1,390 @@
+//! What a slide change looks like between the two resting layouts: the row
+//! should travel from one page to the next over [`spec::DURATION_SLIDE`], and
+//! land exactly on the layout a screenshot sees at rest.
+//!
+//! Every assertion is made on painted geometry, not on the state behind it: a
+//! carousel that reports "animating" while the row is already in place would
+//! pass a state check and still look wrong.
+
+use super::*;
+use crate::FluentRoot;
+use gpui::{
+    AppContext, Bounds, Context, Hsla, InputEvent, Modifiers, MouseButton, MouseDownEvent,
+    MouseUpEvent, PlatformInput, Point, Render, Size, TestAppContext, Window, WindowHandle, point,
+    px, size,
+};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+const SLIDES: [Hsla; 4] = [
+    gpui::hsla(206.0 / 360.0, 0.85, 0.40, 1.0),
+    gpui::hsla(141.0 / 360.0, 0.77, 0.27, 1.0),
+    gpui::hsla(359.0 / 360.0, 0.60, 0.46, 1.0),
+    gpui::hsla(37.0 / 360.0, 0.92, 0.44, 1.0),
+];
+
+/// Width of the carousel inside the test window (the page pads it by 4 on each
+/// side), which is also how far one slide has to travel.
+const STAGE: f32 = 360.0;
+
+struct Probe {
+    index: Option<usize>,
+    requests: Rc<RefCell<Vec<usize>>>,
+    focus: gpui::FocusHandle,
+}
+
+impl Render for Probe {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let requests = self.requests.clone();
+        let mut carousel = Carousel::new("motion")
+            .on_index_change(move |index, _, _| requests.borrow_mut().push(index));
+        if let Some(index) = self.index {
+            carousel = carousel.index(index);
+        }
+        for colour in SLIDES {
+            carousel = carousel.slide(div().size_full().bg(colour));
+        }
+        FluentRoot::new().child(
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .p(px(4.))
+                .track_focus(&self.focus)
+                .child(div().w(px(STAGE)).h(px(140.)).child(carousel)),
+        )
+    }
+}
+
+type Opened = (WindowHandle<Probe>, Rc<RefCell<Vec<usize>>>);
+
+fn open(cx: &mut TestAppContext, index: Option<usize>) -> Opened {
+    let requests: Rc<RefCell<Vec<usize>>> = Default::default();
+    let focus = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    cx.update(fluent_core::gpui_compat::init_base);
+    let kept = requests.clone();
+    let handle = cx.open_window(size(px(400.), px(280.)), move |_, _| Probe {
+        index,
+        requests,
+        focus,
+    });
+    cx.run_until_parked();
+    draw(cx, handle);
+    draw(cx, handle);
+    (handle, kept)
+}
+
+fn draw(cx: &mut TestAppContext, handle: WindowHandle<Probe>) {
+    for _ in 0..2 {
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+/// Advances the clock and paints one frame: what the window does while the row
+/// is in the air.
+fn frame(cx: &mut TestAppContext, handle: WindowHandle<Probe>, by: Duration) {
+    cx.executor().advance_clock(by);
+    cx.run_until_parked();
+    draw(cx, handle);
+}
+
+fn same_colour(a: Hsla, b: Hsla) -> bool {
+    (a.h - b.h).abs() < 0.01
+        && (a.s - b.s).abs() < 0.02
+        && (a.l - b.l).abs() < 0.02
+        && (a.a - b.a).abs() < 0.02
+}
+
+fn slide_colour(colour: Hsla) -> Option<usize> {
+    SLIDES.iter().position(|slide| same_colour(*slide, colour))
+}
+
+fn quads(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<Probe>,
+) -> Vec<(Bounds<gpui::Pixels>, Hsla)> {
+    let mut out = Vec::new();
+    cx.update_window(handle.into(), |_, window, _| {
+        let scale = window.scale_factor();
+        let to_px = |value: gpui::ScaledPixels| px(value.0 / scale);
+        for quad in window.painted_quads() {
+            let Some(colour) = quad.background.as_solid() else {
+                continue;
+            };
+            out.push((
+                Bounds {
+                    origin: Point {
+                        x: to_px(quad.bounds.origin.x),
+                        y: to_px(quad.bounds.origin.y),
+                    },
+                    size: Size {
+                        width: to_px(quad.bounds.size.width),
+                        height: to_px(quad.bounds.size.height),
+                    },
+                },
+                colour,
+            ));
+        }
+    })
+    .unwrap();
+    out
+}
+
+/// Left edge of the painted slide, wherever the row has taken it.
+///
+/// A slide entirely outside the stage is not painted at all, so this only
+/// answers for slides at least partly in view — which is exactly the slide a
+/// test should be looking at.
+fn left_of(cx: &mut TestAppContext, handle: WindowHandle<Probe>, slide: usize) -> f32 {
+    quads(cx, handle)
+        .into_iter()
+        .filter(|(bounds, painted)| {
+            slide_colour(*painted) == Some(slide)
+                && painted.a >= 0.9
+                && f32::from(bounds.size.height) > 60.0
+                && f32::from(bounds.size.width) > 80.0
+        })
+        .map(|(bounds, _)| f32::from(bounds.origin.x))
+        .fold(f32::INFINITY, f32::min)
+}
+
+fn sprite_centres(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<Probe>,
+) -> Vec<Point<gpui::Pixels>> {
+    let mut out = Vec::new();
+    cx.update_window(handle.into(), |_, window, _| {
+        let scale = window.scale_factor();
+        for sprite in window.painted_monochrome_sprites() {
+            out.push(point(
+                px((sprite.bounds.origin.x.0 + sprite.bounds.size.width.0 / 2.0) / scale),
+                px((sprite.bounds.origin.y.0 + sprite.bounds.size.height.0 / 2.0) / scale),
+            ));
+        }
+    })
+    .unwrap();
+    out.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
+/// Presses and releases the left button without letting the clock move.
+fn click(cx: &mut TestAppContext, handle: WindowHandle<Probe>, position: Point<gpui::Pixels>) {
+    cx.update_window(handle.into(), move |_, window, cx| {
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+}
+
+fn next_chevron(cx: &mut TestAppContext, handle: WindowHandle<Probe>) -> Point<gpui::Pixels> {
+    let sprites = sprite_centres(cx, handle);
+    assert_eq!(sprites.len(), 2, "one chevron on each side");
+    sprites[1]
+}
+
+/// How far the row has moved from `rest` towards slide `target`, measured on the
+/// slide that is currently being shown.
+fn travelled(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<Probe>,
+    rest: f32,
+    target: usize,
+) -> f32 {
+    rest + target as f32 * STAGE - left_of(cx, handle, target)
+}
+
+#[gpui::test]
+fn the_first_frame_leaves_the_old_slide_in_place(cx: &mut TestAppContext) {
+    let (handle, requests) = open(cx, None);
+    let rest = left_of(cx, handle, 0);
+    let next = next_chevron(cx, handle);
+    click(cx, handle, next);
+    assert_eq!(*requests.borrow(), vec![1]);
+    draw(cx, handle);
+    let first = left_of(cx, handle, 0);
+    assert!(
+        (first - rest).abs() < 1.0,
+        "the request frame still shows the old layout: {first} against {rest}"
+    );
+}
+
+#[gpui::test]
+fn the_row_travels_partway_then_lands_flush(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, None);
+    let rest = left_of(cx, handle, 0);
+    let next = next_chevron(cx, handle);
+    click(cx, handle, next);
+    draw(cx, handle);
+
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    let halfway = travelled(cx, handle, rest, 1);
+    assert!(
+        halfway > 1.0 && halfway < STAGE - 1.0,
+        "the row is in the air at half the duration: travelled {halfway} of {STAGE}"
+    );
+    assert!(
+        halfway > STAGE / 2.0,
+        "the slide decelerates, so it is past the halfway point at half time: {halfway}"
+    );
+
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    let landed = left_of(cx, handle, 1);
+    assert!(
+        (landed - rest).abs() < 1.0,
+        "the incoming slide lands where the old one was: {landed} against {rest}"
+    );
+}
+
+#[gpui::test]
+fn a_jump_across_several_slides_is_one_trip(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, None);
+    let rest = left_of(cx, handle, 0);
+    let step = steps(cx, handle)[3];
+    click(
+        cx,
+        handle,
+        point(
+            step.origin.x + step.size.width / 2.0,
+            step.origin.y + step.size.height / 2.0,
+        ),
+    );
+
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    let halfway = travelled(cx, handle, rest, 3);
+    assert!(
+        halfway > 1.0 && halfway < STAGE * 3.0,
+        "three slides of travel with a single easing: {halfway}"
+    );
+
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    let landed = left_of(cx, handle, 3);
+    assert!(
+        (landed - rest).abs() < 1.5,
+        "the fourth slide sits in the stage: {landed} against {rest}"
+    );
+}
+
+#[gpui::test]
+fn the_trip_is_over_at_the_slow_duration(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, None);
+    let rest = left_of(cx, handle, 0);
+    let next = next_chevron(cx, handle);
+    click(cx, handle, next);
+    draw(cx, handle);
+    // One frame past the end: the row must be exactly at its resting place, and
+    // must not keep drifting on later frames.
+    frame(cx, handle, spec::DURATION_SLIDE + Duration::from_millis(16));
+    let landed = left_of(cx, handle, 1);
+    frame(cx, handle, Duration::from_millis(200));
+    let later = left_of(cx, handle, 1);
+    assert!(
+        (landed - rest).abs() < 1.0,
+        "the trip ends where the layout rests: {landed} against {rest}"
+    );
+    assert!(
+        (later - landed).abs() < 0.5,
+        "the row stays put once the trip is over: {later} against {landed}"
+    );
+}
+
+#[gpui::test]
+fn a_repaint_mid_trip_keeps_the_clock(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, None);
+    let rest = left_of(cx, handle, 0);
+    let next = next_chevron(cx, handle);
+    click(cx, handle, next);
+    draw(cx, handle);
+
+    frame(cx, handle, spec::DURATION_SLIDE / 3);
+    let travelling = travelled(cx, handle, rest, 1);
+    // Two more paints at the same instant are what a hover or an accessibility
+    // query causes; they must not restart the trip from zero.
+    draw(cx, handle);
+    draw(cx, handle);
+    let repeated = travelled(cx, handle, rest, 1);
+    assert!(
+        (repeated - travelling).abs() < 0.5,
+        "a repaint mid-trip keeps the place: {repeated} against {travelling}"
+    );
+    // Still in the air, not landed: a repaint that restarts the trip would
+    // otherwise leave the row at its destination and look perfectly stable.
+    assert!(
+        travelling > 1.0 && travelling < STAGE - 1.0,
+        "the row is mid-flight when the repaints happen: {travelling} of {STAGE}"
+    );
+}
+
+#[gpui::test]
+fn reduce_motion_moves_the_row_at_once(cx: &mut TestAppContext) {
+    let (handle, requests) = open(cx, None);
+    let rest = left_of(cx, handle, 0);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let next = next_chevron(cx, handle);
+    click(cx, handle, next);
+    assert_eq!(*requests.borrow(), vec![1]);
+    draw(cx, handle);
+    let incoming = left_of(cx, handle, 1);
+    assert!(
+        (incoming - rest).abs() < 1.0,
+        "reduce motion lands on the first frame: {incoming} against {rest}"
+    );
+}
+
+#[gpui::test]
+fn a_controlled_carousel_that_refuses_does_not_move(cx: &mut TestAppContext) {
+    let (handle, requests) = open(cx, Some(0));
+    let rest = left_of(cx, handle, 0);
+    let next = next_chevron(cx, handle);
+    click(cx, handle, next);
+    assert_eq!(*requests.borrow(), vec![1]);
+    draw(cx, handle);
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    let held = left_of(cx, handle, 0);
+    assert!(
+        (held - rest).abs() < 0.5,
+        "an index the caller kept back does not move the row: {held} against {rest}"
+    );
+}
+
+/// The steps the carousel painted, left edge first.
+fn steps(cx: &mut TestAppContext, handle: WindowHandle<Probe>) -> Vec<Bounds<gpui::Pixels>> {
+    let mut out: Vec<Bounds<gpui::Pixels>> = quads(cx, handle)
+        .into_iter()
+        .filter(|(bounds, _)| {
+            let height = f32::from(bounds.size.height);
+            let width = f32::from(bounds.size.width);
+            (6.0..20.0).contains(&height) && (7.0..=18.0).contains(&width)
+        })
+        .map(|(bounds, _)| bounds)
+        .collect();
+    out.sort_by(|a, b| {
+        f32::from(a.origin.x)
+            .partial_cmp(&f32::from(b.origin.x))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out
+}

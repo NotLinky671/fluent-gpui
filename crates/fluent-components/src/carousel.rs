@@ -25,7 +25,7 @@
 //! measuring step the accordion uses for its panel.
 
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fluent_core::gpui_compat::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement,
@@ -57,6 +57,19 @@ struct Track {
     scroll: ScrollHandle,
     scroll_target: Option<(usize, Pixels, Pixels)>,
     slides: Vec<FocusHandle>,
+    /// The trip the row is in the middle of: which slide it left and when.
+    ///
+    /// It lives here, not in a render-local value, so a repaint in the middle of
+    /// the slide continues the same trip instead of restarting it — the same
+    /// reason the accordion keeps its chevron angle in window state.
+    motion: Option<SlideMotion>,
+}
+
+/// A slide the row is still travelling away from.
+#[derive(Clone, Copy)]
+struct SlideMotion {
+    from: usize,
+    started: Instant,
 }
 
 /// Autoplay bookkeeping for one carousel.
@@ -305,6 +318,7 @@ impl RenderOnce for Carousel {
                 track.cursor = None;
                 track.slides.clear();
                 track.scroll_target = None;
+                track.motion = None;
             });
             return div().into_any_element();
         }
@@ -318,7 +332,24 @@ impl RenderOnce for Carousel {
             }
             track.index = track.index.min(count - 1);
             let current = controlled.unwrap_or(track.index).min(count - 1);
-            track.shown = Some(current);
+            // A repaint has to leave a trip in flight alone: the store records
+            // the index it last painted, so comparing again on the next pass
+            // sees no change and must not stop the row mid-slide.
+            let previous = track.shown.replace(current);
+            if let Some(previous) = previous {
+                if previous != current {
+                    track.motion = if cx.reduce_motion() {
+                        None
+                    } else {
+                        Some(SlideMotion {
+                            from: previous.min(count - 1),
+                            started: cx.background_executor().now(),
+                        })
+                    };
+                }
+            } else {
+                track.motion = None;
+            }
             track.slides.truncate(count);
             track
                 .slides
@@ -383,7 +414,28 @@ impl RenderOnce for Carousel {
 
         let viewport = *width_state.read(cx);
         let slide_width = spec.slide_width(viewport, self.peek);
-        let offset = spec.slide_offset(current, slide_width, self.peek);
+        let offset = match track.read(cx).motion {
+            Some(motion) => {
+                let elapsed = cx
+                    .background_executor()
+                    .now()
+                    .saturating_duration_since(motion.started)
+                    .as_secs_f32();
+                let progress = elapsed / spec::DURATION_SLIDE.as_secs_f32();
+                if progress < 1.0 {
+                    // Nothing else will repaint us: the row is mid-slide.
+                    window.request_animation_frame();
+                }
+                spec.slide_offset_between(
+                    motion.from,
+                    current,
+                    slide_width,
+                    self.peek,
+                    spec::slide_progress(progress, theme.tokens().curve.decelerate_mid),
+                )
+            }
+            None => spec.slide_offset(current, slide_width, self.peek),
+        };
 
         let mut row = div()
             .flex()
@@ -835,5 +887,8 @@ fn previous(current: usize, count: usize, circular: bool) -> usize {
 
 #[cfg(test)]
 mod review_tests;
+
+#[cfg(test)]
+mod motion_tests;
 #[cfg(test)]
 mod tests;

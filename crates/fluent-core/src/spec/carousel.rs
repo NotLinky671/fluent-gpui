@@ -22,8 +22,12 @@
 //! The stylesheet has no transition for the navigation; only the slide itself
 //! moves, and the component drives that with `spec::motion`'s normal policy.
 
+use std::time::Duration;
+
 use crate::gpui_compat::{Hsla, Pixels, px};
+use crate::spec::motion::DURATION_SLOW;
 use fluent_theme::FluentTheme;
+use fluent_tokens::CubicBezier;
 
 /// Diameter of a step dot.
 pub const STEP: f32 = 8.0;
@@ -55,6 +59,26 @@ pub const THUMBNAIL_MARGIN: f32 = 4.0;
 pub const THUMBNAIL_RADIUS: f32 = 2.0;
 /// Gap between slides in the `elevated` appearance (`spacingHorizontalXXL`).
 pub const SLIDE_GAP: f32 = 20.0;
+
+/// How long the row takes to travel from one slide to the next.
+///
+/// Fluent's carousel has no transition of its own: the stylesheet only lays the
+/// slides out and the React implementation hands the motion to Embla, which
+/// tweens the transform in JavaScript. There is therefore no duration token to
+/// copy, so the row uses Fluent's slow rung, the same one the sheet uses for a
+/// surface that crosses the screen. It is deliberately not distance-scaled: a
+/// jump from the first slide to the last takes as long as a single step, which
+/// keeps the navigation feeling answered rather than rolling.
+pub const DURATION_SLIDE: Duration = DURATION_SLOW;
+
+/// The share of the way the row has travelled after `progress` of the duration.
+///
+/// Decelerating: the row leaves quickly and settles into place, which is the
+/// curve Fluent uses for a surface that moves a long distance
+/// (`curveDecelerateMid`).
+pub fn slide_progress(progress: f32, ease: CubicBezier) -> f32 {
+    ease.sample(progress.clamp(0.0, 1.0))
+}
 
 /// Which navigation the carousel shows below (or over) its slides.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -213,6 +237,25 @@ impl CarouselSpec {
         -(step * index as f32)
     }
 
+    /// Offset of the row while it travels from `from` to `to`.
+    ///
+    /// `progress` is the eased share, so the caller samples the curve once and
+    /// both ends of the trip keep using the same layout: a resize in the middle
+    /// of a slide re-derives both offsets from the new slide width instead of
+    /// scaling a frozen pixel distance.
+    pub fn slide_offset_between(
+        &self,
+        from: usize,
+        to: usize,
+        slide_width: Pixels,
+        peek: Pixels,
+        progress: f32,
+    ) -> Pixels {
+        let start = self.slide_offset(from, slide_width, peek);
+        let end = self.slide_offset(to, slide_width, peek);
+        start + (end - start) * progress.clamp(0., 1.)
+    }
+
     /// Thumbnail size for the given selection state.
     pub fn thumbnail_size(&self, selected: bool) -> Pixels {
         if selected {
@@ -318,5 +361,62 @@ mod tests {
         let overlay = resolve(&t, CarouselNavAppearance::Neutral, CarouselLayout::Overlay);
         assert_eq!(inline.nav_gap, px(12.));
         assert_eq!(overlay.nav_overlay_inset, px(12.));
+    }
+
+    #[test]
+    fn the_row_travels_from_one_offset_to_the_next() {
+        let s = spec();
+        let width = px(400.);
+        assert_eq!(s.slide_offset_between(0, 1, width, px(0.), 0.0), px(0.));
+        assert_eq!(s.slide_offset_between(0, 1, width, px(0.), 1.0), px(-400.));
+        assert_eq!(s.slide_offset_between(0, 1, width, px(0.), 0.5), px(-200.));
+        // Clamped, so a late frame cannot overshoot the destination.
+        assert_eq!(s.slide_offset_between(0, 1, width, px(0.), 2.0), px(-400.));
+        assert_eq!(s.slide_offset_between(0, 1, width, px(0.), -1.0), px(0.));
+    }
+
+    #[test]
+    fn a_slide_backwards_travels_the_other_way() {
+        let s = spec();
+        let width = px(400.);
+        assert_eq!(s.slide_offset_between(2, 0, width, px(0.), 0.0), px(-800.));
+        assert_eq!(s.slide_offset_between(2, 0, width, px(0.), 0.5), px(-400.));
+        assert_eq!(s.slide_offset_between(2, 0, width, px(0.), 1.0), px(0.));
+    }
+
+    #[test]
+    fn a_peek_layout_keeps_the_gap_inside_the_travel() {
+        let s = spec();
+        let width = s.slide_width(px(600.), px(120.));
+        // One step is the slide plus its gap, so the peeked slide lands flush.
+        assert_eq!(
+            s.slide_offset_between(0, 1, width, px(120.), 1.0),
+            px(-480.)
+        );
+        assert_eq!(
+            s.slide_offset_between(0, 1, width, px(120.), 0.5),
+            px(-240.)
+        );
+    }
+
+    #[test]
+    fn the_slide_takes_the_slow_rung_and_decelerates() {
+        assert_eq!(DURATION_SLIDE, Duration::from_millis(300));
+        let ease = FluentTheme::web_light().tokens().curve.decelerate_mid;
+        // Bisection on x leaves a sliver of float error at the very ends.
+        assert!(slide_progress(0.0, ease).abs() < 1e-6);
+        assert!((slide_progress(1.0, ease) - 1.0).abs() < 1e-6);
+        // Decelerating: most of the distance is covered early.
+        let quarter = slide_progress(0.25, ease);
+        assert!(
+            quarter > 0.25 && quarter < 0.75,
+            "a decelerating curve is ahead of linear at a quarter of the way: {quarter}"
+        );
+        let mut previous = 0.0;
+        for step in 0..=40 {
+            let value = slide_progress(step as f32 / 40.0, ease);
+            assert!(value >= previous, "the travel must not go backwards");
+            previous = value;
+        }
     }
 }

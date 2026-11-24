@@ -37,6 +37,9 @@
   与无障碍节点都不产生。延迟绘制沿用来源子树的 inert 状态，视图缓存也按该状态区分，避免复用上一帧的交互记录。
 - 渲染时比较实际显示的前后索引。旧页隐藏时，页内焦点移交给导航行。受控调用方保持原索引时，切页请求
   保留当前焦点。轮播清空后释放仍在内部的焦点，轮播外的焦点始终保持原位。
+- 索引真的变化时记下一次「滑行」：起点索引与起始时刻写进 keyed 状态，行的 `left` 从旧偏移插值到新偏移，
+  以 300ms、`curve.decelerate_mid` 走完；未走完时每帧 `request_animation_frame()` 续画。重绘只读这条记录，
+  不会重启滑行；减少动效时直接落到终点，不记录滑行。
 - 窄窗口里标记区让出箭头与开关占用的宽度，自身变成横向滚动（`overflow_x_scroll` + `TrackScroll`），
   索引或滚动布局变化时调用 `scroll_to_item`，GPUI 在 prepaint 更新当前滚动视口后处理请求，初始选中的
   末尾缩略图也能在首次滚动布局中显示并点击。
@@ -50,6 +53,7 @@
 | 自动播放计时 | 组件 | `Window::spawn` 任务弱引用 keyed 状态，每次到点读取当前索引、页数、循环模式和回调。暂停、手动切页和间隔变化取消旧计时，清空或卸载时停止播放 |
 | 导航焦点 | 组件 | 整行一个 `FocusHandle`（唯一 Tab stop），方向键移动行内游标。计时推进保留显式游标，Enter/Space 激活游标下的可用控件 |
 | 舞台宽度 | 组件 | keyed 状态，由 canvas 在 prepaint 写入 |
+| 滑行记录 | 组件 | keyed 状态，`{ 起点索引, 起始时刻 }`；只有前后索引不同才写入，走完或减少动效后不再参与计算 |
 
 受控自动播放通过 `.on_index_change(..)` 请求下一页。轨道、标记、箭头和无障碍选中状态始终反映 `.index(..)`，包括计时到点的那一帧。
 
@@ -64,9 +68,10 @@
 
 ## 与上游的差异
 
-1. **幻灯片直接换位，没有跟手/缓动动画**。上游用 CSS transform 过渡轨道；本快照的测试里渲染期读到的
-   `cx.background_executor().now()` 在连续帧之间不前进（`advance_clock` 只在 `cx.update` 里生效），
-   写出来的时间驱动动画无法被任何自动测试观察到。宁可不做，也不留一段没有证据的动效。
+1. **滑行时长取 300ms，是我们自己的决定**。上游建在 Embla 上，`CarouselSlider` 的样式表只有
+   `display:flex`、`overflow-anchor:none` 和 elevated 的 `gap`，位移由 Embla 逐帧写 transform，
+   没有 CSS transition、也没有可抄的时长/曲线 token。这里取 Fluent 的 slow 档与减速曲线，不按距离缩放：
+   跨三张和跨一张用同样的 300ms。上游的跟手拖拽不在此列（见下一条）。
 2. **没有触摸拖拽/滑动**。上游的 `drag` 行为依赖 pointer 捕获，本快照未提供等价的测试设施。
 3. **隐藏页面用 inert 子树代替卸载**。上游用 tabster 的 `inert` 属性；本仓库在 vendored GPUI 里加了
    `Window::with_inert`，语义相同（不产生 hit box / Tab stop / 无障碍节点），代价是隐藏页仍在内存与绘制树里。
@@ -77,7 +82,11 @@
 
 | 入口 | 覆盖 |
 | --- | --- |
-| `cargo test -p fluent-core --lib spec::carousel` | 8 条：尺寸表、步进位宽、缩略图尺寸、偏移与 `peek`、品牌色、透明度阶 |
+| `cargo test -p fluent-core --lib spec::carousel` | 12 条：尺寸表、步进位宽、缩略图尺寸、偏移与 `peek`、品牌色、透明度阶、两档偏移之间的插值、减速曲线与 300ms 档位 |
 | `cargo test -p fluent-components --lib carousel::tests` | 8 条：step 宽度、点击 step、受控只上报、chevron 一次一张、方向键、自动播放默认暂停、缩略图取代 steps、a11y 发布 |
-| `cargo test -p fluent-components --lib carousel::review_tests` | 隐藏页与延迟绘制、Tab 顺序和焦点交接、受控索引与计时生命周期、键盘暂停入口和禁用箭头、窄窗口初始缩略图、`peek` 定位和默认索引 |
+| `cargo test -p fluent-components --lib carousel::review_tests` | 隐藏页与延迟绘制、Tab 顺序和焦点交接、受控索引与计时生命周期、键盘暂停入口和禁用箭头、窄窗口初始缩略图、`peek` 定位和默认索引。这一组开启减少动效：它们量的是静止布局，而推进到滑行结束的时钟跳跃会顺带触发自动播放的计时 |
+| `cargo test -p fluent-components --lib carousel::motion_tests` | 7 条：请求帧仍在旧布局、半程在途且过半、跨三张一次滑行、300ms 后落位且不再漂移、同刻重绘不重启、减少动效立即落位、受控拒绝时不动 |
 | `cargo test -p fluent-gallery --features screenshot --test baselines` | `light-carousel-steps.png`、`light-carousel-gallery.png` |
+
+滑行的取舍、破坏矩阵与未验证项见 [Carousel 滑行验证](../validation/carousel-motion-2026-11-24.md)，
+隐藏页与焦点那一轮见 [Carousel 审核修复](../validation/carousel-review-2026-11-24.md)。
