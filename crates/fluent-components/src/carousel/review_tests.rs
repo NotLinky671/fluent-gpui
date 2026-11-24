@@ -918,8 +918,7 @@ fn the_initial_active_thumbnail_is_clickable_in_a_narrow_carousel(cx: &mut TestA
 
 #[gpui::test]
 fn disabled_chevrons_cannot_emit_requests_from_the_keyboard(cx: &mut TestAppContext) {
-    // A clamped carousel is the one that disables its chevrons at the ends; the
-    // default wraps, and that is covered in `motion_tests`.
+    // A clamped carousel disables one chevron at each end.
     let look = Look {
         circular: false,
         ..Look::default()
@@ -936,6 +935,22 @@ fn disabled_chevrons_cannot_emit_requests_from_the_keyboard(cx: &mut TestAppCont
         press(cx, handle, "right");
     }
     requests.borrow_mut().clear();
+    press(cx, handle, "space");
+    assert!(requests.borrow().is_empty());
+
+    // A single circular slide disables both chevrons.
+    let (handle, requests, ..) = open(
+        cx,
+        Look {
+            count: 1,
+            ..Look::default()
+        },
+    );
+    press(cx, handle, "tab");
+    press(cx, handle, "tab");
+    press(cx, handle, "left");
+    press(cx, handle, "enter");
+    press(cx, handle, "left");
     press(cx, handle, "space");
     assert!(requests.borrow().is_empty());
 }

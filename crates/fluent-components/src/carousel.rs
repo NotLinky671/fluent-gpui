@@ -63,6 +63,14 @@ struct Track {
     /// the slide continues the same trip instead of restarting it — the same
     /// reason the accordion keeps its chevron angle in window state.
     motion: Option<SlideMotion>,
+    /// With two circular slides, either chevron can request the same index.
+    requested_step: Option<(usize, SlideDirection)>,
+}
+
+#[derive(Clone, Copy)]
+enum SlideDirection {
+    Backward,
+    Forward,
 }
 
 /// A trip the row is in the middle of.
@@ -77,41 +85,35 @@ struct SlideMotion {
     started: Instant,
 }
 
-/// The trip that takes the row from `from` to `to`.
-///
-/// Wrapping across the seam is one step, not a sweep back through every slide:
-/// the row is painted in a rotated order so the destination sits next to the
-/// slide being left, and the offset then jumps by whole steps — which paints the
-/// same pixels before and after the jump, so the reorder is invisible. Upstream
-/// gets the same effect from Embla with cloned slides; the row here only holds
-/// the slides themselves, and rotating is what that costs.
-fn slide_motion(from: usize, to: usize, count: usize, circular: bool, now: Instant) -> SlideMotion {
-    let wraps_forward = circular && count > 2 && from + 1 == count && to == 0;
-    let wraps_backward = circular && count > 2 && from == 0 && to + 1 == count;
-    if wraps_forward {
-        // [1, 2, …, last, first]: the last slide sits one step before the first.
-        SlideMotion {
-            from: count - 2,
-            to: count - 1,
-            rotation: 1,
-            started: now,
-        }
-    } else if wraps_backward {
-        // [last, first, …]: the first slide sits one step after the last.
-        SlideMotion {
-            from: 1,
-            to: 0,
-            rotation: count - 1,
-            started: now,
-        }
+/// Keeps the shortest path contiguous by rotating the row only when it crosses
+/// the seam. A directional request breaks the tie for two slides.
+fn slide_motion(
+    from: usize,
+    to: usize,
+    count: usize,
+    circular: bool,
+    requested_direction: Option<SlideDirection>,
+    now: Instant,
+) -> SlideMotion {
+    let distance = from.abs_diff(to);
+    let crosses_seam = circular
+        && match requested_direction {
+            Some(SlideDirection::Forward) => from > to,
+            Some(SlideDirection::Backward) => from < to,
+            None => count - distance < distance,
+        };
+    let rotation = if !crosses_seam {
+        0
+    } else if from > to {
+        to + 1
     } else {
-        SlideMotion {
-            // The row may have shrunk under a wider index than it now holds.
-            from: from.min(count - 1),
-            to,
-            rotation: 0,
-            started: now,
-        }
+        to
+    };
+    SlideMotion {
+        from: (from + count - rotation) % count,
+        to: (to + count - rotation) % count,
+        rotation,
+        started: now,
     }
 }
 
@@ -234,7 +236,7 @@ impl Carousel {
     /// Wraps past the ends instead of disabling the chevrons.
     ///
     /// On by default, which is how the example on the Fluent site behaves: the
-    /// chevrons stay enabled on the first and last slide and the index wraps.
+    /// index wraps and both chevrons stay enabled when there are multiple slides.
     /// Pass `false` for a carousel that stops at the ends.
     pub fn circular(mut self, circular: bool) -> Self {
         self.circular = circular;
@@ -366,6 +368,7 @@ impl RenderOnce for Carousel {
                 track.slides.clear();
                 track.scroll_target = None;
                 track.motion = None;
+                track.requested_step = None;
             });
             return div().into_any_element();
         }
@@ -383,22 +386,24 @@ impl RenderOnce for Carousel {
             // the index it last painted, so comparing again on the next pass
             // sees no change and must not stop the row mid-slide.
             let previous = track.shown.replace(current);
-            if let Some(previous) = previous {
-                if previous != current {
-                    track.motion = if cx.reduce_motion() {
-                        None
-                    } else {
-                        Some(slide_motion(
-                            previous,
-                            current,
-                            count,
-                            circular,
-                            cx.background_executor().now(),
-                        ))
-                    };
-                }
-            } else {
+            if track.slides.len() != count || cx.reduce_motion() {
+                // A different slide set invalidates positions in the old row.
                 track.motion = None;
+                track.requested_step = None;
+            } else if let Some(previous) = previous.filter(|previous| *previous != current) {
+                let requested_direction = track
+                    .requested_step
+                    .take()
+                    .filter(|(target, _)| *target == current && circular)
+                    .map(|(_, direction)| direction);
+                track.motion = Some(slide_motion(
+                    previous,
+                    current,
+                    count,
+                    circular,
+                    requested_direction,
+                    cx.background_executor().now(),
+                ));
             }
             track.slides.truncate(count);
             track
@@ -430,22 +435,23 @@ impl RenderOnce for Carousel {
         controls.push(Control::Prev);
         controls.extend((0..count).map(Control::Marker));
         controls.push(Control::Next);
-        let prev_disabled = !circular && current == 0;
-        let next_disabled = !circular && current + 1 == count;
+        let prev_disabled = count == 1 || (!circular && current == 0);
+        let next_disabled = count == 1 || (!circular && current + 1 == count);
 
-        let select: IndexHandler = Rc::new({
+        let select = Rc::new({
             let track = track.clone();
             let autoplay_state = autoplay_state.clone();
             let handler = self.on_index_change.clone();
-            move |next, window, cx| {
-                if controlled.is_none() {
-                    track.update(cx, |track, cx| {
-                        if track.index != next {
-                            track.index = next;
-                            cx.notify();
-                        }
-                    });
-                }
+            move |next, direction: Option<SlideDirection>, window: &mut Window, cx: &mut App| {
+                track.update(cx, |track, cx| {
+                    track.requested_step = direction
+                        .filter(|_| count == 2 && circular && next != current)
+                        .map(|direction| (next, direction));
+                    if controlled.is_none() && track.index != next {
+                        track.index = next;
+                        cx.notify();
+                    }
+                });
                 autoplay_state.update(cx, |state, cx| {
                     if state.playing {
                         state.reset_timer();
@@ -464,31 +470,26 @@ impl RenderOnce for Carousel {
 
         let viewport = *width_state.read(cx);
         let slide_width = spec.slide_width(viewport, self.peek);
-        let motion = track.read(cx).motion;
-        let rotation = motion.map_or(0, |motion| motion.rotation);
-        let offset = match motion {
-            Some(motion) => {
-                let elapsed = cx
-                    .background_executor()
-                    .now()
-                    .saturating_duration_since(motion.started)
-                    .as_secs_f32();
-                let progress = elapsed / spec::DURATION_SLIDE.as_secs_f32();
-                if progress < 1.0 {
-                    // Nothing else will repaint us: the row is mid-slide.
-                    window.request_animation_frame();
-                }
-                let share = spec::slide_progress(progress, theme.tokens().curve.decelerate_mid);
-                if progress >= 1.0 {
-                    // The trip is over: drop the rotated order, which paints the
-                    // same pixels as this frame did, and let the next change
-                    // start from the unrotated row.
-                    track.update(cx, |track, _| track.motion = None);
-                }
-                spec.slide_offset_between(motion.from, motion.to, slide_width, self.peek, share)
+        let active_motion = track.read(cx).motion.and_then(|motion| {
+            let elapsed = cx
+                .background_executor()
+                .now()
+                .saturating_duration_since(motion.started);
+            if elapsed >= spec::DURATION_SLIDE {
+                // Paint the resting order on the landing frame, including the
+                // next slide's peek if there is one.
+                track.update(cx, |track, _| track.motion = None);
+                return None;
             }
-            None => spec.slide_offset(current, slide_width, self.peek),
-        };
+            window.request_animation_frame();
+            let progress = elapsed.as_secs_f32() / spec::DURATION_SLIDE.as_secs_f32();
+            let share = spec::slide_progress(progress, theme.tokens().curve.decelerate_mid);
+            let offset =
+                spec.slide_offset_between(motion.from, motion.to, slide_width, self.peek, share);
+            Some((motion.rotation, offset))
+        });
+        let (rotation, offset) = active_motion
+            .unwrap_or_else(|| (0, spec.slide_offset(current, slide_width, self.peek)));
 
         let mut row = div()
             .flex()
@@ -505,8 +506,7 @@ impl RenderOnce for Carousel {
 
         let slides = track.read(cx).slides.clone();
         let mut ordered: Vec<AnyElement> = self.slides.into_iter().collect();
-        let turn = rotation.min(ordered.len().saturating_sub(1));
-        ordered.rotate_left(turn);
+        ordered.rotate_left(rotation);
         for (position, slide) in ordered.into_iter().enumerate() {
             let index = (rotation + position) % count;
             let handle = slides.get(index).cloned();
@@ -619,7 +619,7 @@ impl RenderOnce for Carousel {
                         )))
                         .on_click({
                             let select = select.clone();
-                            move |_, window, cx| select(index, window, cx)
+                            move |_, window, cx| select(index, None, window, cx)
                         })
                         .child(thumbnail),
                 );
@@ -653,7 +653,7 @@ impl RenderOnce for Carousel {
                     )))
                     .on_click({
                         let select = select.clone();
-                        move |_, window, cx| select(index, window, cx)
+                        move |_, window, cx| select(index, None, window, cx)
                     })
                     .child(
                         div()
@@ -713,7 +713,7 @@ impl RenderOnce for Carousel {
                                 cx.notify();
                             });
                             if let Control::Marker(index) = control {
-                                select(index, window, cx);
+                                select(index, None, window, cx);
                             }
                         }
                         "enter" | "space" => {
@@ -724,12 +724,22 @@ impl RenderOnce for Carousel {
                             match controls[cursor] {
                                 Control::Play => toggle(cx),
                                 Control::Prev if !prev_disabled => {
-                                    select(previous(current, count, circular), window, cx);
+                                    select(
+                                        previous(current, count, circular),
+                                        Some(SlideDirection::Backward),
+                                        window,
+                                        cx,
+                                    );
                                 }
                                 Control::Next if !next_disabled => {
-                                    select(advanced(current, count, circular), window, cx);
+                                    select(
+                                        advanced(current, count, circular),
+                                        Some(SlideDirection::Forward),
+                                        window,
+                                        cx,
+                                    );
                                 }
-                                Control::Marker(index) => select(index, window, cx),
+                                Control::Marker(index) => select(index, None, window, cx),
                                 Control::Prev | Control::Next => {}
                             }
                         }
@@ -798,7 +808,14 @@ impl RenderOnce for Carousel {
                 .disabled(prev_disabled)
                 .on_click({
                     let select = select.clone();
-                    move |_, window, cx| select(previous(current, count, circular), window, cx)
+                    move |_, window, cx| {
+                        select(
+                            previous(current, count, circular),
+                            Some(SlideDirection::Backward),
+                            window,
+                            cx,
+                        )
+                    }
                 }),
         );
 
@@ -814,7 +831,14 @@ impl RenderOnce for Carousel {
                 .disabled(next_disabled)
                 .on_click({
                     let select = select.clone();
-                    move |_, window, cx| select(advanced(current, count, circular), window, cx)
+                    move |_, window, cx| {
+                        select(
+                            advanced(current, count, circular),
+                            Some(SlideDirection::Forward),
+                            window,
+                            cx,
+                        )
+                    }
                 }),
         );
 
@@ -881,12 +905,15 @@ fn ensure_autoplay_timer(
                     let next = advanced(from, config.count, config.circular);
                     if next != from {
                         let handler = config.handler.clone();
-                        if controlled.is_none() {
-                            track.update(cx, |track, cx| {
+                        let requested_step = (config.count == 2 && config.circular)
+                            .then_some((next, SlideDirection::Forward));
+                        track.update(cx, |track, cx| {
+                            track.requested_step = requested_step;
+                            if controlled.is_none() {
                                 track.index = next;
                                 cx.notify();
-                            });
-                        }
+                            }
+                        });
                         if let Some(handler) = handler {
                             handler(next, window, cx);
                         }
