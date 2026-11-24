@@ -76,6 +76,7 @@ pub mod feedback;
 pub mod field;
 pub mod icon;
 pub(crate) mod identity;
+mod inert;
 pub mod input;
 mod interaction;
 pub mod menu;

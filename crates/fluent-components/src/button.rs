@@ -47,6 +47,7 @@ pub struct Button {
     style: StyleRefinement,
     icon: Option<IconArt>,
     description: Option<SharedString>,
+    focusable: bool,
     tooltip: Option<SharedString>,
     on_click: Option<ClickHandler>,
     a11y_label: Option<SharedString>,
@@ -68,6 +69,7 @@ impl Button {
             style: StyleRefinement::default(),
             icon: None,
             description: None,
+            focusable: true,
             tooltip: None,
             on_click: None,
             a11y_label: None,
@@ -100,6 +102,16 @@ impl Button {
     /// Fluent `appearance` prop.
     pub fn appearance(mut self, appearance: ButtonAppearance) -> Self {
         self.props.appearance = appearance;
+        self
+    }
+
+    /// Keeps the button out of the tab order and off the focus ring.
+    ///
+    /// The carousel's navigation is one tab stop, so the chevrons and the
+    /// autoplay toggle inside it are activated from that row instead of taking
+    /// focus themselves; they still answer the pointer.
+    pub fn focusable(mut self, focusable: bool) -> Self {
+        self.focusable = focusable;
         self
     }
 
@@ -363,6 +375,10 @@ impl RenderOnce for Button {
         // which takes focus back after its menu closes) passes it through.
         if let Some(handle) = focus_handle.as_ref() {
             el = el.track_focus(handle);
+        }
+
+        if !self.focusable {
+            el = el.focusable(false);
         }
 
         if !is_disabled {

@@ -26,24 +26,40 @@
 `Carousel::new(id)` 接收 `.slide(..)`、可选 `.thumbnail(..)`，以及 `.nav(CarouselNavType::Steps | Gallery)`、
 `.layout(CarouselLayout::Inline | Overlay)`、`.peek(px(..))`、`.circular()`、`.autoplay(Duration)`。
 
+- 根节点 `h_full()`：舞台的 `flex_1` 只有在调用方给出高度时才有高度，否则整块塌成内容高度。
 - 舞台（`stage`）裁掉溢出，行（`row`）用 `left` 偏移到当前索引，`peek` 让下一张露出一部分。
+  行的偏移与布局共用同一条间距规则：`peek > 0` 时行加 `gap(slide_gap)`，偏移也按「幻灯片宽度 + 间距」步进；
+  没有 peek 时两者都不计间距，切到第二张时当前页仍贴齐舞台左缘。
 - 首帧用覆盖整个舞台的 `canvas` 量出宽度，写进 keyed 状态；宽度变化时 `cx.notify()`。
 - 没有测到宽度时 `slide_width` 返回 0，此时不画幻灯片（避免用 0 宽算出错误的偏移）。
+- **只有当前页参与交互**。其余页面用 `Inert`（`crates/fluent-components/src/inert.rs`）包住：像素照画，
+  但在 prepaint / paint 期间把 GPUI 窗口标记为 inert（`Window::with_inert`），于是 hit box、Tab stop
+  与无障碍节点都不产生。仅仅设置 `visibility: hidden` 不够——它的 prepaint 已经往无障碍树里插过节点。
+- 切页时若焦点还在即将隐藏的那一页里，焦点先移交给导航行；焦点在轮播之外时保持不动。这条规则对
+  点击/键盘切页与自动播放到点都生效。
+- 窄窗口里标记区让出箭头与开关占用的宽度，自身变成横向滚动（`overflow_x_scroll` + `TrackScroll`），
+  当前标记变化时 `scroll_to_item` 把它带回视野，所以 8 张缩略图在 320px 宽下依然都能选中。
 
 ## 状态归属
 
 | 状态 | 归属 | 说明 |
 | --- | --- | --- |
-| 当前索引 | 调用方（受控）或组件（非受控） | 传了 `.index(..)` 就只上报 `.on_index_change`，绝不自行移动 |
+| 当前索引 | 调用方（受控）或组件（非受控） | 传了 `.index(..)` 就只上报 `.on_index_change`，绝不自行移动；`default_index` 只在首帧写一次，之后归组件 |
 | 自动播放开关 | 组件 | keyed 状态，默认暂停；开启后仍保留暂停按钮 |
-| 导航焦点 | 组件 | 整行一个 `FocusHandle`，左右方向键移动选择 |
+| 自动播放计时 | 组件 | `Window::spawn` 上的定时任务，等待时不重绘；暂停/重开/手动切页都会换 generation 并丢弃旧任务 |
+| 导航焦点 | 组件 | 整行一个 `FocusHandle`（唯一 Tab stop），行内游标用左右方向键移动，Enter/Space 激活游标所在控件 |
+| 舞台宽度 | 组件 | keyed 状态，由 canvas 在 prepaint 写入 |
+
+自动播放只发请求：受控时轨道、标记、箭头与无障碍选中始终反映 `.index(..)`，包括计时到点的那一帧。
 
 ## 无障碍
 
-- 导航行是 `Role::Group`，每个 step / 缩略图是 `Role::Tab`，带 `aria_selected`、
-  `aria_position_in_set`、`aria_size_of_set` 和 "Slide i of n" 标签。
+- 导航行是 `Role::Group`（"Carousel navigation"），每个 step / 缩略图是 `Role::Tab`，带 `aria_selected`、
+  `aria_position_in_set`、`aria_size_of_set` 和 "Slide i of n" 标签；缩略图与 step 发布同一套名称与状态。
 - 整个导航行一个 Tab stop，左右方向键在组内移动（对应上游 `useArrowNavigationGroup`）。
-- chevron 与自动播放开关都有 `accessibility_label`。
+  chevron 与自动播放开关 `.focusable(false)`：它们由这一行激活，不额外占 Tab 位。
+- 焦点环是导航行上后画的 `canvas`（2px `colorStrokeFocus2`），不参与布局，所以不会因为加环而抖动。
+- 屏幕外的幻灯片不发布任何节点，也不接受指针。
 
 ## 与上游的差异
 
@@ -51,13 +67,16 @@
    `cx.background_executor().now()` 在连续帧之间不前进（`advance_clock` 只在 `cx.update` 里生效），
    写出来的时间驱动动画无法被任何自动测试观察到。宁可不做，也不留一段没有证据的动效。
 2. **没有触摸拖拽/滑动**。上游的 `drag` 行为依赖 pointer 捕获，本快照未提供等价的测试设施。
-3. **自动播放的推进只由渲染时钟驱动**，自动测试覆盖的是"默认暂停 + 存在暂停开关 + 打开不会立刻跳"，
-   真正的到点推进没有断言（原因同上）。
+3. **隐藏页面用 inert 子树代替卸载**。上游用 tabster 的 `inert` 属性；本仓库在 vendored GPUI 里加了
+   `Window::with_inert`，语义相同（不产生 hit box / Tab stop / 无障碍节点），代价是隐藏页仍在内存与绘制树里。
+4. **自动播放由 `Window::spawn` 的定时任务驱动**。上游在 React effect 里 setInterval；这里等待期间不重绘，
+   测试用 `advance_clock` 推进可控时钟后检查到点的第一帧。
 
 ## 测试
 
 | 入口 | 覆盖 |
 | --- | --- |
 | `cargo test -p fluent-core --lib spec::carousel` | 8 条：尺寸表、步进位宽、缩略图尺寸、偏移与 `peek`、品牌色、透明度阶 |
-| `cargo test -p fluent-components --lib carousel` | 8 条：step 宽度、点击 step、受控只上报、chevron 一次一张、方向键、自动播放默认暂停、缩略图取代 steps、a11y 发布 |
+| `cargo test -p fluent-components --lib carousel::tests` | 8 条：step 宽度、点击 step、受控只上报、chevron 一次一张、方向键、自动播放默认暂停、缩略图取代 steps、a11y 发布 |
+| `cargo test -p fluent-components --lib carousel::review_tests` | 7 条：屏幕外页面不响应/不发布、Tab 顺序跳过隐藏页、焦点随隐藏页移交、窄窗口控件不出界且末尾页可见、`peek` 贴齐、`default_index` 只种一次、受控自动播放到点与暂停/恢复 |
 | `cargo test -p fluent-gallery --features screenshot --test baselines` | `light-carousel-steps.png`、`light-carousel-gallery.png` |

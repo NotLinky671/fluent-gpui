@@ -7,9 +7,16 @@
 //!   it ([`Carousel::default_index`]). A controlled carousel never moves itself;
 //!   it reports every request through [`Carousel::on_index_change`].
 //! - Autoplay is opt-in ([`Carousel::autoplay`]) and always ships with a pause
-//!   toggle, because "the user must always have the option of pausing".
+//!   toggle, because "the user must always have the option of pausing". The
+//!   timer runs on the window's executor, so a paused carousel paints nothing
+//!   while it waits.
 //! - The navigation is one tab stop: the row takes focus and the arrow keys
-//!   move the selection, instead of putting every step in the tab order.
+//!   move a cursor through the play toggle, the chevrons and the markers.
+//!
+//! Every slide stays mounted so the track can move without rebuilding, but only
+//! the current slide is reachable: the others are wrapped in [`crate::inert`],
+//! which keeps their pixels and drops their hit boxes, tab stops and
+//! accessibility nodes.
 //!
 //! Slides fill the viewport; [`Carousel::peek`] reserves room for the next one
 //! so a card layout shows a hint of what is coming. The width comes from a
@@ -18,7 +25,7 @@
 //! measuring step the accordion uses for its panel.
 
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fluent_core::gpui_compat::{
     AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement,
@@ -27,24 +34,50 @@ use fluent_core::gpui_compat::{
 };
 use fluent_core::spec::carousel as spec;
 use fluent_theme::FluentTheme;
-use gpui::KeyDownEvent;
+use gpui::{AsyncWindowContext, FocusHandle, KeyDownEvent, ScrollHandle, Task};
 
+use crate::inert::Inert;
 use crate::{Button, ButtonAppearance, ButtonShape, FluentIcon, interaction};
 
 pub use fluent_core::spec::carousel::{CarouselLayout, CarouselNavAppearance, CarouselNavType};
 
 /// Called with the index the carousel wants to show, once a step, a chevron or
 /// an arrow key asks for it.
-pub type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
-
-/// Called with the index the carousel wants to show.
 pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 
+/// State that has to survive a repaint: the slide an uncontrolled carousel
+/// shows, the keyboard cursor inside the navigation row, and the handles used to
+/// notice when focus sits in a slide that is about to be hidden.
+#[derive(Default)]
+struct Track {
+    started: bool,
+    index: usize,
+    cursor: Option<usize>,
+    shown: Option<usize>,
+    scroll: ScrollHandle,
+    slides: Vec<FocusHandle>,
+}
+
 /// Autoplay bookkeeping for one carousel.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+///
+/// The running timer is a task on the window's executor. Bumping `generation`
+/// and dropping the task is what stops it: a timer that wakes up after a pause,
+/// a restart or a manual step sees a stale generation and returns without
+/// touching the carousel, so a pending tick can never fire twice.
+#[derive(Default)]
 struct Autoplay {
     playing: bool,
-    next_at: Option<Instant>,
+    generation: u64,
+    task: Option<Task<()>>,
+}
+
+/// One stop on the navigation row, in the order the arrow keys walk them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Control {
+    Play,
+    Prev,
+    Marker(usize),
+    Next,
 }
 
 /// A Fluent carousel.
@@ -117,6 +150,9 @@ impl Carousel {
     }
 
     /// The slide an uncontrolled carousel starts on.
+    ///
+    /// Read once, when the carousel first renders; a later change is not applied,
+    /// because moving the index is what [`Carousel::index`] is for.
     pub fn default_index(mut self, index: usize) -> Self {
         self.default_index = index;
         self
@@ -202,13 +238,16 @@ impl RenderOnce for Carousel {
             .clone()
             .unwrap_or_else(|| FluentTheme::global(cx));
         let spec = spec::resolve(&theme, self.appearance, self.layout);
+        let focus_ring = theme.tokens().color.stroke_focus_2;
         let id = self.id.clone();
         let controlled = self.index;
+        let circular = self.circular;
+        let interval = self.autoplay;
 
-        let index_state = window.use_keyed_state(
-            SharedString::from(format!("carousel-index-{id:?}")),
+        let track = window.use_keyed_state(
+            SharedString::from(format!("carousel-track-{id:?}")),
             cx,
-            |_, _| 0usize,
+            |_, _| Track::default(),
         );
         let width_state = window.use_keyed_state(
             SharedString::from(format!("carousel-width-{id:?}")),
@@ -225,75 +264,157 @@ impl RenderOnce for Carousel {
             cx,
             |_, cx| cx.focus_handle().tab_stop(true),
         );
+        let nav_handle: FocusHandle = nav_focus.read(cx).clone();
 
-        let default_start = self.default_index.min(count - 1);
-        if controlled.is_none() && *index_state.read(cx) == 0 && default_start != 0 {
-            index_state.update(cx, |slot, cx| {
-                *slot = default_start;
-                cx.notify();
-            });
-        }
-        let mut current = controlled
-            .unwrap_or_else(|| *index_state.read(cx))
+        // `default_index` seeds the uncontrolled index exactly once; afterwards
+        // the carousel owns it and the prop is only the starting point.
+        track.update(cx, |track, cx| {
+            if !track.started {
+                track.started = true;
+                track.index = self.default_index.min(count - 1);
+            }
+            if track.index >= count {
+                track.index = count - 1;
+            }
+            if track.slides.len() != count {
+                track.slides = (0..count)
+                    .map(|_| cx.focus_handle().tab_stop(false))
+                    .collect();
+            }
+        });
+
+        let current = controlled
+            .unwrap_or_else(|| track.read(cx).index)
             .min(count - 1);
 
-        if let Some(interval) = self.autoplay {
-            let now = cx.background_executor().now();
-            let mut auto = *autoplay_state.read(cx);
-            if auto.playing {
-                if auto.next_at.is_none() {
-                    auto.next_at = Some(now + interval);
-                } else if auto.next_at.is_some_and(|at| now >= at) {
-                    let next = advanced(current, count, self.circular);
-                    if next != current {
-                        current = next;
-                        if controlled.is_none() {
-                            index_state.update(cx, |slot, cx| {
-                                *slot = next;
-                                cx.notify();
-                            });
-                        }
-                        if let Some(handler) = &self.on_index_change {
-                            handler(next, window, cx);
-                        }
-                    }
-                    auto.next_at = Some(now + interval);
-                }
-                autoplay_state.update(cx, |slot, cx| {
-                    if *slot != auto {
-                        *slot = auto;
-                        cx.notify();
-                    }
-                });
-                window.request_animation_frame();
-            }
+        let has_play = interval.is_some();
+        let mut controls = Vec::with_capacity(count + 3);
+        if has_play {
+            controls.push(Control::Play);
+        }
+        controls.push(Control::Prev);
+        for index in 0..count {
+            controls.push(Control::Marker(index));
+        }
+        controls.push(Control::Next);
+
+        if !has_play {
+            autoplay_state.update(cx, |state, _| {
+                state.playing = false;
+                state.generation = state.generation.wrapping_add(1);
+                state.task = None;
+            });
         }
 
-        let select: SelectHandler = Rc::new({
-            let index_state = index_state.clone();
+        let select: IndexHandler = Rc::new({
+            let track = track.clone();
             let autoplay_state = autoplay_state.clone();
             let handler = self.on_index_change.clone();
+            let slides: Vec<FocusHandle> = track.read(cx).slides.clone();
+            let nav_handle = nav_handle.clone();
             move |next, window, cx| {
                 let next = next.min(count - 1);
+
+                // The slide that is about to leave holds the keyboard: hand it
+                // to the navigation row, which is visible and is the carousel's
+                // single tab stop. Focus outside the carousel is left alone.
+                if next != current
+                    && slides
+                        .get(current)
+                        .is_some_and(|handle| handle.contains_focused(window, cx))
+                {
+                    window.focus(&nav_handle, cx);
+                }
+
                 if controlled.is_none() {
-                    index_state.update(cx, |slot, cx| {
-                        if *slot != next {
-                            *slot = next;
+                    track.update(cx, |track, cx| {
+                        if track.index != next {
+                            track.index = next;
                             cx.notify();
                         }
                     });
                 }
-                restart(&autoplay_state, cx);
+                track.update(cx, |track, cx| {
+                    track.cursor = Some(marker_slot(next, has_play));
+                    cx.notify();
+                });
+                reset(&autoplay_state, cx);
                 if let Some(handler) = &handler {
                     handler(next, window, cx);
                 }
             }
         });
 
+        // The timer lives on the window's executor, not in the paint pass: a
+        // waiting carousel repaints nothing, and every tick re-checks the
+        // generation so a stale timer cannot advance a paused carousel.
+        let running = autoplay_state.read(cx).task.is_some();
+        let playing = autoplay_state.read(cx).playing && has_play;
+        if playing && !running {
+            let generation = autoplay_state.update(cx, |state, _| {
+                state.generation = state.generation.wrapping_add(1);
+                state.generation
+            });
+            let handler = self.on_index_change.clone();
+            let autoplay = autoplay_state.clone();
+            let index_state = track.clone();
+            let nav_for_tick = nav_focus.clone();
+            let interval = interval.expect("autoplay is only spawned with an interval");
+            let task = window.spawn(cx, async move |cx: &mut AsyncWindowContext| {
+                let executor = cx.background_executor().clone();
+                loop {
+                    executor.timer(interval).await;
+                    let keep_going = cx
+                        .update(|window, cx| {
+                            let alive = {
+                                let state = autoplay.read(cx);
+                                state.generation == generation && state.playing
+                            };
+                            if !alive {
+                                return false;
+                            }
+                            let from = controlled
+                                .unwrap_or_else(|| index_state.read(cx).index)
+                                .min(count - 1);
+                            let next = advanced(from, count, circular);
+                            if next != from {
+                                // The slide that leaves takes its buttons with
+                                // it, so the keyboard has to travel before they
+                                // go inert.
+                                let hiding = index_state
+                                    .read(cx)
+                                    .slides
+                                    .get(from)
+                                    .is_some_and(|handle| handle.contains_focused(window, cx));
+                                if hiding {
+                                    let nav = nav_for_tick.read(cx).clone();
+                                    window.focus(&nav, cx);
+                                }
+                                index_state.update(cx, |state, cx| {
+                                    state.cursor = Some(marker_slot(next, has_play));
+                                    if controlled.is_none() {
+                                        state.index = next;
+                                    }
+                                    cx.notify();
+                                });
+                                if let Some(handler) = &handler {
+                                    handler(next, window, cx);
+                                }
+                            }
+                            true
+                        })
+                        .unwrap_or(false);
+                    if !keep_going {
+                        break;
+                    }
+                }
+            });
+            autoplay_state.update(cx, |state, _| state.task = Some(task));
+        }
+
         let viewport = *width_state.read(cx);
         let slide_width = spec.slide_width(viewport, self.peek);
-        let target = spec.slide_offset(current, slide_width, self.peek);
-        let offset = target;
+        let offset = spec.slide_offset(current, slide_width, self.peek);
 
         let mut row = div()
             .flex()
@@ -302,8 +423,26 @@ impl RenderOnce for Carousel {
             .relative()
             .left(offset)
             .h_full();
-        for slide in self.slides {
-            row = row.child(div().flex_none().w(slide_width).h_full().child(slide));
+        // The offset reserves the slide gap for a peeked layout, so the row has
+        // to leave the same gap between slides or every step lands 20px short.
+        if self.peek > px(0.) {
+            row = row.gap(spec.slide_gap);
+        }
+
+        let slides = track.read(cx).slides.clone();
+        for (index, slide) in self.slides.into_iter().enumerate() {
+            let handle = slides.get(index).cloned();
+            let mut cell = div().flex_none().w(slide_width).h_full().child(slide);
+            if let Some(handle) = handle.as_ref() {
+                cell = cell.track_focus(handle);
+            }
+            if index == current {
+                row = row.child(cell);
+            } else {
+                // Mounted for the track to slide, but not reachable: no tab stop,
+                // no hit box, no accessibility node.
+                row = row.child(Inert::new(cell));
+            }
         }
 
         let stage = div()
@@ -333,92 +472,52 @@ impl RenderOnce for Carousel {
             })
             .child(row);
 
-        let nav_handle = nav_focus.read(cx).clone();
-        let mut navigation = div()
-            .id(SharedString::from(format!("carousel-nav-{id:?}")))
+        let gallery =
+            matches!(self.nav, CarouselNavType::Gallery) && self.thumbnails.len() == count;
+        let marker_width = if gallery {
+            spec.thumbnail_selected + spec.thumbnail_margin * 2.0
+        } else {
+            spec.step_footprint()
+        };
+        let chrome = (controls.len() - count) as f32 * (px(32.) + px(4.));
+        // Wide enough: keep the row centred and immovable. Narrow: the markers
+        // scroll inside the space the chevrons leave, so every marker stays
+        // reachable instead of pushing the controls past the edge.
+        let scrollable = viewport > px(0.) && marker_width * count as f32 + chrome > viewport;
+
+        let track_scroll = track.read(cx).scroll.clone();
+        let mut markers = div()
+            .id(SharedString::from(format!("carousel-markers-{id:?}")))
             .flex()
             .flex_row()
             .items_center()
-            .justify_center()
-            .w_full()
-            .track_focus(&nav_handle)
-            .on_key_down({
-                let select = select.clone();
-                move |event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
-                    "left" => {
-                        cx.stop_propagation();
-                        if current > 0 || self.circular {
-                            select(previous(current, count, self.circular), window, cx);
-                        }
-                    }
-                    "right" => {
-                        cx.stop_propagation();
-                        if current + 1 < count || self.circular {
-                            select(advanced(current, count, self.circular), window, cx);
-                        }
-                    }
-                    _ => {}
-                }
-            });
-
-        if self.autoplay.is_some() {
-            let playing = autoplay_state.read(cx).playing;
-            navigation = navigation.child(
-                div().mr(spec.nav_gap).child(
-                    div()
-                        .size(spec.autoplay_size)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(spec.autoplay_size / 2.0)
-                        .bg(spec.control_surface)
-                        .child(
-                            Button::new(SharedString::from(format!("carousel-play-{id:?}")))
-                                .appearance(ButtonAppearance::Subtle)
-                                .shape(ButtonShape::Circular)
-                                .icon_only()
-                                .icon_named(if playing { "pause" } else { "play" })
-                                .size(crate::ControlSize::Medium)
-                                .accessibility_label(if playing {
-                                    "Pause autoplay"
-                                } else {
-                                    "Start autoplay"
-                                })
-                                .on_click({
-                                    let autoplay_state = autoplay_state.clone();
-                                    move |_, _, cx| {
-                                        autoplay_state.update(cx, |slot, cx| {
-                                            slot.playing = !slot.playing;
-                                            slot.next_at = None;
-                                            cx.notify();
-                                        });
-                                    }
-                                }),
-                        ),
-                ),
-            );
+            .min_w(px(0.))
+            .role(Role::Group)
+            .aria_label("Carousel slides");
+        if scrollable {
+            markers = markers
+                .flex_1()
+                .overflow_x_scroll()
+                .track_scroll(&track_scroll);
+        } else {
+            markers = markers.flex_none();
         }
 
-        let prev_disabled = !self.circular && current == 0;
-        navigation = navigation.child(
-            Button::new(SharedString::from(format!("carousel-prev-{id:?}")))
-                .appearance(ButtonAppearance::Subtle)
-                .icon_only()
-                .icon(FluentIcon::ChevronLeft)
-                .accessibility_label("Previous slide")
-                .disabled(prev_disabled)
-                .on_click({
-                    let select = select.clone();
-                    move |_, window, cx| select(previous(current, count, self.circular), window, cx)
-                }),
-        );
+        if let Some(shown) = track.read(cx).shown {
+            if shown != current {
+                track_scroll.scroll_to_item(current);
+                track.update(cx, |state, _| state.shown = Some(current));
+            }
+        } else {
+            track_scroll.scroll_to_item(current);
+            track.update(cx, |state, _| state.shown = Some(current));
+        }
 
-        if matches!(self.nav, CarouselNavType::Gallery) && self.thumbnails.len() == count {
-            let mut gallery = div().flex().flex_row().items_center();
+        if gallery {
             for (index, thumbnail) in self.thumbnails.into_iter().enumerate() {
                 let selected = index == current;
                 let size = spec.thumbnail_size(selected);
-                gallery = gallery.child(
+                markers = markers.child(
                     div()
                         .id(SharedString::from(format!("carousel-thumb-{id:?}-{index}")))
                         .mx(spec.thumbnail_margin)
@@ -432,6 +531,11 @@ impl RenderOnce for Carousel {
                         .aria_selected(selected)
                         .aria_position_in_set(index + 1)
                         .aria_size_of_set(count)
+                        .aria_label(SharedString::from(format!(
+                            "Slide {} of {}",
+                            index + 1,
+                            count
+                        )))
                         .on_click({
                             let select = select.clone();
                             move |_, window, cx| select(index, window, cx)
@@ -439,9 +543,7 @@ impl RenderOnce for Carousel {
                         .child(thumbnail),
                 );
             }
-            navigation = navigation.child(gallery);
         } else {
-            let mut steps = div().flex().flex_row().items_center();
             for index in 0..count {
                 let selected = index == current;
                 let hovered = interaction::flag(
@@ -480,22 +582,155 @@ impl RenderOnce for Carousel {
                             .bg(colour),
                     );
                 interaction::hover(step.interactivity(), hovered);
-                steps = steps.child(step);
+                markers = markers.child(step);
             }
-            navigation = navigation.child(steps);
         }
 
-        let next_disabled = !self.circular && current + 1 >= count;
+        let toggle = {
+            let autoplay_state = autoplay_state.clone();
+            move |window: &mut Window, cx: &mut App| {
+                autoplay_state.update(cx, |state, cx| {
+                    state.playing = !state.playing;
+                    state.generation = state.generation.wrapping_add(1);
+                    state.task = None;
+                    cx.notify();
+                });
+                let _ = window;
+            }
+        };
+
+        let mut navigation = div()
+            .id(SharedString::from(format!("carousel-nav-{id:?}")))
+            .relative()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .role(Role::Group)
+            .aria_label("Carousel navigation")
+            .track_focus(&nav_handle)
+            .on_key_down({
+                let select = select.clone();
+                let track = track.clone();
+                let toggle = toggle.clone();
+                move |event: &KeyDownEvent, window, cx| {
+                    let cursor = track
+                        .read(cx)
+                        .cursor
+                        .unwrap_or_else(|| marker_slot(current, has_play))
+                        .min(controls.len() - 1);
+                    match event.keystroke.key.as_str() {
+                        "left" | "right" => {
+                            cx.stop_propagation();
+                            let step = if event.keystroke.key == "left" { -1 } else { 1 };
+                            let next = step_cursor(cursor, controls.len(), step, circular);
+                            track.update(cx, |track, cx| {
+                                track.cursor = Some(next);
+                                cx.notify();
+                            });
+                            if let Some(Control::Marker(index)) = controls.get(next).copied() {
+                                select(index, window, cx);
+                            }
+                        }
+                        "enter" | "space" => {
+                            cx.stop_propagation();
+                            match controls.get(cursor).copied() {
+                                Some(Control::Play) => toggle(window, cx),
+                                Some(Control::Prev) => {
+                                    select(previous(current, count, circular), window, cx)
+                                }
+                                Some(Control::Next) => {
+                                    select(advanced(current, count, circular), window, cx)
+                                }
+                                Some(Control::Marker(index)) => select(index, window, cx),
+                                None => {}
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            })
+            .child(
+                // A visible focus ring that costs no layout: a border would
+                // change the row's size the moment the keyboard arrived.
+                gpui::canvas(|_, _, _| (), {
+                    let nav_handle = nav_handle.clone();
+                    move |bounds, _, window, _| {
+                        if nav_handle.is_focused(window) && window.last_input_was_keyboard() {
+                            window.paint_quad(
+                                gpui::fill(bounds, gpui::transparent_black())
+                                    .corner_radii(px(6.))
+                                    .border_widths(gpui::Edges::all(px(2.)))
+                                    .border_color(focus_ring),
+                            );
+                        }
+                    }
+                })
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+
+        if has_play {
+            let playing = autoplay_state.read(cx).playing;
+            navigation = navigation.child(
+                div()
+                    .size(spec.autoplay_size)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        Button::new(SharedString::from(format!("carousel-play-{id:?}")))
+                            .appearance(ButtonAppearance::Subtle)
+                            .shape(ButtonShape::Circular)
+                            .icon_only()
+                            .focusable(false)
+                            .icon_named(if playing { "pause" } else { "play" })
+                            .size(crate::ControlSize::Medium)
+                            .accessibility_label(if playing {
+                                "Pause autoplay"
+                            } else {
+                                "Start autoplay"
+                            })
+                            .on_click({
+                                let toggle = toggle.clone();
+                                move |_, window, cx| toggle(window, cx)
+                            }),
+                    ),
+            );
+        }
+
+        let prev_disabled = !circular && current == 0;
+        navigation = navigation.child(
+            Button::new(SharedString::from(format!("carousel-prev-{id:?}")))
+                .appearance(ButtonAppearance::Subtle)
+                .icon_only()
+                .focusable(false)
+                .icon(FluentIcon::ChevronLeft)
+                .accessibility_label("Previous slide")
+                .disabled(prev_disabled)
+                .on_click({
+                    let select = select.clone();
+                    move |_, window, cx| select(previous(current, count, circular), window, cx)
+                }),
+        );
+
+        navigation = navigation.child(markers);
+
+        let next_disabled = !circular && current + 1 >= count;
         navigation = navigation.child(
             Button::new(SharedString::from(format!("carousel-next-{id:?}")))
                 .appearance(ButtonAppearance::Subtle)
                 .icon_only()
+                .focusable(false)
                 .icon(FluentIcon::ChevronRight)
                 .accessibility_label("Next slide")
                 .disabled(next_disabled)
                 .on_click({
                     let select = select.clone();
-                    move |_, window, cx| select(advanced(current, count, self.circular), window, cx)
+                    move |_, window, cx| select(advanced(current, count, circular), window, cx)
                 }),
         );
 
@@ -505,32 +740,48 @@ impl RenderOnce for Carousel {
             .flex()
             .flex_col()
             .w_full()
+            .h_full()
             .role(Role::Group)
             .refine_style(&self.style);
         if let Some(label) = self.accessibility_label {
             root = root.aria_label(label);
         }
-
-        match self.layout {
-            CarouselLayout::Inline => root.child(stage).child(navigation.mt(spec.nav_gap)),
-            CarouselLayout::Overlay => root.child(
-                stage.child(
-                    navigation
-                        .absolute()
-                        .bottom(spec.nav_overlay_inset)
-                        .left_0(),
-                ),
-            ),
+        if self.layout == CarouselLayout::Overlay {
+            root = root.child(stage.child(navigation.absolute().bottom(spec.nav_overlay_inset)));
+        } else {
+            root = root.child(stage).child(navigation.mt(spec.nav_gap));
         }
-        .into_any_element()
+
+        root.into_any_element()
     }
 }
 
-fn restart(autoplay: &Entity<Autoplay>, cx: &mut App) {
-    autoplay.update(cx, |slot, cx| {
-        slot.next_at = None;
-        cx.notify();
+/// Stops the running timer and arms the next render to start a fresh one.
+fn reset(autoplay: &Entity<Autoplay>, cx: &mut App) {
+    autoplay.update(cx, |state, _| {
+        state.generation = state.generation.wrapping_add(1);
+        state.task = None;
     });
+}
+
+/// Where the marker for `index` sits in the list of navigation controls.
+fn marker_slot(index: usize, has_play: bool) -> usize {
+    index + 1 + usize::from(has_play)
+}
+
+/// Moves the navigation cursor one control, wrapping only when circular.
+fn step_cursor(cursor: usize, len: usize, step: isize, circular: bool) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let next = cursor as isize + step;
+    if next < 0 {
+        if circular { len - 1 } else { 0 }
+    } else if next as usize >= len {
+        if circular { 0 } else { len - 1 }
+    } else {
+        next as usize
+    }
 }
 
 fn advanced(current: usize, count: usize, circular: bool) -> usize {
@@ -553,5 +804,7 @@ fn previous(current: usize, count: usize, circular: bool) -> usize {
     }
 }
 
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod tests;

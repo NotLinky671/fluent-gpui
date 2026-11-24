@@ -1300,6 +1300,8 @@ pub struct Window {
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     focus_enabled: bool,
+    /// Nesting depth of subtrees painted with [`Window::with_inert`].
+    inert_depth: usize,
     /// Incremented every time focus moves. Used to invalidate a
     /// pending keyboard activation state when focus changes.
     pub(crate) focus_generation: u64,
@@ -2206,6 +2208,7 @@ impl Window {
             activation_observers: SubscriberSet::new(),
             focus: None,
             focus_enabled: true,
+        inert_depth: 0,
             focus_generation: 0,
             pending_input: None,
             pending_modifier: ModifierState::default(),
@@ -2446,6 +2449,24 @@ impl Window {
         }
         self.focus = None;
         self.refresh();
+    }
+
+    /// Paint a subtree that keeps its pixels but is invisible to the pointer,
+    /// the keyboard and the accessibility tree — the `inert` attribute of HTML.
+    ///
+    /// Hit boxes, tab stops and accessibility nodes created inside `f` are
+    /// dropped; painting is untouched, so a card that is only a preview still
+    /// shows its content. Nesting adds up, and the scope always unwinds.
+    pub fn with_inert<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.inert_depth += 1;
+        let result = f(self);
+        self.inert_depth -= 1;
+        result
+    }
+
+    /// Whether the current paint or prepaint pass is inside an inert subtree.
+    pub fn is_inert(&self) -> bool {
+        self.inert_depth > 0
     }
 
     /// Blur the window and don't allow anything in it to be focused again.
