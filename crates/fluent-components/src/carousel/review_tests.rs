@@ -36,6 +36,8 @@ struct Look {
     thumbnails: bool,
     width: f32,
     peek: f32,
+    deferred_button: bool,
+    mounted: bool,
 }
 
 impl Default for Look {
@@ -50,6 +52,8 @@ impl Default for Look {
             thumbnails: false,
             width: 360.0,
             peek: 0.0,
+            deferred_button: false,
+            mounted: true,
         }
     }
 }
@@ -80,15 +84,22 @@ impl Render for Probe {
         }
         for (index, colour) in SLIDES.iter().enumerate().take(self.look.count) {
             let clicks = inner.clone();
-            carousel = carousel.slide(
-                div().size_full().bg(*colour).child(
-                    crate::Button::new(("inner", index))
-                        .appearance(crate::ButtonAppearance::Primary)
-                        .accessibility_label(format!("Inner {index}"))
-                        .on_click(move |_, _, _| clicks.borrow_mut()[index] += 1)
-                        .child(format!("Inner {index}")),
-                ),
-            );
+            let button = crate::Button::new(("inner", index))
+                .appearance(crate::ButtonAppearance::Primary)
+                .accessibility_label(format!("Inner {index}"))
+                .on_click(move |_, _, _| clicks.borrow_mut()[index] += 1)
+                .child(format!("Inner {index}"));
+            let mut slide = div().size_full().bg(*colour);
+            if index == 1 && self.look.deferred_button {
+                slide = slide.child(gpui::deferred(
+                    gpui::anchored()
+                        .position(point(px(170.), px(10.)))
+                        .child(button),
+                ));
+            } else {
+                slide = slide.child(button);
+            }
+            carousel = carousel.slide(slide);
             if self.look.thumbnails {
                 carousel = carousel.thumbnail(div().size_full().bg(*colour));
             }
@@ -102,7 +113,11 @@ impl Render for Probe {
                 .gap(px(8.))
                 .p(px(4.))
                 .track_focus(&self.focus)
-                .child(div().w(px(self.look.width)).h(px(140.)).child(carousel))
+                .children(
+                    self.look
+                        .mounted
+                        .then(|| div().w(px(self.look.width)).h(px(140.)).child(carousel)),
+                )
                 .child(
                     crate::Button::new("outside")
                         .accessibility_label("Outside")
@@ -123,7 +138,7 @@ type Opened = (
 
 fn open(cx: &mut TestAppContext, look: Look) -> Opened {
     let requests: Rc<RefCell<Vec<usize>>> = Default::default();
-    let inner: Rc<RefCell<Vec<usize>>> = Rc::new(RefCell::new(vec![0; look.count]));
+    let inner: Rc<RefCell<Vec<usize>>> = Rc::new(RefCell::new(vec![0; SLIDES.len()]));
     let focus = cx.update(|cx| cx.focus_handle().tab_stop(true));
     let outside = cx.update(|cx| cx.focus_handle().tab_stop(true));
     cx.update(fluent_core::gpui_compat::init_base);
@@ -697,4 +712,217 @@ fn autoplay_asks_without_moving_a_controlled_carousel(cx: &mut TestAppContext) {
         resumed + 1,
         "a resumed carousel ticks once per interval"
     );
+}
+
+fn change_look(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<Probe>,
+    change: impl FnOnce(&mut Look),
+) {
+    cx.update_window(handle.into(), |view, _, cx| {
+        view.downcast::<Probe>().unwrap().update(cx, |probe, cx| {
+            change(&mut probe.look);
+            cx.notify();
+        });
+    })
+    .unwrap();
+    draw(cx, handle);
+}
+
+fn start_playback(cx: &mut TestAppContext, handle: WindowHandle<Probe>) {
+    let play = sprite_centres(cx, handle)[0];
+    click(cx, handle, play);
+}
+
+#[gpui::test]
+fn a_deferred_button_in_a_hidden_slide_is_inert(cx: &mut TestAppContext) {
+    let (handle, _, inner, ..) = open(
+        cx,
+        Look {
+            index: Some(1),
+            deferred_button: true,
+            ..Look::default()
+        },
+    );
+    cx.enable_accessibility();
+    settle(cx, handle);
+
+    let position = point(px(185.), px(22.));
+    assert!(a11y_labels(cx, handle).contains(&"Inner 1".into()));
+    click(cx, handle, position);
+    assert_eq!(inner.borrow()[1], 1);
+
+    change_look(cx, handle, |look| look.index = Some(0));
+    let hidden_is_published = a11y_labels(cx, handle).contains(&"Inner 1".into());
+    click(cx, handle, position);
+    assert_eq!((hidden_is_published, inner.borrow()[1]), (false, 1));
+}
+
+#[gpui::test]
+fn autoplay_reads_the_current_controlled_index(cx: &mut TestAppContext) {
+    let (handle, requests, ..) = open(
+        cx,
+        Look {
+            index: Some(0),
+            autoplay: Some(Duration::from_millis(100)),
+            ..Look::default()
+        },
+    );
+    start_playback(cx, handle);
+    tick(cx, handle, Duration::from_millis(120));
+    assert_eq!(*requests.borrow(), vec![1]);
+
+    change_look(cx, handle, |look| look.index = Some(1));
+    tick(cx, handle, Duration::from_millis(120));
+    assert_eq!(*requests.borrow(), vec![1, 2]);
+    assert_eq!(visible_slide(cx, handle), Some(SLIDES[1]));
+}
+
+#[gpui::test]
+fn autoplay_stops_when_slides_are_removed(cx: &mut TestAppContext) {
+    let (handle, requests, ..) = open(
+        cx,
+        Look {
+            autoplay: Some(Duration::from_millis(100)),
+            ..Look::default()
+        },
+    );
+    start_playback(cx, handle);
+    change_look(cx, handle, |look| look.count = 0);
+    tick(cx, handle, Duration::from_millis(120));
+    assert!(requests.borrow().is_empty());
+
+    change_look(cx, handle, |look| look.count = 3);
+    tick(cx, handle, Duration::from_millis(120));
+    assert!(requests.borrow().is_empty());
+}
+
+#[gpui::test]
+fn autoplay_stops_when_the_carousel_is_unmounted(cx: &mut TestAppContext) {
+    let (handle, requests, ..) = open(
+        cx,
+        Look {
+            autoplay: Some(Duration::from_millis(100)),
+            ..Look::default()
+        },
+    );
+    start_playback(cx, handle);
+    change_look(cx, handle, |look| look.mounted = false);
+    tick(cx, handle, Duration::from_millis(120));
+    assert!(requests.borrow().is_empty());
+}
+
+#[gpui::test]
+fn an_ignored_autoplay_request_keeps_slide_focus(cx: &mut TestAppContext) {
+    let (handle, requests, inner, ..) = open(
+        cx,
+        Look {
+            index: Some(0),
+            autoplay: Some(Duration::from_millis(100)),
+            ..Look::default()
+        },
+    );
+    start_playback(cx, handle);
+    press(cx, handle, "shift-tab");
+    let inside = focused(cx, handle);
+    press(cx, handle, "enter");
+    assert_eq!(inner.borrow()[0], 1);
+
+    tick(cx, handle, Duration::from_millis(120));
+    assert_eq!(*requests.borrow(), vec![1]);
+    assert_eq!(focused(cx, handle), inside);
+}
+
+#[gpui::test]
+fn a_controlled_slide_change_moves_focus_to_navigation(cx: &mut TestAppContext) {
+    let (handle, requests, inner, ..) = open(
+        cx,
+        Look {
+            index: Some(0),
+            ..Look::default()
+        },
+    );
+    press(cx, handle, "tab");
+    press(cx, handle, "enter");
+    assert_eq!(inner.borrow()[0], 1);
+    press(cx, handle, "tab");
+    let nav = focused(cx, handle);
+    press(cx, handle, "shift-tab");
+
+    change_look(cx, handle, |look| look.index = Some(1));
+    assert_eq!(focused(cx, handle), nav);
+    press(cx, handle, "enter");
+    assert_eq!(*requests.borrow(), vec![1]);
+    assert_eq!(inner.borrow()[0], 1);
+}
+
+#[gpui::test]
+fn autoplay_leaves_the_keyboard_cursor_on_the_pause_button(cx: &mut TestAppContext) {
+    let (handle, requests, ..) = open(
+        cx,
+        Look {
+            autoplay: Some(Duration::from_millis(100)),
+            ..Look::default()
+        },
+    );
+    press(cx, handle, "tab");
+    press(cx, handle, "tab");
+    press(cx, handle, "left");
+    press(cx, handle, "left");
+    press(cx, handle, "space");
+    tick(cx, handle, Duration::from_millis(120));
+    assert_eq!(*requests.borrow(), vec![1]);
+
+    press(cx, handle, "space");
+    tick(cx, handle, Duration::from_millis(120));
+    assert_eq!(*requests.borrow(), vec![1]);
+}
+
+#[gpui::test]
+fn the_initial_active_thumbnail_is_clickable_in_a_narrow_carousel(cx: &mut TestAppContext) {
+    for layout in [CarouselLayout::Inline, CarouselLayout::Overlay] {
+        let (handle, requests, ..) = open(
+            cx,
+            Look {
+                index: Some(7),
+                layout,
+                nav: CarouselNavType::Gallery,
+                thumbnails: true,
+                count: 8,
+                width: 320.0,
+                autoplay: Some(Duration::from_secs(60)),
+                ..Look::default()
+            },
+        );
+        let stage = bounds_of(cx, handle, SLIDES[7]);
+        let thumbnail = quads(cx, handle)
+            .into_iter()
+            .find_map(|(bounds, color)| {
+                (same_colour(color, SLIDES[7]) && bounds.size == size(px(48.), px(48.)))
+                    .then_some(bounds)
+            })
+            .expect("the active thumbnail is painted");
+        assert!(thumbnail.left() >= stage.left());
+        assert!(thumbnail.right() <= stage.right());
+        click(cx, handle, centre(thumbnail));
+        assert_eq!(*requests.borrow(), vec![7]);
+    }
+}
+
+#[gpui::test]
+fn disabled_chevrons_cannot_emit_requests_from_the_keyboard(cx: &mut TestAppContext) {
+    let (handle, requests, ..) = open(cx, Look::default());
+    press(cx, handle, "tab");
+    press(cx, handle, "tab");
+    press(cx, handle, "left");
+    press(cx, handle, "enter");
+    assert!(requests.borrow().is_empty());
+
+    change_look(cx, handle, |look| look.index = Some(2));
+    for _ in 0..4 {
+        press(cx, handle, "right");
+    }
+    requests.borrow_mut().clear();
+    press(cx, handle, "space");
+    assert!(requests.borrow().is_empty());
 }

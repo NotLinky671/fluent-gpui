@@ -1038,6 +1038,7 @@ pub(crate) struct DeferredDraw {
     rem_size: Pixels,
     element: Option<AnyElement>,
     absolute_offset: Point<Pixels>,
+    inert: bool,
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
     /// Node current when the draw was scheduled; deferred overlays inherit it
@@ -2208,7 +2209,7 @@ impl Window {
             activation_observers: SubscriberSet::new(),
             focus: None,
             focus_enabled: true,
-        inert_depth: 0,
+            inert_depth: 0,
             focus_generation: 0,
             pending_input: None,
             pending_modifier: ModifierState::default(),
@@ -2425,7 +2426,7 @@ impl Window {
 
     /// Move focus to the element associated with the given [`FocusHandle`].
     pub fn focus(&mut self, handle: &FocusHandle, cx: &mut App) {
-        if !self.focus_enabled || self.focus == Some(handle.id) {
+        if self.is_inert() || !self.focus_enabled || self.focus == Some(handle.id) {
             return;
         }
 
@@ -2456,11 +2457,15 @@ impl Window {
     ///
     /// Hit boxes, tab stops and accessibility nodes created inside `f` are
     /// dropped; painting is untouched, so a card that is only a preview still
-    /// shows its content. Nesting adds up, and the scope always unwinds.
+    /// shows its content. Deferred draws inherit the scope of their source.
     pub fn with_inert<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        self.inert_depth += 1;
+        self.with_inert_if(true, f)
+    }
+
+    fn with_inert_if<R>(&mut self, inert: bool, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.inert_depth += usize::from(inert);
         let result = f(self);
-        self.inert_depth -= 1;
+        self.inert_depth -= usize::from(inert);
         result
     }
 
@@ -3991,6 +3996,7 @@ impl Window {
                     prepaint_range,
                     a11y_owner,
                     priority,
+                    inert,
                 ) = {
                     let deferred_draw = &mut self.next_frame.deferred_draws[deferred_draw_ix];
                     self.element_id_stack
@@ -4006,6 +4012,7 @@ impl Window {
                         deferred_draw.prepaint_range.clone(),
                         deferred_draw.a11y_owner,
                         deferred_draw.priority,
+                        deferred_draw.inert,
                     )
                 };
                 self.a11y.nodes.deferred_owner = a11y_owner;
@@ -4014,10 +4021,12 @@ impl Window {
 
                 let prepaint_start = self.prepaint_index();
                 if let Some(mut element) = element {
-                    self.with_rendered_view(current_view, |window| {
-                        window.with_rem_size(Some(rem_size), |window| {
-                            window.with_absolute_element_offset(absolute_offset, |window| {
-                                element.prepaint(window, cx);
+                    self.with_inert_if(inert, |window| {
+                        window.with_rendered_view(current_view, |window| {
+                            window.with_rem_size(Some(rem_size), |window| {
+                                window.with_absolute_element_offset(absolute_offset, |window| {
+                                    element.prepaint(window, cx);
+                                });
                             });
                         });
                     });
@@ -4060,13 +4069,15 @@ impl Window {
             let paint_start = self.paint_index();
             let content_mask = deferred_draw.content_mask;
             if let Some(element) = deferred_draw.element.as_mut() {
-                self.with_rendered_view(deferred_draw.current_view, |window| {
-                    window.with_content_mask(content_mask, |window| {
-                        window.with_rem_size(Some(deferred_draw.rem_size), |window| {
-                            element.paint(window, cx);
+                self.with_inert_if(deferred_draw.inert, |window| {
+                    window.with_rendered_view(deferred_draw.current_view, |window| {
+                        window.with_content_mask(content_mask, |window| {
+                            window.with_rem_size(Some(deferred_draw.rem_size), |window| {
+                                element.paint(window, cx);
+                            });
                         });
-                    })
-                })
+                    });
+                });
             } else {
                 self.reuse_paint(deferred_draw.paint_range.clone());
             }
@@ -4140,6 +4151,7 @@ impl Window {
                     priority: deferred_draw.priority,
                     element: None,
                     absolute_offset: deferred_draw.absolute_offset,
+                    inert: deferred_draw.inert,
                     prepaint_range: deferred_draw.prepaint_range.clone(),
                     paint_range: deferred_draw.paint_range.clone(),
                     a11y_owner: deferred_draw.a11y_owner,
@@ -4241,10 +4253,12 @@ impl Window {
     /// phase of element drawing.
     pub fn set_window_cursor_style(&mut self, style: CursorStyle) {
         self.invalidator.debug_assert_paint();
-        self.next_frame.cursor_styles.push(CursorStyleRequest {
-            hitbox_id: None,
-            style,
-        })
+        if !self.is_inert() {
+            self.next_frame.cursor_styles.push(CursorStyleRequest {
+                hitbox_id: None,
+                style,
+            });
+        }
     }
 
     /// Sets a tooltip to be rendered for the upcoming frame. This method should only be called
@@ -4252,9 +4266,11 @@ impl Window {
     pub fn set_tooltip(&mut self, tooltip: AnyTooltip) -> TooltipId {
         self.invalidator.debug_assert_prepaint();
         let id = TooltipId(post_inc(&mut self.next_tooltip_id.0));
-        self.next_frame
-            .tooltip_requests
-            .push(Some(TooltipRequest { id, tooltip }));
+        if !self.is_inert() {
+            self.next_frame
+                .tooltip_requests
+                .push(Some(TooltipRequest { id, tooltip }));
+        }
         id
     }
 
@@ -4586,7 +4602,7 @@ impl Window {
     /// Executes the given closure within the context of a tab group.
     #[inline]
     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
-        if let Some(index) = index {
+        if let Some(index) = index.filter(|_| !self.is_inert()) {
             self.next_frame.tab_stops.begin_group(index);
             let result = f(self);
             self.next_frame.tab_stops.end_group();
@@ -4623,6 +4639,7 @@ impl Window {
             priority,
             element: Some(element),
             absolute_offset,
+            inert: self.is_inert(),
             prepaint_range: PrepaintStateIndex::default()..PrepaintStateIndex::default(),
             paint_range: PaintIndex::default()..PaintIndex::default(),
             a11y_owner: self.a11y.current_node_id(),
@@ -5408,7 +5425,9 @@ impl Window {
             content_mask,
             behavior,
         };
-        self.next_frame.hitboxes.push(hitbox.clone());
+        if !self.is_inert() {
+            self.next_frame.hitboxes.push(hitbox.clone());
+        }
         hitbox
     }
 
@@ -5417,7 +5436,9 @@ impl Window {
     /// This method should only be called as part of the paint phase of element drawing.
     pub fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
         self.invalidator.debug_assert_paint();
-        self.next_frame.window_control_hitboxes.push((area, hitbox));
+        if !self.is_inert() {
+            self.next_frame.window_control_hitboxes.push((area, hitbox));
+        }
     }
 
     /// Sets the key context for the current element. This context will be used to translate
@@ -5426,7 +5447,9 @@ impl Window {
     /// This method should only be called as part of the paint phase of element drawing.
     pub fn set_key_context(&mut self, context: KeyContext) {
         self.invalidator.debug_assert_paint();
-        self.next_frame.dispatch_tree.set_key_context(context);
+        if !self.is_inert() {
+            self.next_frame.dispatch_tree.set_key_context(context);
+        }
     }
 
     /// Sets the focus handle for the current element. This handle will be used to manage focus state
@@ -5435,6 +5458,9 @@ impl Window {
     /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn set_focus_handle(&mut self, focus_handle: &FocusHandle, _: &App) {
         self.invalidator.debug_assert_prepaint();
+        if self.is_inert() {
+            return;
+        }
         if focus_handle.is_focused(self) {
             self.next_frame.focus = Some(focus_handle.id);
         }
@@ -5500,7 +5526,7 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
-        if focus_handle.is_focused(self) {
+        if !self.is_inert() && focus_handle.is_focused(self) {
             let cx = self.to_async(cx);
             self.next_frame.input_handlers.push(Some(
                 PlatformInputHandler::new(cx, Box::new(input_handler)).with_focus(focus_handle.id),
@@ -5561,6 +5587,9 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
+        if self.is_inert() {
+            return;
+        }
         self.next_frame.mouse_listeners.push(Some(Box::new(
             move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
                 if let Some(event) = event.downcast_ref() {
@@ -5584,6 +5613,9 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
+        if self.is_inert() {
+            return;
+        }
         self.next_frame.dispatch_tree.on_key_event(Rc::new(
             move |event: &dyn Any, phase, window: &mut Window, cx: &mut App| {
                 if let Some(event) = event.downcast_ref::<Event>() {
@@ -5605,6 +5637,9 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
+        if self.is_inert() {
+            return;
+        }
         self.next_frame.dispatch_tree.on_modifiers_changed(Rc::new(
             move |event: &ModifiersChangedEvent, window: &mut Window, cx: &mut App| {
                 listener(event, window, cx)
@@ -7023,9 +7058,11 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
-        self.next_frame
-            .dispatch_tree
-            .on_action(action_type, Rc::new(listener));
+        if !self.is_inert() {
+            self.next_frame
+                .dispatch_tree
+                .on_action(action_type, Rc::new(listener));
+        }
     }
 
     /// Register a capturing action listener on this node for the next frame if the condition is true.
@@ -7044,7 +7081,7 @@ impl Window {
     ) {
         self.invalidator.debug_assert_paint();
 
-        if condition {
+        if condition && !self.is_inert() {
             self.next_frame
                 .dispatch_tree
                 .on_action(action_type, Rc::new(listener));
@@ -7162,6 +7199,9 @@ impl Window {
         action: accesskit::Action,
         listener: impl FnMut(Option<&accesskit::ActionData>, &mut Window, &mut App) + 'static,
     ) {
+        if self.is_inert() {
+            return;
+        }
         self.a11y
             .action_listeners
             .entry(node_id)

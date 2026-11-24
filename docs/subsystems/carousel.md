@@ -34,11 +34,12 @@
 - 没有测到宽度时 `slide_width` 返回 0，此时不画幻灯片（避免用 0 宽算出错误的偏移）。
 - **只有当前页参与交互**。其余页面用 `Inert`（`crates/fluent-components/src/inert.rs`）包住：像素照画，
   但在 prepaint / paint 期间把 GPUI 窗口标记为 inert（`Window::with_inert`），于是 hit box、Tab stop
-  与无障碍节点都不产生。仅仅设置 `visibility: hidden` 不够——它的 prepaint 已经往无障碍树里插过节点。
-- 切页时若焦点还在即将隐藏的那一页里，焦点先移交给导航行；焦点在轮播之外时保持不动。这条规则对
-  点击/键盘切页与自动播放到点都生效。
+  与无障碍节点都不产生。延迟绘制沿用来源子树的 inert 状态，视图缓存也按该状态区分，避免复用上一帧的交互记录。
+- 渲染时比较实际显示的前后索引。旧页隐藏时，页内焦点移交给导航行。受控调用方保持原索引时，切页请求
+  保留当前焦点。轮播清空后释放仍在内部的焦点，轮播外的焦点始终保持原位。
 - 窄窗口里标记区让出箭头与开关占用的宽度，自身变成横向滚动（`overflow_x_scroll` + `TrackScroll`），
-  当前标记变化时 `scroll_to_item` 把它带回视野，所以 8 张缩略图在 320px 宽下依然都能选中。
+  索引或滚动布局变化时调用 `scroll_to_item`，GPUI 在 prepaint 更新当前滚动视口后处理请求，初始选中的
+  末尾缩略图也能在首次滚动布局中显示并点击。
 
 ## 状态归属
 
@@ -46,11 +47,11 @@
 | --- | --- | --- |
 | 当前索引 | 调用方（受控）或组件（非受控） | 传了 `.index(..)` 就只上报 `.on_index_change`，绝不自行移动；`default_index` 只在首帧写一次，之后归组件 |
 | 自动播放开关 | 组件 | keyed 状态，默认暂停；开启后仍保留暂停按钮 |
-| 自动播放计时 | 组件 | `Window::spawn` 上的定时任务，等待时不重绘；暂停/重开/手动切页都会换 generation 并丢弃旧任务 |
-| 导航焦点 | 组件 | 整行一个 `FocusHandle`（唯一 Tab stop），行内游标用左右方向键移动，Enter/Space 激活游标所在控件 |
+| 自动播放计时 | 组件 | `Window::spawn` 任务弱引用 keyed 状态，每次到点读取当前索引、页数、循环模式和回调。暂停、手动切页和间隔变化取消旧计时，清空或卸载时停止播放 |
+| 导航焦点 | 组件 | 整行一个 `FocusHandle`（唯一 Tab stop），方向键移动行内游标。计时推进保留显式游标，Enter/Space 激活游标下的可用控件 |
 | 舞台宽度 | 组件 | keyed 状态，由 canvas 在 prepaint 写入 |
 
-自动播放只发请求：受控时轨道、标记、箭头与无障碍选中始终反映 `.index(..)`，包括计时到点的那一帧。
+受控自动播放通过 `.on_index_change(..)` 请求下一页。轨道、标记、箭头和无障碍选中状态始终反映 `.index(..)`，包括计时到点的那一帧。
 
 ## 无障碍
 
@@ -78,5 +79,5 @@
 | --- | --- |
 | `cargo test -p fluent-core --lib spec::carousel` | 8 条：尺寸表、步进位宽、缩略图尺寸、偏移与 `peek`、品牌色、透明度阶 |
 | `cargo test -p fluent-components --lib carousel::tests` | 8 条：step 宽度、点击 step、受控只上报、chevron 一次一张、方向键、自动播放默认暂停、缩略图取代 steps、a11y 发布 |
-| `cargo test -p fluent-components --lib carousel::review_tests` | 7 条：屏幕外页面不响应/不发布、Tab 顺序跳过隐藏页、焦点随隐藏页移交、窄窗口控件不出界且末尾页可见、`peek` 贴齐、`default_index` 只种一次、受控自动播放到点与暂停/恢复 |
+| `cargo test -p fluent-components --lib carousel::review_tests` | 隐藏页与延迟绘制、Tab 顺序和焦点交接、受控索引与计时生命周期、键盘暂停入口和禁用箭头、窄窗口初始缩略图、`peek` 定位和默认索引 |
 | `cargo test -p fluent-gallery --features screenshot --test baselines` | `light-carousel-steps.png`、`light-carousel-gallery.png` |

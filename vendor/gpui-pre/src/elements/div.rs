@@ -2089,10 +2089,6 @@ impl Element for Div {
             (child_max - child_min).into()
         };
 
-        if let Some(scroll_handle) = self.interactivity.tracked_scroll_handle.as_ref() {
-            scroll_handle.scroll_to_active_item();
-        }
-
         self.interactivity.prepaint(
             global_id,
             inspector_id,
@@ -2403,7 +2399,9 @@ impl Interactivity {
             },
         );
 
-        if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
+        if let Some(focus_handle) = self.tracked_focus_handle.as_ref()
+            && !window.is_inert()
+        {
             window.set_focus_handle(focus_handle, cx);
 
             if window.a11y.is_active() {
@@ -2424,7 +2422,7 @@ impl Interactivity {
             }
         }
 
-        if self.report_active_descendant_focus && window.a11y.is_active() {
+        if self.report_active_descendant_focus && window.a11y.is_active() && !window.is_inert() {
             if let Some(global_id) = global_id {
                 window
                     .a11y
@@ -2467,7 +2465,9 @@ impl Interactivity {
                     window.with_content_mask(
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
-                            let hitbox = if self.should_insert_hitbox(&style, window, cx) && !window.is_inert() {
+                            let hitbox = if !window.is_inert()
+                                && self.should_insert_hitbox(&style, window, cx)
+                            {
                                 Some(window.insert_hitbox(bounds, self.hitbox_behavior))
                             } else {
                                 None
@@ -2526,14 +2526,6 @@ impl Interactivity {
 
         if let Some(scroll_offset) = self.scroll_offset.as_ref() {
             let mut scroll_to_bottom = false;
-            let mut tracked_scroll_handle = self
-                .tracked_scroll_handle
-                .as_ref()
-                .map(|handle| handle.0.borrow_mut());
-            if let Some(mut scroll_handle_state) = tracked_scroll_handle.as_deref_mut() {
-                scroll_handle_state.overflow = style.overflow;
-                scroll_to_bottom = mem::take(&mut scroll_handle_state.scroll_to_bottom);
-            }
 
             let rem_size = window.rem_size();
             // Taffy lays the box out with the padding snapped to the device pixel
@@ -2555,6 +2547,19 @@ impl Interactivity {
             let scroll_max = Point::from(padded_content_size - bounds.size)
                 .map(round_to_two_decimals)
                 .max(&Default::default());
+
+            if let Some(handle) = &self.tracked_scroll_handle {
+                {
+                    let mut state = handle.0.borrow_mut();
+                    state.bounds = bounds;
+                    state.overflow = style.overflow;
+                    state.max_offset = scroll_max;
+                    scroll_to_bottom = mem::take(&mut state.scroll_to_bottom);
+                }
+                // Reveal against this layout, including the first scrollable frame.
+                handle.scroll_to_active_item();
+            }
+
             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
             // were removed or the bounds became larger).
             let mut scroll_offset = scroll_offset.borrow_mut();
@@ -2564,11 +2569,6 @@ impl Interactivity {
                 scroll_offset.y = -scroll_max.y;
             } else {
                 scroll_offset.y = scroll_offset.y.clamp(-scroll_max.y, px(0.));
-            }
-
-            if let Some(mut scroll_handle_state) = tracked_scroll_handle {
-                scroll_handle_state.max_offset = scroll_max;
-                scroll_handle_state.bounds = bounds;
             }
 
             *scroll_offset

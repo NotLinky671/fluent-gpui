@@ -328,6 +328,7 @@ struct ViewElementState {
 }
 
 struct ViewElementCacheKey {
+    inert: bool,
     bounds: Bounds<Pixels>,
     content_mask: ContentMask<Pixels>,
     text_style: TextStyle,
@@ -542,8 +543,10 @@ fn prepaint_view(
             |element_state, window| {
                 let content_mask = window.content_mask();
                 let text_style = window.text_style();
+                let inert = window.is_inert();
 
                 if let Some(mut element_state) = element_state
+                    && element_state.cache_key.inert == inert
                     && element_state.cache_key.bounds == bounds
                     && element_state.cache_key.content_mask == content_mask
                     && element_state.cache_key.text_style == text_style
@@ -579,6 +582,7 @@ fn prepaint_view(
                         prepaint_range: prepaint_start..prepaint_end,
                         paint_range: PaintIndex::default()..PaintIndex::default(),
                         cache_key: ViewElementCacheKey {
+                            inert,
                             bounds,
                             content_mask,
                             text_style,

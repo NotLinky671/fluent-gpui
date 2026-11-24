@@ -52,9 +52,10 @@ pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>;
 struct Track {
     started: bool,
     index: usize,
-    cursor: Option<usize>,
+    cursor: Option<Control>,
     shown: Option<usize>,
     scroll: ScrollHandle,
+    scroll_target: Option<(usize, Pixels, Pixels)>,
     slides: Vec<FocusHandle>,
 }
 
@@ -69,6 +70,22 @@ struct Autoplay {
     playing: bool,
     generation: u64,
     task: Option<Task<()>>,
+    interval: Option<Duration>,
+    config: Option<PlaybackConfig>,
+}
+
+impl Autoplay {
+    fn reset_timer(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.task = None;
+    }
+}
+
+struct PlaybackConfig {
+    index: Option<usize>,
+    count: usize,
+    circular: bool,
+    handler: Option<IndexHandler>,
 }
 
 /// One stop on the navigation row, in the order the arrow keys walk them.
@@ -229,8 +246,88 @@ impl Styled for Carousel {
 impl RenderOnce for Carousel {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let count = self.slides.len();
+        let id = self.id.clone();
+        let controlled = self.index;
+        let circular = self.circular;
+        let interval = self.autoplay.filter(|_| count > 0);
+
+        let track = window.use_keyed_state(
+            SharedString::from(format!("carousel-track-{id:?}")),
+            cx,
+            |_, _| Track::default(),
+        );
+        let autoplay_state = window.use_keyed_state(
+            SharedString::from(format!("carousel-autoplay-{id:?}")),
+            cx,
+            |_, _| Autoplay::default(),
+        );
+        let nav_handle = window
+            .use_keyed_state(
+                SharedString::from(format!("carousel-nav-focus-{id:?}")),
+                cx,
+                |_, cx| cx.focus_handle().tab_stop(true),
+            )
+            .read(cx)
+            .clone();
+
+        autoplay_state.update(cx, |state, _| {
+            if state.interval != interval {
+                state.interval = interval;
+                state.reset_timer();
+            }
+            if interval.is_none() {
+                state.playing = false;
+                state.config = None;
+            } else {
+                state.config = Some(PlaybackConfig {
+                    index: controlled,
+                    count,
+                    circular,
+                    handler: self.on_index_change.clone(),
+                });
+            }
+        });
+
+        let leaving_focus = track.read(cx).shown.and_then(|shown| {
+            track
+                .read(cx)
+                .slides
+                .get(shown)
+                .filter(|handle| handle.contains_focused(window, cx))
+                .map(|_| shown)
+        });
         if count == 0 {
+            if leaving_focus.is_some() || nav_handle.contains_focused(window, cx) {
+                window.blur(cx);
+            }
+            track.update(cx, |track, _| {
+                track.shown = None;
+                track.cursor = None;
+                track.slides.clear();
+                track.scroll_target = None;
+            });
             return div().into_any_element();
+        }
+
+        // Reconcile focus against the page that will actually render. A
+        // controlled request has no effect until the caller changes its index.
+        let current = track.update(cx, |track, cx| {
+            if !track.started {
+                track.started = true;
+                track.index = self.default_index;
+            }
+            track.index = track.index.min(count - 1);
+            let current = controlled.unwrap_or(track.index).min(count - 1);
+            track.shown = Some(current);
+            track.slides.truncate(count);
+            track
+                .slides
+                .resize_with(count, || cx.focus_handle().tab_stop(false));
+            current
+        });
+        if leaving_focus.is_some_and(|shown| shown != current) {
+            track.update(cx, |track, _| track.cursor = None);
+            window.focus(&nav_handle, cx);
         }
 
         let theme = self
@@ -239,93 +336,27 @@ impl RenderOnce for Carousel {
             .unwrap_or_else(|| FluentTheme::global(cx));
         let spec = spec::resolve(&theme, self.appearance, self.layout);
         let focus_ring = theme.tokens().color.stroke_focus_2;
-        let id = self.id.clone();
-        let controlled = self.index;
-        let circular = self.circular;
-        let interval = self.autoplay;
-
-        let track = window.use_keyed_state(
-            SharedString::from(format!("carousel-track-{id:?}")),
-            cx,
-            |_, _| Track::default(),
-        );
         let width_state = window.use_keyed_state(
             SharedString::from(format!("carousel-width-{id:?}")),
             cx,
             |_, _| px(0.),
         );
-        let autoplay_state = window.use_keyed_state(
-            SharedString::from(format!("carousel-autoplay-{id:?}")),
-            cx,
-            |_, _| Autoplay::default(),
-        );
-        let nav_focus = window.use_keyed_state(
-            SharedString::from(format!("carousel-nav-focus-{id:?}")),
-            cx,
-            |_, cx| cx.focus_handle().tab_stop(true),
-        );
-        let nav_handle: FocusHandle = nav_focus.read(cx).clone();
-
-        // `default_index` seeds the uncontrolled index exactly once; afterwards
-        // the carousel owns it and the prop is only the starting point.
-        track.update(cx, |track, cx| {
-            if !track.started {
-                track.started = true;
-                track.index = self.default_index.min(count - 1);
-            }
-            if track.index >= count {
-                track.index = count - 1;
-            }
-            if track.slides.len() != count {
-                track.slides = (0..count)
-                    .map(|_| cx.focus_handle().tab_stop(false))
-                    .collect();
-            }
-        });
-
-        let current = controlled
-            .unwrap_or_else(|| track.read(cx).index)
-            .min(count - 1);
-
         let has_play = interval.is_some();
         let mut controls = Vec::with_capacity(count + 3);
         if has_play {
             controls.push(Control::Play);
         }
         controls.push(Control::Prev);
-        for index in 0..count {
-            controls.push(Control::Marker(index));
-        }
+        controls.extend((0..count).map(Control::Marker));
         controls.push(Control::Next);
-
-        if !has_play {
-            autoplay_state.update(cx, |state, _| {
-                state.playing = false;
-                state.generation = state.generation.wrapping_add(1);
-                state.task = None;
-            });
-        }
+        let prev_disabled = !circular && current == 0;
+        let next_disabled = !circular && current + 1 == count;
 
         let select: IndexHandler = Rc::new({
             let track = track.clone();
             let autoplay_state = autoplay_state.clone();
             let handler = self.on_index_change.clone();
-            let slides: Vec<FocusHandle> = track.read(cx).slides.clone();
-            let nav_handle = nav_handle.clone();
             move |next, window, cx| {
-                let next = next.min(count - 1);
-
-                // The slide that is about to leave holds the keyboard: hand it
-                // to the navigation row, which is visible and is the carousel's
-                // single tab stop. Focus outside the carousel is left alone.
-                if next != current
-                    && slides
-                        .get(current)
-                        .is_some_and(|handle| handle.contains_focused(window, cx))
-                {
-                    window.focus(&nav_handle, cx);
-                }
-
                 if controlled.is_none() {
                     track.update(cx, |track, cx| {
                         if track.index != next {
@@ -334,82 +365,20 @@ impl RenderOnce for Carousel {
                         }
                     });
                 }
-                track.update(cx, |track, cx| {
-                    track.cursor = Some(marker_slot(next, has_play));
-                    cx.notify();
+                autoplay_state.update(cx, |state, cx| {
+                    if state.playing {
+                        state.reset_timer();
+                        cx.notify();
+                    }
                 });
-                reset(&autoplay_state, cx);
                 if let Some(handler) = &handler {
                     handler(next, window, cx);
                 }
             }
         });
 
-        // The timer lives on the window's executor, not in the paint pass: a
-        // waiting carousel repaints nothing, and every tick re-checks the
-        // generation so a stale timer cannot advance a paused carousel.
-        let running = autoplay_state.read(cx).task.is_some();
-        let playing = autoplay_state.read(cx).playing && has_play;
-        if playing && !running {
-            let generation = autoplay_state.update(cx, |state, _| {
-                state.generation = state.generation.wrapping_add(1);
-                state.generation
-            });
-            let handler = self.on_index_change.clone();
-            let autoplay = autoplay_state.clone();
-            let index_state = track.clone();
-            let nav_for_tick = nav_focus.clone();
-            let interval = interval.expect("autoplay is only spawned with an interval");
-            let task = window.spawn(cx, async move |cx: &mut AsyncWindowContext| {
-                let executor = cx.background_executor().clone();
-                loop {
-                    executor.timer(interval).await;
-                    let keep_going = cx
-                        .update(|window, cx| {
-                            let alive = {
-                                let state = autoplay.read(cx);
-                                state.generation == generation && state.playing
-                            };
-                            if !alive {
-                                return false;
-                            }
-                            let from = controlled
-                                .unwrap_or_else(|| index_state.read(cx).index)
-                                .min(count - 1);
-                            let next = advanced(from, count, circular);
-                            if next != from {
-                                // The slide that leaves takes its buttons with
-                                // it, so the keyboard has to travel before they
-                                // go inert.
-                                let hiding = index_state
-                                    .read(cx)
-                                    .slides
-                                    .get(from)
-                                    .is_some_and(|handle| handle.contains_focused(window, cx));
-                                if hiding {
-                                    let nav = nav_for_tick.read(cx).clone();
-                                    window.focus(&nav, cx);
-                                }
-                                index_state.update(cx, |state, cx| {
-                                    state.cursor = Some(marker_slot(next, has_play));
-                                    if controlled.is_none() {
-                                        state.index = next;
-                                    }
-                                    cx.notify();
-                                });
-                                if let Some(handler) = &handler {
-                                    handler(next, window, cx);
-                                }
-                            }
-                            true
-                        })
-                        .unwrap_or(false);
-                    if !keep_going {
-                        break;
-                    }
-                }
-            });
-            autoplay_state.update(cx, |state, _| state.task = Some(task));
+        if let Some(interval) = interval {
+            ensure_autoplay_timer(&autoplay_state, &track, interval, window, cx);
         }
 
         let viewport = *width_state.read(cx);
@@ -483,7 +452,8 @@ impl RenderOnce for Carousel {
         // Wide enough: keep the row centred and immovable. Narrow: the markers
         // scroll inside the space the chevrons leave, so every marker stays
         // reachable instead of pushing the controls past the edge.
-        let scrollable = viewport > px(0.) && marker_width * count as f32 + chrome > viewport;
+        let marker_extent = marker_width * count as f32 + chrome;
+        let scrollable = viewport > px(0.) && marker_extent > viewport;
 
         let track_scroll = track.read(cx).scroll.clone();
         let mut markers = div()
@@ -503,15 +473,17 @@ impl RenderOnce for Carousel {
             markers = markers.flex_none();
         }
 
-        if let Some(shown) = track.read(cx).shown {
-            if shown != current {
-                track_scroll.scroll_to_item(current);
-                track.update(cx, |state, _| state.shown = Some(current));
+        // Queue the reveal when the selected marker or the scrolling geometry
+        // changes. Subsequent redraws leave user scrolling alone.
+        let scroll_target = scrollable.then_some((current, viewport, marker_extent));
+        track.update(cx, |track, _| {
+            if track.scroll_target != scroll_target {
+                if scroll_target.is_some() {
+                    track_scroll.scroll_to_item(current);
+                }
+                track.scroll_target = scroll_target;
             }
-        } else {
-            track_scroll.scroll_to_item(current);
-            track.update(cx, |state, _| state.shown = Some(current));
-        }
+        });
 
         if gallery {
             for (index, thumbnail) in self.thumbnails.into_iter().enumerate() {
@@ -588,14 +560,12 @@ impl RenderOnce for Carousel {
 
         let toggle = {
             let autoplay_state = autoplay_state.clone();
-            move |window: &mut Window, cx: &mut App| {
+            move |cx: &mut App| {
                 autoplay_state.update(cx, |state, cx| {
                     state.playing = !state.playing;
-                    state.generation = state.generation.wrapping_add(1);
-                    state.task = None;
+                    state.reset_timer();
                     cx.notify();
                 });
-                let _ = window;
             }
         };
 
@@ -615,36 +585,43 @@ impl RenderOnce for Carousel {
                 let track = track.clone();
                 let toggle = toggle.clone();
                 move |event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.modifiers.modified() {
+                        return;
+                    }
                     let cursor = track
                         .read(cx)
                         .cursor
-                        .unwrap_or_else(|| marker_slot(current, has_play))
-                        .min(controls.len() - 1);
+                        .and_then(|control| controls.iter().position(|item| *item == control))
+                        .unwrap_or_else(|| marker_slot(current, has_play));
                     match event.keystroke.key.as_str() {
                         "left" | "right" => {
                             cx.stop_propagation();
                             let step = if event.keystroke.key == "left" { -1 } else { 1 };
                             let next = step_cursor(cursor, controls.len(), step, circular);
+                            let control = controls[next];
                             track.update(cx, |track, cx| {
-                                track.cursor = Some(next);
+                                track.cursor = Some(control);
                                 cx.notify();
                             });
-                            if let Some(Control::Marker(index)) = controls.get(next).copied() {
+                            if let Control::Marker(index) = control {
                                 select(index, window, cx);
                             }
                         }
                         "enter" | "space" => {
                             cx.stop_propagation();
-                            match controls.get(cursor).copied() {
-                                Some(Control::Play) => toggle(window, cx),
-                                Some(Control::Prev) => {
-                                    select(previous(current, count, circular), window, cx)
+                            if event.is_held {
+                                return;
+                            }
+                            match controls[cursor] {
+                                Control::Play => toggle(cx),
+                                Control::Prev if !prev_disabled => {
+                                    select(previous(current, count, circular), window, cx);
                                 }
-                                Some(Control::Next) => {
-                                    select(advanced(current, count, circular), window, cx)
+                                Control::Next if !next_disabled => {
+                                    select(advanced(current, count, circular), window, cx);
                                 }
-                                Some(Control::Marker(index)) => select(index, window, cx),
-                                None => {}
+                                Control::Marker(index) => select(index, window, cx),
+                                Control::Prev | Control::Next => {}
                             }
                         }
                         _ => {}
@@ -696,13 +673,12 @@ impl RenderOnce for Carousel {
                             })
                             .on_click({
                                 let toggle = toggle.clone();
-                                move |_, window, cx| toggle(window, cx)
+                                move |_, _, cx| toggle(cx)
                             }),
                     ),
             );
         }
 
-        let prev_disabled = !circular && current == 0;
         navigation = navigation.child(
             Button::new(SharedString::from(format!("carousel-prev-{id:?}")))
                 .appearance(ButtonAppearance::Subtle)
@@ -719,7 +695,6 @@ impl RenderOnce for Carousel {
 
         navigation = navigation.child(markers);
 
-        let next_disabled = !circular && current + 1 >= count;
         navigation = navigation.child(
             Button::new(SharedString::from(format!("carousel-next-{id:?}")))
                 .appearance(ButtonAppearance::Subtle)
@@ -756,12 +731,66 @@ impl RenderOnce for Carousel {
     }
 }
 
-/// Stops the running timer and arms the next render to start a fresh one.
-fn reset(autoplay: &Entity<Autoplay>, cx: &mut App) {
-    autoplay.update(cx, |state, _| {
-        state.generation = state.generation.wrapping_add(1);
-        state.task = None;
+fn ensure_autoplay_timer(
+    autoplay: &Entity<Autoplay>,
+    track: &Entity<Track>,
+    interval: Duration,
+    window: &Window,
+    cx: &mut App,
+) {
+    let state = autoplay.read(cx);
+    if !state.playing || state.task.is_some() {
+        return;
+    }
+    let generation = state.generation;
+    // Keyed state owns the task. A weak reference lets unmounting drop it,
+    // even when no further Carousel render runs to cancel it.
+    let weak_autoplay = autoplay.downgrade();
+    let weak_track = track.downgrade();
+    let task = window.spawn(cx, async move |cx: &mut AsyncWindowContext| {
+        let executor = cx.background_executor().clone();
+        loop {
+            executor.timer(interval).await;
+            let keep_going = cx
+                .update(|window, cx| {
+                    let (Some(autoplay), Some(track)) =
+                        (weak_autoplay.upgrade(), weak_track.upgrade())
+                    else {
+                        return false;
+                    };
+                    let state = autoplay.read(cx);
+                    if !state.playing || state.generation != generation {
+                        return false;
+                    }
+                    let Some(config) = &state.config else {
+                        return false;
+                    };
+                    let controlled = config.index;
+                    let from = controlled
+                        .unwrap_or_else(|| track.read(cx).index)
+                        .min(config.count - 1);
+                    let next = advanced(from, config.count, config.circular);
+                    if next != from {
+                        let handler = config.handler.clone();
+                        if controlled.is_none() {
+                            track.update(cx, |track, cx| {
+                                track.index = next;
+                                cx.notify();
+                            });
+                        }
+                        if let Some(handler) = handler {
+                            handler(next, window, cx);
+                        }
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !keep_going {
+                break;
+            }
+        }
     });
+    autoplay.update(cx, |state, _| state.task = Some(task));
 }
 
 /// Where the marker for `index` sits in the list of navigation controls.
