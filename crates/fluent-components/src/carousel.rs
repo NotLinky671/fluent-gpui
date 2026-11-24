@@ -65,11 +65,54 @@ struct Track {
     motion: Option<SlideMotion>,
 }
 
-/// A slide the row is still travelling away from.
+/// A trip the row is in the middle of.
 #[derive(Clone, Copy)]
 struct SlideMotion {
+    /// Row position the trip starts from, in the order the row is painted in.
     from: usize,
+    /// Row position the trip lands on.
+    to: usize,
+    /// How far the painted order is rotated so a wrap is a single step.
+    rotation: usize,
     started: Instant,
+}
+
+/// The trip that takes the row from `from` to `to`.
+///
+/// Wrapping across the seam is one step, not a sweep back through every slide:
+/// the row is painted in a rotated order so the destination sits next to the
+/// slide being left, and the offset then jumps by whole steps — which paints the
+/// same pixels before and after the jump, so the reorder is invisible. Upstream
+/// gets the same effect from Embla with cloned slides; the row here only holds
+/// the slides themselves, and rotating is what that costs.
+fn slide_motion(from: usize, to: usize, count: usize, circular: bool, now: Instant) -> SlideMotion {
+    let wraps_forward = circular && count > 2 && from + 1 == count && to == 0;
+    let wraps_backward = circular && count > 2 && from == 0 && to + 1 == count;
+    if wraps_forward {
+        // [1, 2, …, last, first]: the last slide sits one step before the first.
+        SlideMotion {
+            from: count - 2,
+            to: count - 1,
+            rotation: 1,
+            started: now,
+        }
+    } else if wraps_backward {
+        // [last, first, …]: the first slide sits one step after the last.
+        SlideMotion {
+            from: 1,
+            to: 0,
+            rotation: count - 1,
+            started: now,
+        }
+    } else {
+        SlideMotion {
+            // The row may have shrunk under a wider index than it now holds.
+            from: from.min(count - 1),
+            to,
+            rotation: 0,
+            started: now,
+        }
+    }
 }
 
 /// Autoplay bookkeeping for one carousel.
@@ -139,7 +182,7 @@ impl Carousel {
             thumbnails: Vec::new(),
             index: None,
             default_index: 0,
-            circular: false,
+            circular: true,
             peek: px(0.),
             nav: CarouselNavType::Steps,
             appearance: CarouselNavAppearance::Neutral,
@@ -189,6 +232,10 @@ impl Carousel {
     }
 
     /// Wraps past the ends instead of disabling the chevrons.
+    ///
+    /// On by default, which is how the example on the Fluent site behaves: the
+    /// chevrons stay enabled on the first and last slide and the index wraps.
+    /// Pass `false` for a carousel that stops at the ends.
     pub fn circular(mut self, circular: bool) -> Self {
         self.circular = circular;
         self
@@ -341,10 +388,13 @@ impl RenderOnce for Carousel {
                     track.motion = if cx.reduce_motion() {
                         None
                     } else {
-                        Some(SlideMotion {
-                            from: previous.min(count - 1),
-                            started: cx.background_executor().now(),
-                        })
+                        Some(slide_motion(
+                            previous,
+                            current,
+                            count,
+                            circular,
+                            cx.background_executor().now(),
+                        ))
                     };
                 }
             } else {
@@ -414,7 +464,9 @@ impl RenderOnce for Carousel {
 
         let viewport = *width_state.read(cx);
         let slide_width = spec.slide_width(viewport, self.peek);
-        let offset = match track.read(cx).motion {
+        let motion = track.read(cx).motion;
+        let rotation = motion.map_or(0, |motion| motion.rotation);
+        let offset = match motion {
             Some(motion) => {
                 let elapsed = cx
                     .background_executor()
@@ -426,13 +478,14 @@ impl RenderOnce for Carousel {
                     // Nothing else will repaint us: the row is mid-slide.
                     window.request_animation_frame();
                 }
-                spec.slide_offset_between(
-                    motion.from,
-                    current,
-                    slide_width,
-                    self.peek,
-                    spec::slide_progress(progress, theme.tokens().curve.decelerate_mid),
-                )
+                let share = spec::slide_progress(progress, theme.tokens().curve.decelerate_mid);
+                if progress >= 1.0 {
+                    // The trip is over: drop the rotated order, which paints the
+                    // same pixels as this frame did, and let the next change
+                    // start from the unrotated row.
+                    track.update(cx, |track, _| track.motion = None);
+                }
+                spec.slide_offset_between(motion.from, motion.to, slide_width, self.peek, share)
             }
             None => spec.slide_offset(current, slide_width, self.peek),
         };
@@ -451,7 +504,11 @@ impl RenderOnce for Carousel {
         }
 
         let slides = track.read(cx).slides.clone();
-        for (index, slide) in self.slides.into_iter().enumerate() {
+        let mut ordered: Vec<AnyElement> = self.slides.into_iter().collect();
+        let turn = rotation.min(ordered.len().saturating_sub(1));
+        ordered.rotate_left(turn);
+        for (position, slide) in ordered.into_iter().enumerate() {
+            let index = (rotation + position) % count;
             let handle = slides.get(index).cloned();
             let mut cell = div().flex_none().w(slide_width).h_full().child(slide);
             if let Some(handle) = handle.as_ref() {

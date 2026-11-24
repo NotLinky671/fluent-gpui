@@ -30,6 +30,8 @@ const STAGE: f32 = 360.0;
 
 struct Probe {
     index: Option<usize>,
+    /// `None` leaves the builder alone, so the test reads the default.
+    circular: Option<bool>,
     requests: Rc<RefCell<Vec<usize>>>,
     focus: gpui::FocusHandle,
 }
@@ -39,6 +41,9 @@ impl Render for Probe {
         let requests = self.requests.clone();
         let mut carousel = Carousel::new("motion")
             .on_index_change(move |index, _, _| requests.borrow_mut().push(index));
+        if let Some(circular) = self.circular {
+            carousel = carousel.circular(circular);
+        }
         if let Some(index) = self.index {
             carousel = carousel.index(index);
         }
@@ -66,6 +71,43 @@ fn open(cx: &mut TestAppContext, index: Option<usize>) -> Opened {
     let kept = requests.clone();
     let handle = cx.open_window(size(px(400.), px(280.)), move |_, _| Probe {
         index,
+        circular: Some(true),
+        requests,
+        focus,
+    });
+    cx.run_until_parked();
+    draw(cx, handle);
+    draw(cx, handle);
+    (handle, kept)
+}
+
+/// The carousel as `Carousel::new` builds it, with no `.circular(..)` call.
+fn open_default(cx: &mut TestAppContext) -> Opened {
+    let requests: Rc<RefCell<Vec<usize>>> = Default::default();
+    let focus = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    cx.update(fluent_core::gpui_compat::init_base);
+    let kept = requests.clone();
+    let handle = cx.open_window(size(px(400.), px(280.)), move |_, _| Probe {
+        index: None,
+        circular: None,
+        requests,
+        focus,
+    });
+    cx.run_until_parked();
+    draw(cx, handle);
+    draw(cx, handle);
+    (handle, kept)
+}
+
+/// The same carousel, told to stop at the ends instead of wrapping.
+fn open_clamped(cx: &mut TestAppContext) -> Opened {
+    let requests: Rc<RefCell<Vec<usize>>> = Default::default();
+    let focus = cx.update(|cx| cx.focus_handle().tab_stop(true));
+    cx.update(fluent_core::gpui_compat::init_base);
+    let kept = requests.clone();
+    let handle = cx.open_window(size(px(400.), px(280.)), move |_, _| Probe {
+        index: None,
+        circular: Some(false),
         requests,
         focus,
     });
@@ -206,6 +248,33 @@ fn next_chevron(cx: &mut TestAppContext, handle: WindowHandle<Probe>) -> Point<g
     sprites[1]
 }
 
+fn prev_chevron(cx: &mut TestAppContext, handle: WindowHandle<Probe>) -> Point<gpui::Pixels> {
+    let sprites = sprite_centres(cx, handle);
+    assert_eq!(sprites.len(), 2, "one chevron on each side");
+    sprites[0]
+}
+
+/// Asserts two slides are painted side by side, with no gap between them: what a
+/// row travelling across the seam has to look like at every point of the trip.
+fn assert_adjacent(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<Probe>,
+    left: usize,
+    right: usize,
+) {
+    let left_edge = left_of(cx, handle, left);
+    let right_edge = left_of(cx, handle, right);
+    assert!(
+        left_edge.is_finite() && right_edge.is_finite(),
+        "both slides are on screen: {left} at {left_edge}, {right} at {right_edge}"
+    );
+    assert!(
+        (right_edge - (left_edge + STAGE)).abs() < 1.5,
+        "the slides stay edge to edge: {right} at {right_edge}, {left} ends at {}",
+        left_edge + STAGE
+    );
+}
+
 /// How far the row has moved from `rest` towards slide `target`, measured on the
 /// slide that is currently being shown.
 fn travelled(
@@ -263,7 +332,7 @@ fn the_row_travels_partway_then_lands_flush(cx: &mut TestAppContext) {
 fn a_jump_across_several_slides_is_one_trip(cx: &mut TestAppContext) {
     let (handle, _) = open(cx, None);
     let rest = left_of(cx, handle, 0);
-    let step = steps(cx, handle)[3];
+    let step = steps(cx, handle)[2];
     click(
         cx,
         handle,
@@ -274,17 +343,17 @@ fn a_jump_across_several_slides_is_one_trip(cx: &mut TestAppContext) {
     );
 
     frame(cx, handle, spec::DURATION_SLIDE / 2);
-    let halfway = travelled(cx, handle, rest, 3);
+    let halfway = travelled(cx, handle, rest, 2);
     assert!(
-        halfway > 1.0 && halfway < STAGE * 3.0,
-        "three slides of travel with a single easing: {halfway}"
+        halfway > 1.0 && halfway < STAGE * 2.0,
+        "two slides of travel with a single easing: {halfway}"
     );
 
     frame(cx, handle, spec::DURATION_SLIDE / 2);
-    let landed = left_of(cx, handle, 3);
+    let landed = left_of(cx, handle, 2);
     assert!(
         (landed - rest).abs() < 1.5,
-        "the fourth slide sits in the stage: {landed} against {rest}"
+        "the third slide sits in the stage: {landed} against {rest}"
     );
 }
 
@@ -387,4 +456,118 @@ fn steps(cx: &mut TestAppContext, handle: WindowHandle<Probe>) -> Vec<Bounds<gpu
             .unwrap_or(std::cmp::Ordering::Equal)
     });
     out
+}
+
+#[gpui::test]
+fn the_last_slide_wraps_forward_as_a_single_step(cx: &mut TestAppContext) {
+    let (handle, requests) = open(cx, None);
+    let rest = left_of(cx, handle, 0);
+    for _ in 0..3 {
+        let next = next_chevron(cx, handle);
+        click(cx, handle, next);
+        frame(cx, handle, spec::DURATION_SLIDE + Duration::from_millis(20));
+    }
+    assert!(
+        (left_of(cx, handle, 3) - rest).abs() < 1.0,
+        "the fourth slide is on show before the wrap"
+    );
+
+    let next = next_chevron(cx, handle);
+    click(cx, handle, next);
+    assert_eq!(
+        *requests.borrow(),
+        vec![1, 2, 3, 0],
+        "the index wraps to zero"
+    );
+    draw(cx, handle);
+    assert!(
+        (left_of(cx, handle, 3) - rest).abs() < 1.0,
+        "the request frame still shows the last slide where it was"
+    );
+
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    assert_adjacent(cx, handle, 3, 0);
+    let incoming = left_of(cx, handle, 0);
+    assert!(
+        incoming > rest + 1.0 && incoming < rest + STAGE - 1.0,
+        "the wrap is one step, not a sweep back through the row: {incoming} against {rest}"
+    );
+
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    let landed = left_of(cx, handle, 0);
+    assert!(
+        (landed - rest).abs() < 1.0,
+        "the first slide lands where the last one was: {landed} against {rest}"
+    );
+}
+
+#[gpui::test]
+fn the_first_slide_wraps_backwards_as_a_single_step(cx: &mut TestAppContext) {
+    let (handle, requests) = open(cx, None);
+    let rest = left_of(cx, handle, 0);
+    let prev = prev_chevron(cx, handle);
+    click(cx, handle, prev);
+    assert_eq!(
+        *requests.borrow(),
+        vec![3],
+        "the index wraps to the last slide"
+    );
+    draw(cx, handle);
+    assert!(
+        (left_of(cx, handle, 0) - rest).abs() < 1.0,
+        "the request frame still shows the first slide where it was"
+    );
+
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    assert_adjacent(cx, handle, 3, 0);
+    let incoming = left_of(cx, handle, 3);
+    assert!(
+        incoming > rest - STAGE + 1.0 && incoming < rest - 1.0,
+        "the last slide comes in from the left in one step: {incoming} against {rest}"
+    );
+
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    let landed = left_of(cx, handle, 3);
+    assert!(
+        (landed - rest).abs() < 1.0,
+        "the last slide lands where the first one was: {landed} against {rest}"
+    );
+}
+
+#[gpui::test]
+fn a_clamped_carousel_stops_at_the_ends(cx: &mut TestAppContext) {
+    let (handle, requests) = open_clamped(cx);
+    let rest = left_of(cx, handle, 0);
+    let prev = prev_chevron(cx, handle);
+    click(cx, handle, prev);
+    assert!(
+        requests.borrow().is_empty(),
+        "a disabled chevron asks for nothing: {:?}",
+        requests.borrow()
+    );
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    assert!(
+        (left_of(cx, handle, 0) - rest).abs() < 0.5,
+        "the row stays on the first slide"
+    );
+}
+
+#[gpui::test]
+fn a_new_carousel_wraps(cx: &mut TestAppContext) {
+    let (handle, requests) = open_default(cx);
+    let rest = left_of(cx, handle, 0);
+    let prev = prev_chevron(cx, handle);
+    click(cx, handle, prev);
+    assert_eq!(
+        *requests.borrow(),
+        vec![3],
+        "the default carousel wraps backwards to the last slide"
+    );
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    assert_adjacent(cx, handle, 3, 0);
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    assert!(
+        (left_of(cx, handle, 3) - rest).abs() < 1.0,
+        "the last slide lands where the first one was"
+    );
 }

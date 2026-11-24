@@ -38,6 +38,7 @@ struct Look {
     peek: f32,
     deferred_button: bool,
     mounted: bool,
+    circular: bool,
 }
 
 impl Default for Look {
@@ -54,6 +55,7 @@ impl Default for Look {
             peek: 0.0,
             deferred_button: false,
             mounted: true,
+            circular: true,
         }
     }
 }
@@ -74,6 +76,7 @@ impl Render for Probe {
             .nav(self.look.nav)
             .layout(self.look.layout)
             .default_index(self.look.default_index)
+            .circular(self.look.circular)
             .peek(px(self.look.peek))
             .on_index_change(move |index, _, _| requests.borrow_mut().push(index));
         if let Some(index) = self.look.index {
@@ -915,7 +918,13 @@ fn the_initial_active_thumbnail_is_clickable_in_a_narrow_carousel(cx: &mut TestA
 
 #[gpui::test]
 fn disabled_chevrons_cannot_emit_requests_from_the_keyboard(cx: &mut TestAppContext) {
-    let (handle, requests, ..) = open(cx, Look::default());
+    // A clamped carousel is the one that disables its chevrons at the ends; the
+    // default wraps, and that is covered in `motion_tests`.
+    let look = Look {
+        circular: false,
+        ..Look::default()
+    };
+    let (handle, requests, ..) = open(cx, look);
     press(cx, handle, "tab");
     press(cx, handle, "tab");
     press(cx, handle, "left");
