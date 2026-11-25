@@ -45,6 +45,35 @@ Fluent 2 的 Button 页把按钮分成四类：单一动作的 `Button`、带两
 `transparent_background_selected` 也仍是全透明，所以 **outline 的选中态在浅色主题下
 与未选中完全相同**。这是上游行为，spec 测试用显式断言把它记下来，而不是假装有差别。
 
+## 图标染色
+
+上游把"图标颜色"与"文字颜色"分开写了一个特例：只有 subtle 的图标在悬停/按下时换成品牌色，
+其余外观（secondary、outline、primary、transparent）的图标始终跟随标签色。
+
+`useButtonStyles.styles.js` 里 subtle 的三条规则：
+
+```css
+/* subtle 的根：悬停时文字变成中性前景 2 的悬停色 */
+.root:hover                      { color: var(--colorNeutralForeground2Hover); }
+/* 同一外观下的图标：悬停换成品牌悬停色，按下换成品牌按下色 */
+.root:hover .fui-Button__icon             { color: var(--colorNeutralForeground2BrandHover); }
+.root:hover:active .fui-Button__icon      { color: var(--colorNeutralForeground2BrandPressed); }
+```
+
+差值体现在 spec 上：`ButtonSpec` 除了 `rest`/`hover`/`pressed`/`disabled` 的前景，还带
+`icon_hover` 与 `icon_pressed` 两个字段。subtle 取 `neutral_foreground_2_brand_hover` /
+`…_brand_pressed`，其余外观直接等于 `hover.foreground` / `pressed.foreground`——所以
+"是否需要单独染色"是 spec 的一个结论（两字段与文字色是否相同），不是组件里的外观分支。
+
+组件只在需要时给图标显式 `.color()`，并用 `motion::state_color` 过渡，与标签色的淡入同拍；
+禁用态优先取 `disabled.foreground`。不需要染色的外观完全不设色，图标继续从
+`window.text_style().color` 继承。这与上游的 `!important` 优先级等价，代价是 subtle 按钮上
+调用方对文字颜色的覆盖不会传到图标（上游同样忽略）。
+
+回归：spec 侧 `only_a_subtle_button_brands_its_icon` 固定两种取值关系，窗口侧
+`button::icon_brand_tests` 量出静止/悬停/按下三次绘制的精灵颜色，并用 secondary 作对照，
+证明这不是"图标一律品牌色"。
+
 ## 两种半边的几何
 
 `SplitButton` 的两个半边是同一个 `Button`，靠 `rounded_tl/tr/bl/br` 与

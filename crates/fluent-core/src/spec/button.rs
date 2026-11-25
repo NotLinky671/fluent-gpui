@@ -111,6 +111,18 @@ pub struct ButtonSpec {
     pub disabled: ButtonColors,
     pub focus: FocusStyle,
     pub metrics: ButtonMetrics,
+    /// The icon's colour while the pointer is over the button, or while it is
+    /// held down.
+    ///
+    /// Fluent colours the glyph separately from the label in exactly one place:
+    /// `subtle` buttons brand the icon on hover and press while the label only
+    /// steps to the neutral hover colour
+    /// (`useButtonStyles.styles.js`: `:hover .fui-Button__icon { color:
+    /// colorNeutralForeground2BrandHover }`). Every other appearance tints the
+    /// icon with the label, so these two equal `hover.foreground` and
+    /// `pressed.foreground` and the icon can keep inheriting the text colour.
+    pub icon_hover: Hsla,
+    pub icon_pressed: Hsla,
     /// Present for a compound button: the second line and its geometry.
     pub compound: Option<CompoundStyle>,
 }
@@ -275,11 +287,22 @@ pub fn resolve(theme: &FluentTheme, props: &ButtonProps) -> ButtonSpec {
         },
     };
 
+    // Only `subtle` brands the glyph on its own; the rest follow the label.
+    let (icon_hover, icon_pressed) = match props.appearance {
+        ButtonAppearance::Subtle => (
+            c.neutral_foreground_2_brand_hover,
+            c.neutral_foreground_2_brand_pressed,
+        ),
+        _ => (hover.foreground, pressed.foreground),
+    };
+
     ButtonSpec {
         rest,
         hover,
         pressed,
         disabled,
+        icon_hover,
+        icon_pressed,
         focus: resolve_focus(theme, props),
         metrics: resolve_metrics(theme, props),
         compound: props.compound.then(|| resolve_compound(theme, props)),
@@ -648,6 +671,39 @@ mod tests {
         assert_eq!(spec.rest.border, t.color.neutral_stroke_1);
         assert_eq!(spec.hover.background, t.color.transparent_background);
         assert_eq!(spec.hover.border, t.color.neutral_stroke_1_hover);
+    }
+
+    /// Fluent's `useButtonStyles.styles.js` brands the *icon* of a subtle
+    /// button on hover and press while the label only steps to the neutral
+    /// hover colour; every other appearance tints both the same way.
+    #[test]
+    fn only_a_subtle_button_brands_its_icon() {
+        let t = Tokens::web_light();
+        let subtle = resolve(&theme(), &props(ButtonAppearance::Subtle));
+        assert_eq!(subtle.hover.foreground, t.color.neutral_foreground_2_hover);
+        assert_eq!(subtle.icon_hover, t.color.neutral_foreground_2_brand_hover);
+        assert_eq!(
+            subtle.pressed.foreground,
+            t.color.neutral_foreground_2_pressed
+        );
+        assert_eq!(
+            subtle.icon_pressed,
+            t.color.neutral_foreground_2_brand_pressed
+        );
+
+        for appearance in [
+            ButtonAppearance::Secondary,
+            ButtonAppearance::Outline,
+            ButtonAppearance::Primary,
+            ButtonAppearance::Transparent,
+        ] {
+            let spec = resolve(&theme(), &props(appearance));
+            assert_eq!(
+                spec.icon_hover, spec.hover.foreground,
+                "{appearance:?} tints its icon with the label"
+            );
+            assert_eq!(spec.icon_pressed, spec.pressed.foreground);
+        }
     }
 
     #[test]

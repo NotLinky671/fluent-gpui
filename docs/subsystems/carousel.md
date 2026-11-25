@@ -72,6 +72,8 @@
 - 整个导航行一个 Tab stop，左右方向键在组内移动（对应上游 `useArrowNavigationGroup`）。
   chevron 与自动播放开关 `.focusable(false)`：它们由这一行激活，不额外占 Tab 位。
 - 焦点环是导航行上后画的 `canvas`（2px `colorStrokeFocus2`），不参与布局，所以不会因为加环而抖动。
+- chevron 与自动播放开关都是 subtle 的 `Button`，所以指针悬停时箭头变成品牌色、按下变成品牌按下色——
+  那是 [Button 的图标染色](button.md#图标染色)规则，不是 Carousel 自己的绘制，Carousel 也不覆盖它。
 - 屏幕外的幻灯片不发布任何节点，也不接受指针。
 
 ## 与上游的差异

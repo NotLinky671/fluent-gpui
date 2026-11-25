@@ -500,15 +500,40 @@ impl RenderOnce for Button {
         if let Some(handler) = self.on_click {
             el = el.on_click(handler);
         }
-        // Icon placement follows the spec's padding rules; the icon inherits
-        // the button's text colour, so hover/pressed tint it automatically.
+        // Icon placement follows the spec's padding rules. The glyph inherits
+        // the button's text colour, which tints it on hover and press — except
+        // for `subtle`, where Fluent brands the icon alone and leaves the label
+        // on the neutral hover colour.
         let icon_size = compound.map(|style| style.icon_size).unwrap_or(m.icon_size);
+        let branded = spec.icon_hover != spec.hover.foreground
+            || spec.icon_pressed != spec.pressed.foreground;
+        let icon_colour = branded.then(|| {
+            let target = if is_disabled {
+                disabled.foreground
+            } else if is_pressed {
+                spec.icon_pressed
+            } else if hovered {
+                spec.icon_hover
+            } else {
+                rest.foreground
+            };
+            crate::motion::state_color(
+                SharedString::from(format!("button-icon-{:?}", element_id)),
+                target,
+                window,
+                cx,
+            )
+        });
         let icon = self.icon.map(|art| {
             let art = match art {
                 IconArt::Glyph(glyph) => Icon::new(glyph),
                 IconArt::Named(name) => Icon::named(name),
             };
-            art.size(icon_size)
+            let art = art.size(icon_size);
+            match icon_colour {
+                Some(colour) => art.color(colour),
+                None => art,
+            }
         });
         // A compound button stacks its title and description in a column next
         // to the icon; everything else keeps the single-line flow.
@@ -581,6 +606,9 @@ impl RenderOnce for Button {
 mod hover_tests;
 #[cfg(test)]
 mod icon_tests;
+
+#[cfg(test)]
+mod icon_brand_tests;
 
 #[cfg(test)]
 mod tooltip_tests;

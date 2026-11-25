@@ -12,7 +12,7 @@ This table describes implementation scope, not verification of every platform, i
 
 | Component | Implementation scope | Notes |
 |---|---|---|
-| `Button` | Foundation | Primary / Secondary / Outline / Subtle / Transparent; size, shape and icon configuration; `Compound` (two lines), `Toggle` (`checked`), `SplitButton` with a flush, end-aligned menu and height-matched halves, and `MenuTrigger` as the menu button. See [button.md](docs/subsystems/button.md) |
+| `Button` | Foundation | Primary / Secondary / Outline / Subtle / Transparent; size, shape and icon configuration; `Compound` (two lines), `Toggle` (`checked`), `SplitButton` with a flush, end-aligned menu and height-matched halves, and `MenuTrigger` as the menu button. The subtle type's icon turns brand-coloured under the pointer, as the upstream stylesheet specifies. See [button.md](docs/subsystems/button.md) |
 | `TextInput` | Foundation | Single line, with leading/trailing content, invalid and disabled states; pressing elsewhere clears focus, and Tab moves between fields |
 | `Textarea` | Foundation | Multi-line, three appearances; pressing elsewhere clears focus; Tab indents by default and `Textarea::tab_behavior(TextareaTabBehavior::Navigate)` makes Tab/Shift+Tab leave the field |
 | `Field` / `Label` | Foundation | Vertical and horizontal layout, hint text, Error/Warning/Success validation messages |
