@@ -507,8 +507,31 @@ impl RenderOnce for Carousel {
         let slides = track.read(cx).slides.clone();
         let mut ordered: Vec<AnyElement> = self.slides.into_iter().collect();
         ordered.rotate_left(rotation);
+        // A peeked layout leaves the row shorter than the stage when there are
+        // only a few slides, and the page after the last one is then the page
+        // the row starts with. While that page's own cell is still fully
+        // clipped, paint it in the peek slot instead: one element, one visual,
+        // so the preview costs no second copy and no second tab stop.
+        let gap = if self.peek > px(0.) {
+            spec.slide_gap
+        } else {
+            px(0.)
+        };
+        let row_edge = offset + (slide_width + gap) * count as f32;
+        let wrapped = (self.circular
+            && count > 1
+            && self.peek > px(0.)
+            && row_edge < viewport
+            && offset + slide_width <= px(0.))
+        .then(|| ordered.remove(0));
+        if wrapped.is_some() {
+            // The moved page leaves its slot behind, or every cell after it
+            // would shift one gap towards the left.
+            row = row.child(div().flex_none().w(slide_width).h_full());
+        }
+        let shift = usize::from(wrapped.is_some());
         for (position, slide) in ordered.into_iter().enumerate() {
-            let index = (rotation + position) % count;
+            let index = (rotation + position + shift) % count;
             let handle = slides.get(index).cloned();
             let mut cell = div().flex_none().w(slide_width).h_full().child(slide);
             if let Some(handle) = handle.as_ref() {
@@ -519,6 +542,21 @@ impl RenderOnce for Carousel {
             } else {
                 // Mounted for the track to slide, but not reachable: no tab stop,
                 // no hit box, no accessibility node.
+                row = row.child(Inert::new(cell));
+            }
+        }
+        if let Some(slide) = wrapped {
+            // The page keeps whatever reach it had in its own slot: the current
+            // page stays the current page, every other one stays inert.
+            let index = rotation;
+            let handle = slides.get(index).cloned();
+            let mut cell = div().flex_none().w(slide_width).h_full().child(slide);
+            if let Some(handle) = handle.as_ref() {
+                cell = cell.track_focus(handle);
+            }
+            if index == current {
+                row = row.child(cell);
+            } else {
                 row = row.child(Inert::new(cell));
             }
         }

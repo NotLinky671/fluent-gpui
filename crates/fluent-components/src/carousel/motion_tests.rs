@@ -656,3 +656,191 @@ fn a_marker_uses_the_shorter_path_even_away_from_the_seam(cx: &mut TestAppContex
     frame(cx, handle, spec::DURATION_SLIDE / 2);
     assert!((left_of(cx, handle, 4) - 4.0).abs() < 1.0);
 }
+
+/// Leftmost painted edge of a slide in a frame captured by [`draw_once`].
+fn left_in(painted: &[(usize, f32)], slide: usize) -> f32 {
+    painted
+        .iter()
+        .filter(|(painted, _)| *painted == slide)
+        .map(|(_, x)| *x)
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// Asserts two slides are painted side by side, `spacing` apart: a peek layout
+/// keeps the gap between pages, so the seam is narrower than the stage.
+fn assert_edge_to_edge(
+    cx: &mut TestAppContext,
+    handle: WindowHandle<Probe>,
+    left: usize,
+    right: usize,
+    spacing: f32,
+) {
+    let left_edge = left_of(cx, handle, left);
+    let right_edge = left_of(cx, handle, right);
+    assert!(
+        left_edge.is_finite() && right_edge.is_finite(),
+        "both slides are on screen: {left} at {left_edge}, {right} at {right_edge}"
+    );
+    assert!(
+        (right_edge - (left_edge + spacing)).abs() < 1.5,
+        "the slides stay edge to edge: {right} at {right_edge}, {left} ends at {}",
+        left_edge + spacing
+    );
+}
+
+#[gpui::test]
+fn a_two_slide_wrap_backwards_keeps_the_peek_on_the_first_frame(cx: &mut TestAppContext) {
+    // Two pages and a 24px peek: at rest the second page shows through on the
+    // right. Stepping back crosses the seam, and the frame where the row has
+    // not moved yet still has to show that preview.
+    let (handle, requests) = open_with(cx, Some(0), None, 2, px(24.));
+    let first = left_of(cx, handle, 0);
+    let preview = left_of(cx, handle, 1);
+    assert!(
+        (first - 4.0).abs() < 1.0 && (preview - 340.0).abs() < 1.0,
+        "rest layout: 0 at {first}, 1 at {preview}"
+    );
+
+    let back = prev_chevron(cx, handle);
+    click(cx, handle, back);
+    assert_eq!(*requests.borrow(), vec![1], "one request, backwards");
+
+    show(cx, handle, 1);
+    draw(cx, handle);
+    let moved_first = left_of(cx, handle, 0);
+    let moved_preview = left_of(cx, handle, 1);
+    assert!(
+        (moved_first - first).abs() < 1.0,
+        "the page stays put on the first frame: {moved_first} against {first}"
+    );
+    assert!(
+        (moved_preview - preview).abs() < 1.0,
+        "the peek is still there on the first frame: {moved_preview} against {preview}"
+    );
+
+    // Half way the target enters from the left, edge to edge with the page it
+    // is pushing out.
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    assert!(
+        left_of(cx, handle, 1) < first - 1.0,
+        "the target comes in from the left: {}",
+        left_of(cx, handle, 1)
+    );
+    assert_edge_to_edge(cx, handle, 1, 0, 336.0);
+
+    frame(
+        cx,
+        handle,
+        spec::DURATION_SLIDE / 2 + Duration::from_millis(20),
+    );
+    assert!(
+        (left_of(cx, handle, 1) - 4.0).abs() < 1.0,
+        "the target lands flush: {}",
+        left_of(cx, handle, 1)
+    );
+}
+
+#[gpui::test]
+fn a_forward_wrap_keeps_the_successor_preview_before_the_landing_frame(cx: &mut TestAppContext) {
+    // Six pages, stepping from the last to the second one the short way: the
+    // page after the target belongs to the row for the whole trip, not just
+    // once the row has landed.
+    let (handle, _) = open_with(cx, Some(5), None, 6, px(24.));
+    show(cx, handle, 1);
+    draw(cx, handle);
+    assert!(
+        (left_of(cx, handle, 5) - 4.0).abs() < 1.0,
+        "the page being left is still in place on the first frame: {}",
+        left_of(cx, handle, 5)
+    );
+    assert!(
+        (left_of(cx, handle, 0) - 340.0).abs() < 1.0,
+        "the next page waits in the peek: {}",
+        left_of(cx, handle, 0)
+    );
+
+    // 20ms earlier the successor is just inside the right edge, on its way in
+    // with the row: it is at its own place in the order, not parked in a slot.
+    cx.executor()
+        .advance_clock(spec::DURATION_SLIDE - Duration::from_millis(20));
+    let entering = draw_once(cx, handle);
+    let moving = left_in(&entering, 2);
+    assert!(
+        moving > 340.5 && moving < 360.0,
+        "the successor travels in with the row: {moving} in {entering:?}"
+    );
+
+    cx.executor().advance_clock(Duration::from_millis(19));
+    let painted = draw_once(cx, handle);
+    let target = left_in(&painted, 1);
+    let successor = left_in(&painted, 2);
+    assert!(
+        (target - 4.0).abs() < 2.0,
+        "the target is nearly home at 299ms: {target} in {painted:?}"
+    );
+    assert!(
+        (successor - 340.0).abs() < 2.0,
+        "the successor keeps its preview at 299ms: {successor} in {painted:?}"
+    );
+
+    cx.executor().advance_clock(Duration::from_millis(1));
+    let landed = draw_once(cx, handle);
+    assert!(
+        (left_in(&landed, 1) - 4.0).abs() < 1.0 && (left_in(&landed, 2) - 340.0).abs() < 1.0,
+        "the landing frame matches: {landed:?}"
+    );
+}
+
+#[gpui::test]
+fn a_two_slide_wrap_forward_brings_the_preview_back_before_the_landing_frame(
+    cx: &mut TestAppContext,
+) {
+    // The mirror of the backwards case: stepping on from the second page leaves
+    // the first one behind, and the preview at the right edge has to be back on
+    // screen before the row lands rather than appearing with the landing frame.
+    let (handle, requests) = open_with(cx, Some(1), None, 2, px(24.));
+    assert!(
+        (left_of(cx, handle, 1) - 4.0).abs() < 1.0,
+        "second page at rest: {}",
+        left_of(cx, handle, 1)
+    );
+    assert!(
+        (left_of(cx, handle, 0) - 340.0).abs() < 1.0,
+        "the wrapped page shows through at rest: {}",
+        left_of(cx, handle, 0)
+    );
+
+    let next = next_chevron(cx, handle);
+    click(cx, handle, next);
+    assert_eq!(*requests.borrow(), vec![0], "one request, forwards");
+
+    show(cx, handle, 0);
+    draw(cx, handle);
+    assert!(
+        (left_of(cx, handle, 1) - 4.0).abs() < 1.0 && (left_of(cx, handle, 0) - 340.0).abs() < 1.0,
+        "the first frame matches the one before it: 1 at {}, 0 at {}",
+        left_of(cx, handle, 1),
+        left_of(cx, handle, 0)
+    );
+
+    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    assert_edge_to_edge(cx, handle, 1, 0, 336.0);
+
+    // 20ms before the landing frame the page that just left is already coming
+    // back into view on the right.
+    cx.executor()
+        .advance_clock(spec::DURATION_SLIDE - Duration::from_millis(20));
+    let painted = draw_once(cx, handle);
+    let preview = left_in(&painted, 1);
+    assert!(
+        preview.is_finite() && preview < 360.0,
+        "the preview is on screen before the landing frame: {preview} in {painted:?}"
+    );
+
+    cx.executor().advance_clock(Duration::from_millis(20));
+    let landed = draw_once(cx, handle);
+    assert!(
+        (left_in(&landed, 1) - 340.0).abs() < 1.0,
+        "the landing frame puts the preview back at 340: {landed:?}"
+    );
+}

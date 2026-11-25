@@ -954,3 +954,43 @@ fn disabled_chevrons_cannot_emit_requests_from_the_keyboard(cx: &mut TestAppCont
     press(cx, handle, "space");
     assert!(requests.borrow().is_empty());
 }
+
+#[gpui::test]
+fn the_wrapped_preview_adds_no_stop_and_no_node(cx: &mut TestAppContext) {
+    // A two-slide peeked carousel sitting on its second page paints the page
+    // that has left the stage in the preview slot. That preview is the same
+    // element moved, not a copy, so the keyboard ring and the accessibility
+    // tree have to look exactly like the same carousel without a peek.
+    let look = |cx: &mut TestAppContext, peek: f32| {
+        let (handle, ..) = open(
+            cx,
+            Look {
+                count: 2,
+                index: Some(1),
+                peek,
+                deferred_button: true,
+                ..Look::default()
+            },
+        );
+        cx.enable_accessibility();
+        draw(cx, handle);
+        let mut labels = a11y_labels(cx, handle);
+        labels.sort();
+        let start = focused(cx, handle).expect("the page starts with focus");
+        let mut stops = 0;
+        for _ in 0..8 {
+            press(cx, handle, "tab");
+            let stop = focused(cx, handle).expect("tab lands on a stop");
+            if stop == start {
+                break;
+            }
+            stops += 1;
+        }
+        (stops, labels)
+    };
+
+    let (plain_stops, plain_labels) = look(cx, 0.0);
+    let (peeked_stops, peeked_labels) = look(cx, 24.0);
+    assert_eq!(peeked_stops, plain_stops, "the preview adds no tab stop");
+    assert_eq!(peeked_labels, plain_labels, "the preview adds no a11y node");
+}

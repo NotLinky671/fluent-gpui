@@ -44,6 +44,10 @@
   分页标记和直接设置索引使用最短路线，距离相等时按索引顺序滑行。非循环时按索引顺序滑行。
 - 跨越首尾时旋转行，让所经页面在同一段行内连续排列。幻灯片使用调用方提供的单个 `AnyElement`，
   每张只绘制一次。落位帧立即恢复静止页序，当前页对齐舞台左缘，存在后继页时同帧恢复 `peek`。
+- `peek` 布局下的行可能比舞台短，行尾之后那一页在行程里本该露在右侧，却没有自己的格子。
+  这时把页序首格（它已完全被裁在左侧）挪到行末作预览槽，原位置留一个同宽占位。幻灯片仍是调用方的
+  同一个 `AnyElement`，一帧只画一次；预览格沿用该页原有的可达性——当前页仍是当前页，其余仍包在 `Inert` 里，
+  因此不添 Tab 停靠点、指针目标或无障碍节点。
 - 窄窗口里标记区让出箭头与开关占用的宽度，自身变成横向滚动（`overflow_x_scroll` + `TrackScroll`），
   索引或滚动布局变化时调用 `scroll_to_item`，GPUI 在 prepaint 更新当前滚动视口后处理请求，初始选中的
   末尾缩略图也能在首次滚动布局中显示并点击。
@@ -90,11 +94,12 @@
 | --- | --- |
 | `cargo test -p fluent-core --lib spec::carousel` | 12 条：尺寸表、步进位宽、缩略图尺寸、偏移与 `peek`、品牌色、透明度阶、两档偏移之间的插值、减速曲线与 300ms 档位 |
 | `cargo test -p fluent-components --lib carousel::tests` | 8 条：step 宽度、点击 step、受控只上报、chevron 一次一张、方向键、自动播放默认暂停、缩略图取代 steps、a11y 发布 |
-| `cargo test -p fluent-components --lib carousel::review_tests` | 隐藏页与延迟绘制、Tab 顺序和焦点交接、受控索引与计时生命周期、键盘暂停入口和禁用箭头、窄窗口初始缩略图、`peek` 定位和默认索引。这一组开启减少动效：它们量的是静止布局，而推进到滑行结束的时钟跳跃会顺带触发自动播放的计时 |
-| `cargo test -p fluent-components --lib carousel::motion_tests` | 受控请求、重绘时序、减少动效、普通滑行与最短环路、落位帧 peek、动画中页数变化、两页箭头方向和单页箭头禁用 |
+| `cargo test -p fluent-components --lib carousel::review_tests` | 隐藏页与延迟绘制、Tab 顺序和焦点交接、受控索引与计时生命周期、键盘暂停入口和禁用箭头、窄窗口初始缩略图、`peek` 定位和默认索引、预览槽不添 Tab 停靠点与无障碍节点。这一组开启减少动效：它们量的是静止布局，而推进到滑行结束的时钟跳跃会顺带触发自动播放的计时 |
+| `cargo test -p fluent-components --lib carousel::motion_tests` | 受控请求、重绘时序、减少动效、普通滑行与最短环路、落位帧 peek、动画中页数变化、两页箭头方向、单页箭头禁用，以及两处环绕预览的逐帧几何（反向首帧保住 `peek`、前向落位前一帧保住后继页、前向落位后露出前页预览） |
 | `cargo test -p fluent-gallery --features screenshot --test baselines` | `light-carousel-steps.png`、`light-carousel-gallery.png` |
 
 滑行的取舍、破坏矩阵与未验证项见 [Carousel 滑行验证](../validation/carousel-motion-2026-11-24.md)，
 首尾循环那一轮见 [Carousel 首尾循环验证](../validation/carousel-wrap-2026-11-24.md)，
 隐藏页与焦点那一轮见 [Carousel 审核修复](../validation/carousel-review-2026-11-24.md)。
 本轮循环边界修复见 [Carousel 循环滑行修复验证](../validation/carousel-wrap-repair-2026-11-24.md)。
+预览槽那一轮见 [Carousel 环绕预览验证](../validation/carousel-wrap-preview-2026-11-25.md)。
