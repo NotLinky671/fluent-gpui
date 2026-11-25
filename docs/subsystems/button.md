@@ -65,10 +65,9 @@ Fluent 2 的 Button 页把按钮分成四类：单一动作的 `Button`、带两
 `…_brand_pressed`，其余外观直接等于 `hover.foreground` / `pressed.foreground`——所以
 "是否需要单独染色"是 spec 的一个结论（两字段与文字色是否相同），不是组件里的外观分支。
 
-组件只在需要时给图标显式 `.color()`，并用 `motion::state_color` 过渡，与标签色的淡入同拍；
-禁用态优先取 `disabled.foreground`。不需要染色的外观完全不设色，图标继续从
-`window.text_style().color` 继承。这与上游的 `!important` 优先级等价，代价是 subtle 按钮上
-调用方对文字颜色的覆盖不会传到图标（上游同样忽略）。
+组件用 `motion::state_color` 过渡 subtle 图标的颜色。悬停和按下时用对应的品牌色；
+静止和禁用时，优先用调用方覆盖的文字颜色，否则用当前状态的 spec 前景色。
+其他外观直接从 `window.text_style().color` 继承。
 
 回归：spec 侧 `only_a_subtle_button_brands_its_icon` 固定两种取值关系，窗口侧
 `button::icon_brand_tests` 量出静止/悬停/按下三次绘制的精灵颜色，并用 secondary 作对照，

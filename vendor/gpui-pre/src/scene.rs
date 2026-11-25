@@ -148,6 +148,38 @@ impl Scene {
         }
     }
 
+    pub(crate) fn replay_clipped(
+        &mut self,
+        source: &Scene,
+        offset: Point<ScaledPixels>,
+        clip: Bounds<ScaledPixels>,
+    ) {
+        if clip.is_empty() {
+            return;
+        }
+        let mut layers = Vec::new();
+        for operation in &source.paint_operations {
+            match operation {
+                PaintOperation::Primitive(primitive) => {
+                    self.insert_primitive(primitive.clone().translated_and_clipped(offset, clip));
+                }
+                PaintOperation::StartLayer(bounds) => {
+                    let bounds = (*bounds + offset).intersect(&clip);
+                    let visible = !bounds.is_empty();
+                    if visible {
+                        self.push_layer(bounds);
+                    }
+                    layers.push(visible);
+                }
+                PaintOperation::EndLayer => {
+                    if layers.pop().expect("paint layers are balanced") {
+                        self.pop_layer();
+                    }
+                }
+            }
+        }
+    }
+
     pub fn finish(&mut self) {
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
@@ -232,6 +264,46 @@ pub enum Primitive {
 
 #[expect(missing_docs)]
 impl Primitive {
+    fn translated_and_clipped(
+        mut self,
+        offset: Point<ScaledPixels>,
+        clip: Bounds<ScaledPixels>,
+    ) -> Self {
+        let translate = TransformationMatrix::unit().translate(offset);
+        let untranslate = TransformationMatrix::unit().translate(Point::default() - offset);
+        let (bounds, mask) = match &mut self {
+            Primitive::Shadow(shadow) => {
+                shadow.element_bounds.origin += offset;
+                (&mut shadow.bounds, &mut shadow.content_mask)
+            }
+            Primitive::Quad(quad) => (&mut quad.bounds, &mut quad.content_mask),
+            Primitive::Path(path) => {
+                for vertex in &mut path.vertices {
+                    vertex.xy_position += offset;
+                }
+                (&mut path.bounds, &mut path.content_mask)
+            }
+            Primitive::Underline(underline) => (&mut underline.bounds, &mut underline.content_mask),
+            Primitive::MonochromeSprite(sprite) => {
+                sprite.transformation = translate
+                    .compose(sprite.transformation)
+                    .compose(untranslate);
+                (&mut sprite.bounds, &mut sprite.content_mask)
+            }
+            Primitive::SubpixelSprite(sprite) => {
+                sprite.transformation = translate
+                    .compose(sprite.transformation)
+                    .compose(untranslate);
+                (&mut sprite.bounds, &mut sprite.content_mask)
+            }
+            Primitive::PolychromeSprite(sprite) => (&mut sprite.bounds, &mut sprite.content_mask),
+            Primitive::Surface(surface) => (&mut surface.bounds, &mut surface.content_mask),
+        };
+        bounds.origin += offset;
+        mask.bounds = (mask.bounds + offset).intersect(&clip);
+        self
+    }
+
     pub fn bounds(&self) -> &Bounds<ScaledPixels> {
         match self {
             Primitive::Shadow(shadow) => &shadow.bounds,

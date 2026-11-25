@@ -21,18 +21,21 @@ const ON_BUTTON: (f32, f32) = (36.0, 36.0);
 
 struct View {
     appearance: ButtonAppearance,
+    foreground: Option<gpui::Hsla>,
+    disabled: bool,
 }
 
 impl Render for View {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        FluentRoot::new().child(
-            div().size_full().p(px(20.)).child(
-                Button::new("icon-probe")
-                    .appearance(self.appearance)
-                    .icon(FluentIcon::Add)
-                    .icon_only(),
-            ),
-        )
+        let mut button = Button::new("icon-probe")
+            .appearance(self.appearance)
+            .disabled(self.disabled)
+            .icon(FluentIcon::Add)
+            .icon_only();
+        if let Some(foreground) = self.foreground {
+            button = button.text_color(foreground);
+        }
+        FluentRoot::new().child(div().size_full().p(px(20.)).child(button))
     }
 }
 
@@ -41,7 +44,11 @@ fn open(cx: &mut TestAppContext, appearance: ButtonAppearance) -> WindowHandle<V
     cx.update(|cx| {
         *fluent_theme::FluentTheme::global_mut(cx) = fluent_theme::FluentTheme::web_light()
     });
-    let handle = cx.open_window(size(px(240.), px(160.)), |_, _| View { appearance });
+    let handle = cx.open_window(size(px(240.), px(160.)), |_, _| View {
+        appearance,
+        foreground: None,
+        disabled: false,
+    });
     cx.run_until_parked();
     settle(cx, handle);
     handle
@@ -143,6 +150,61 @@ fn a_subtle_icon_turns_brand_coloured_while_the_pointer_is_on_it(cx: &mut TestAp
         ),
         "holding the button must paint the brand pressed colour"
     );
+}
+
+#[gpui::test]
+fn a_subtle_icon_inherits_the_caller_foreground_outside_active_states(cx: &mut TestAppContext) {
+    let handle = open(cx, ButtonAppearance::Subtle);
+    let foreground = gpui::rgb(0xff0000).into();
+    handle
+        .update(cx, |view, _, cx| {
+            view.foreground = Some(foreground);
+            cx.notify();
+        })
+        .unwrap();
+    settle(cx, handle);
+    assert!(same_colour(icon_colour(cx, handle), foreground));
+
+    let tokens = fluent_theme::FluentTheme::web_light().tokens().color;
+    move_pointer(cx, handle);
+    assert!(same_colour(
+        icon_colour(cx, handle),
+        tokens.neutral_foreground_2_brand_hover
+    ));
+
+    cx.update_window(handle.into(), |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: point(px(5.), px(5.)),
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    settle(cx, handle);
+    let exited = icon_colour(cx, handle);
+    assert!(
+        same_colour(exited, foreground),
+        "the unhovered icon fades back: {exited:?}"
+    );
+
+    move_pointer(cx, handle);
+    hold_pointer_down(cx, handle);
+    assert!(same_colour(
+        icon_colour(cx, handle),
+        tokens.neutral_foreground_2_brand_pressed
+    ));
+
+    handle
+        .update(cx, |view, _, cx| {
+            view.disabled = true;
+            cx.notify();
+        })
+        .unwrap();
+    settle(cx, handle);
+    assert!(same_colour(icon_colour(cx, handle), foreground));
 }
 
 #[gpui::test]

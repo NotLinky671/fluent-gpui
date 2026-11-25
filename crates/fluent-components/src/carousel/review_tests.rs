@@ -437,6 +437,49 @@ fn a_slide_off_screen_leaves_the_interaction_order(cx: &mut TestAppContext) {
     assert_eq!(*requests.borrow(), Vec::<usize>::new());
 }
 
+#[gpui::test]
+fn a_wrapped_preview_of_the_incoming_slide_is_inert(cx: &mut TestAppContext) {
+    let (handle, requests, inner, _, outside) = open(
+        cx,
+        Look {
+            index: Some(0),
+            count: 2,
+            peek: 24.0,
+            ..Look::default()
+        },
+    );
+    cx.enable_accessibility();
+    cx.update(|cx| cx.set_reduce_motion(false));
+    draw(cx, handle);
+    let preview = point(px(345.), px(20.));
+    click(cx, handle, preview);
+    assert_eq!(inner.borrow()[1], 0);
+
+    let previous = sprite_centres(cx, handle)[0];
+    click(cx, handle, previous);
+    assert_eq!(*requests.borrow(), vec![1]);
+    handle
+        .update(cx, |probe, _, cx| {
+            probe.look.index = Some(1);
+            cx.notify();
+        })
+        .unwrap();
+    draw(cx, handle);
+    let labels = a11y_labels(cx, handle);
+    assert!(!labels.iter().any(|label| label == "Inner 1"), "{labels:?}");
+    press(cx, handle, "tab");
+    cx.update_window(handle.into(), |_, window, _| {
+        assert!(outside.is_focused(window))
+    })
+    .unwrap();
+    click(cx, handle, preview);
+    assert_eq!(inner.borrow()[1], 0);
+
+    tick(cx, handle, spec::DURATION_SLIDE);
+    click(cx, handle, point(px(20.), px(20.)));
+    assert_eq!(inner.borrow()[1], 1, "the landed slide accepts clicks");
+}
+
 /// Tabbing from the page reaches the visible slide, the navigation, then leaves;
 /// the hidden slides' buttons are never stops.
 #[gpui::test]

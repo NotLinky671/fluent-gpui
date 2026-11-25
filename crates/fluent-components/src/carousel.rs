@@ -34,12 +34,80 @@ use fluent_core::gpui_compat::{
 };
 use fluent_core::spec::carousel as spec;
 use fluent_theme::FluentTheme;
-use gpui::{AsyncWindowContext, FocusHandle, KeyDownEvent, ScrollHandle, Task};
+use gpui::{
+    AsyncWindowContext, Bounds, Element, FocusHandle, GlobalElementId, InspectorElementId,
+    KeyDownEvent, LayoutId, ScrollHandle, Task, point,
+};
 
 use crate::inert::Inert;
 use crate::{Button, ButtonAppearance, ButtonShape, FluentIcon, interaction};
 
 pub use fluent_core::spec::carousel::{CarouselLayout, CarouselNavAppearance, CarouselNavType};
+
+/// Draws a cell once and paints its wrapped peek from the same scene geometry.
+struct PeekCopy {
+    cell: AnyElement,
+    offset: Pixels,
+}
+
+impl IntoElement for PeekCopy {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for PeekCopy {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        (self.cell.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        window.prepaint_with_copy(|window| self.cell.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let offset = point(self.offset, px(0.));
+        window.paint_with_copy(offset, bounds + offset, |window| {
+            self.cell.paint(window, cx)
+        });
+    }
+}
 
 /// Called with the index the carousel wants to show, once a step, a chevron or
 /// an arrow key asks for it.
@@ -507,58 +575,45 @@ impl RenderOnce for Carousel {
         let slides = track.read(cx).slides.clone();
         let mut ordered: Vec<AnyElement> = self.slides.into_iter().collect();
         ordered.rotate_left(rotation);
-        // A peeked layout leaves the row shorter than the stage when there are
-        // only a few slides, and the page after the last one is then the page
-        // the row starts with. While that page's own cell is still fully
-        // clipped, paint it in the peek slot instead: one element, one visual,
-        // so the preview costs no second copy and no second tab stop.
         let gap = if self.peek > px(0.) {
             spec.slide_gap
         } else {
             px(0.)
         };
-        let row_edge = offset + (slide_width + gap) * count as f32;
-        let wrapped = (self.circular
-            && count > 1
-            && self.peek > px(0.)
-            && row_edge < viewport
-            && offset + slide_width <= px(0.))
-        .then(|| ordered.remove(0));
-        if wrapped.is_some() {
-            // The moved page leaves its slot behind, or every cell after it
-            // would shift one gap towards the left.
+        let wrap_offset = (slide_width + gap) * count as f32;
+        let show_wrap =
+            self.circular && count > 1 && self.peek > px(0.) && offset + wrap_offset < viewport;
+        let relocated = (show_wrap && offset + slide_width <= px(0.)).then(|| ordered.remove(0));
+        if relocated.is_some() {
+            // Keep the original cell's space and gap in the track.
             row = row.child(div().flex_none().w(slide_width).h_full());
         }
-        let shift = usize::from(wrapped.is_some());
+        let shift = usize::from(relocated.is_some());
         for (position, slide) in ordered.into_iter().enumerate() {
             let index = (rotation + position + shift) % count;
-            let handle = slides.get(index).cloned();
             let mut cell = div().flex_none().w(slide_width).h_full().child(slide);
-            if let Some(handle) = handle.as_ref() {
+            if let Some(handle) = slides.get(index) {
                 cell = cell.track_focus(handle);
             }
-            if index == current {
-                row = row.child(cell);
+            let cell = if index == current {
+                cell.into_any_element()
             } else {
-                // Mounted for the track to slide, but not reachable: no tab stop,
-                // no hit box, no accessibility node.
-                row = row.child(Inert::new(cell));
+                Inert::new(cell).into_any_element()
+            };
+            if show_wrap && position == 0 && relocated.is_none() {
+                // The cell is visible at both edges during this part of the trip.
+                row = row.child(PeekCopy {
+                    cell,
+                    offset: wrap_offset,
+                });
+            } else {
+                row = row.child(cell);
             }
         }
-        if let Some(slide) = wrapped {
-            // The page keeps whatever reach it had in its own slot: the current
-            // page stays the current page, every other one stays inert.
-            let index = rotation;
-            let handle = slides.get(index).cloned();
-            let mut cell = div().flex_none().w(slide_width).h_full().child(slide);
-            if let Some(handle) = handle.as_ref() {
-                cell = cell.track_focus(handle);
-            }
-            if index == current {
-                row = row.child(cell);
-            } else {
-                row = row.child(Inert::new(cell));
-            }
+        if let Some(slide) = relocated {
+            row = row.child(Inert::new(
+                div().flex_none().w(slide_width).h_full().child(slide),
+            ));
         }
 
         let stage = div()

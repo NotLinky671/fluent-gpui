@@ -29,6 +29,7 @@ const SLIDES: [Hsla; 6] = [
 /// Width of the carousel inside the test window (the page pads it by 4 on each
 /// side), which is also how far one slide has to travel.
 const STAGE: f32 = 360.0;
+const PREVIEW_ICON_COLOUR: Hsla = gpui::hsla(0.13, 0.99, 0.53, 1.0);
 
 struct Probe {
     index: Option<usize>,
@@ -52,8 +53,12 @@ impl Render for Probe {
         if let Some(index) = self.index {
             carousel = carousel.index(index);
         }
-        for colour in SLIDES.into_iter().take(self.count) {
-            carousel = carousel.slide(div().size_full().bg(colour));
+        for (index, colour) in SLIDES.into_iter().take(self.count).enumerate() {
+            let mut slide = div().size_full().bg(colour);
+            if index == 1 && self.peek == px(100.) {
+                slide = slide.child(crate::Icon::new(FluentIcon::Add).color(PREVIEW_ICON_COLOUR));
+            }
+            carousel = carousel.slide(slide);
         }
         FluentRoot::new().child(
             div()
@@ -184,6 +189,9 @@ fn sprite_centres(
     cx.update_window(handle.into(), |_, window, _| {
         let scale = window.scale_factor();
         for sprite in window.painted_monochrome_sprites() {
+            if same_colour(sprite.color, PREVIEW_ICON_COLOUR) {
+                continue;
+            }
             out.push(point(
                 px((sprite.bounds.origin.x.0 + sprite.bounds.size.width.0 / 2.0) / scale),
                 px((sprite.bounds.origin.y.0 + sprite.bounds.size.height.0 / 2.0) / scale),
@@ -738,6 +746,47 @@ fn a_two_slide_wrap_backwards_keeps_the_peek_on_the_first_frame(cx: &mut TestApp
         "the target lands flush: {}",
         left_of(cx, handle, 1)
     );
+}
+
+#[gpui::test]
+fn a_wide_peek_survives_while_the_wrapped_slide_enters_on_the_left(cx: &mut TestAppContext) {
+    let (handle, _) = open_with(cx, Some(0), None, 2, px(100.));
+    let back = prev_chevron(cx, handle);
+    click(cx, handle, back);
+    show(cx, handle, 1);
+    draw_once(cx, handle);
+    cx.executor().advance_clock(Duration::from_millis(2));
+    let painted = draw_once(cx, handle);
+
+    assert!((left_in(&painted, 0) - 28.0).abs() < 2.0, "{painted:?}");
+    cx.update_window(handle.into(), |_, window, _| {
+        let scale = window.scale_factor();
+        let mut pieces = window
+            .painted_quads()
+            .iter()
+            .filter(|quad| quad.background.as_solid().and_then(slide_colour) == Some(1))
+            .map(|quad| quad.bounds.intersect(&quad.content_mask.bounds))
+            .collect::<Vec<_>>();
+        pieces.sort_by(|a, b| a.origin.x.0.total_cmp(&b.origin.x.0));
+        assert_eq!(
+            pieces.len(),
+            2,
+            "the incoming page shows at both edges: {pieces:?}"
+        );
+        let left = &pieces[0];
+        let right = &pieces[1];
+        assert!((left.origin.x.0 / scale - 4.0).abs() < 1.0 && left.size.width.0 > 0.0);
+        assert!((right.origin.x.0 / scale - 288.0).abs() < 2.0, "{right:?}");
+        assert!(((right.origin.x.0 + right.size.width.0) / scale - 364.0).abs() < 1.0);
+
+        let sprites = window.painted_monochrome_sprites();
+        let preview_icon = sprites
+            .iter()
+            .find(|sprite| same_colour(sprite.color, PREVIEW_ICON_COLOUR))
+            .expect("the preview draws the icon clipped out of the source position");
+        assert!((288.0..310.0).contains(&(preview_icon.bounds.origin.x.0 / scale)));
+    })
+    .unwrap();
 }
 
 #[gpui::test]

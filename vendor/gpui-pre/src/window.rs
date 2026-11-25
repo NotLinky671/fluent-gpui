@@ -1303,6 +1303,7 @@ pub struct Window {
     focus_enabled: bool,
     /// Nesting depth of subtrees painted with [`Window::with_inert`].
     inert_depth: usize,
+    pub(crate) paint_copy_active: bool,
     /// Incremented every time focus moves. Used to invalidate a
     /// pending keyboard activation state when focus changes.
     pub(crate) focus_generation: u64,
@@ -2210,6 +2211,7 @@ impl Window {
             focus: None,
             focus_enabled: true,
             inert_depth: 0,
+            paint_copy_active: false,
             focus_generation: 0,
             pending_input: None,
             pending_modifier: ModifierState::default(),
@@ -4294,6 +4296,59 @@ impl Window {
         } else {
             f(self)
         }
+    }
+
+    /// Runs prepaint for a subtree whose paint will be copied by
+    /// [`Self::paint_with_copy`]. This keeps view caches from retaining ranges
+    /// into the temporary scene used for the copy.
+    #[doc(hidden)]
+    pub fn prepaint_with_copy<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.invalidator.debug_assert_prepaint();
+        let previous = mem::replace(&mut self.paint_copy_active, true);
+        let result = f(self);
+        self.paint_copy_active = previous;
+        result
+    }
+
+    /// Paints a subtree at its layout position and also replays its scene
+    /// geometry at `offset`, clipped to `copy_bounds` and the parent mask.
+    /// The copy does not register input or accessibility, and does not copy
+    /// deferred elements. Pair with [`Self::prepaint_with_copy`].
+    #[doc(hidden)]
+    pub fn paint_with_copy(
+        &mut self,
+        offset: Point<Pixels>,
+        copy_bounds: Bounds<Pixels>,
+        paint: impl FnOnce(&mut Self),
+    ) {
+        self.invalidator.debug_assert_paint();
+        let original = self.content_mask().bounds;
+        let copy = original.intersect(&copy_bounds);
+        if copy.is_empty() {
+            paint(self);
+            return;
+        }
+
+        // Paint into an expanded source mask so the part visible only in the
+        // translated copy survives culling. Child overflow masks still apply.
+        self.content_mask_stack.push(ContentMask {
+            bounds: original.union(&(copy - offset)),
+        });
+        let scene = mem::take(&mut self.next_frame.scene);
+        paint(self);
+        let captured = mem::replace(&mut self.next_frame.scene, scene);
+        self.content_mask_stack.pop();
+
+        let original = self.cover_bounds(original);
+        let copy = self.cover_bounds(copy);
+        let scale = self.scale_factor();
+        let offset = offset.map(|value| ScaledPixels((value.scale(scale).0).round()));
+        self.next_frame
+            .scene
+            .replay_clipped(&captured, Point::default(), original);
+        self.next_frame
+            .scene
+            .replay_clipped(&captured, offset, copy);
     }
 
     /// Updates the global element offset relative to the current offset. This is used to implement
