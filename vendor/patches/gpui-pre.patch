@@ -187,6 +187,33 @@
  [dependencies.accesskit]
  version = "0.24.0"
  features = ["enumn"]
+--- a/gpui-pre/README.md
++++ b/gpui-pre/README.md
+@@ -2,6 +2,24 @@
+ 
+ GPUI is a hybrid immediate and retained mode, GPU accelerated, UI framework
+ for Rust, designed to support a wide variety of applications.
++
++## Local identity extension
++
++This vendored snapshot provides `Window::automatic_element_id(namespace)` for
++presentation components without an application-owned id. `Drawable` records its
++structural position during layout and restores it during prepaint and paint,
++including cached views that rebuild during prepaint. The frame resets only the
++root position; sibling cache hits do not change another element's identity.
++Names and bounds do not participate. Existing explicit element IDs retain their
++semantics; callers must provide those for data that moves through insertion or
++reordering. Regression coverage lives in
++[the component identity tests](../../crates/fluent-components/src/identity/tests.rs).
++
++## Local paint assertions
++
++With `test-support`, `Window::painted_shadows()` exposes the last rendered frame's
++shadow primitives alongside the existing quad and sprite accessors. Component
++tests can check inset focus rings without adding layout borders or requiring a GPU.
+ 
+ ## Getting Started
+ 
 --- a/gpui-pre/src/app/test_context.rs
 +++ b/gpui-pre/src/app/test_context.rs
 @@ -195,6 +195,29 @@
@@ -219,6 +246,114 @@
      }
  
      /// Skip all drawing operations for the duration of this test.
+--- a/gpui-pre/src/element.rs
++++ b/gpui-pre/src/element.rs
+@@ -317,6 +317,7 @@
+     /// The drawn element.
+     pub element: E,
+     phase: ElementDrawPhase<E::RequestLayoutState, E::PrepaintState>,
++    position: (u64, u64),
+ }
+ 
+ #[derive(Default)]
+@@ -353,12 +354,14 @@
+         Drawable {
+             element,
+             phase: ElementDrawPhase::Start,
++            position: (0, 0),
+         }
+     }
+ 
+     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> LayoutId {
+         match mem::take(&mut self.phase) {
+             ElementDrawPhase::Start => {
++                self.position = window.next_element_position();
+                 let global_id = self
+                     .element
+                     .id()
+@@ -380,12 +383,15 @@
+                     inspector_id = None;
+                 }
+ 
+-                let (layout_id, request_layout) = self.element.request_layout(
+-                    global_id.as_ref(),
+-                    inspector_id.as_ref(),
+-                    window,
+-                    cx,
+-                );
++                let (layout_id, request_layout) =
++                    window.with_element_position(&mut self.position, |window| {
++                        self.element.request_layout(
++                            global_id.as_ref(),
++                            inspector_id.as_ref(),
++                            window,
++                            cx,
++                        )
++                    });
+ 
+                 if global_id.is_some() {
+                     window.element_id_stack.pop();
+@@ -425,7 +431,7 @@
+ 
+                 let bounds = window.layout_bounds(layout_id);
+                 let mut pushed_a11y_node = false;
+-                if window.a11y.is_active() {
++                if window.a11y.is_active() && !window.is_inert() {
+                     if let Some(global_id) = global_id.as_ref() {
+                         if let Some(role) = self.element.a11y_role() {
+                             let node_id = global_id.accesskit_node_id();
+@@ -463,14 +469,16 @@
+                 }
+ 
+                 let node_id = window.next_frame.dispatch_tree.push_node();
+-                let mut prepaint = self.element.prepaint(
+-                    global_id.as_ref(),
+-                    inspector_id.as_ref(),
+-                    bounds,
+-                    &mut request_layout,
+-                    window,
+-                    cx,
+-                );
++                let mut prepaint = window.with_element_position(&mut self.position, |window| {
++                    self.element.prepaint(
++                        global_id.as_ref(),
++                        inspector_id.as_ref(),
++                        bounds,
++                        &mut request_layout,
++                        window,
++                        cx,
++                    )
++                });
+                 window.next_frame.dispatch_tree.pop_node();
+ 
+                 if pushed_a11y_node {
+@@ -537,15 +545,17 @@
+                 }
+ 
+                 window.next_frame.dispatch_tree.set_active_node(node_id);
+-                self.element.paint(
+-                    global_id.as_ref(),
+-                    inspector_id.as_ref(),
+-                    bounds,
+-                    &mut request_layout,
+-                    &mut prepaint,
+-                    window,
+-                    cx,
+-                );
++                window.with_element_position(&mut self.position, |window| {
++                    self.element.paint(
++                        global_id.as_ref(),
++                        inspector_id.as_ref(),
++                        bounds,
++                        &mut request_layout,
++                        &mut prepaint,
++                        window,
++                        cx,
++                    );
++                });
+ 
+                 if global_id.is_some() {
+                     window.element_id_stack.pop();
 --- a/gpui-pre/src/elements/div.rs
 +++ b/gpui-pre/src/elements/div.rs
 @@ -1482,6 +1482,26 @@
@@ -267,7 +402,18 @@
      }
  
      fn write_a11y_info(&self, node: &mut accesskit::Node) {
-@@ -2175,6 +2202,8 @@
+@@ -2061,10 +2088,6 @@
+             }
+             (child_max - child_min).into()
+         };
+-
+-        if let Some(scroll_handle) = self.interactivity.tracked_scroll_handle.as_ref() {
+-            scroll_handle.scroll_to_active_item();
+-        }
+ 
+         self.interactivity.prepaint(
+             global_id,
+@@ -2175,6 +2198,8 @@
      pub(crate) column_index: Option<usize>,
      pub(crate) row_count: Option<usize>,
      pub(crate) column_count: Option<usize>,
@@ -276,19 +422,108 @@
  }
  
  /// The interactivity struct. Powers all of the general-purpose
-@@ -3650,6 +3679,12 @@
+@@ -2374,7 +2399,9 @@
+             },
+         );
+ 
+-        if let Some(focus_handle) = self.tracked_focus_handle.as_ref() {
++        if let Some(focus_handle) = self.tracked_focus_handle.as_ref()
++            && !window.is_inert()
++        {
+             window.set_focus_handle(focus_handle, cx);
+ 
+             if window.a11y.is_active() {
+@@ -2395,7 +2422,7 @@
+             }
+         }
+ 
+-        if self.report_active_descendant_focus && window.a11y.is_active() {
++        if self.report_active_descendant_focus && window.a11y.is_active() && !window.is_inert() {
+             if let Some(global_id) = global_id {
+                 window
+                     .a11y
+@@ -2438,7 +2465,9 @@
+                     window.with_content_mask(
+                         style.overflow_mask(bounds, window.rem_size()),
+                         |window| {
+-                            let hitbox = if self.should_insert_hitbox(&style, window, cx) {
++                            let hitbox = if !window.is_inert()
++                                && self.should_insert_hitbox(&style, window, cx)
++                            {
+                                 Some(window.insert_hitbox(bounds, self.hitbox_behavior))
+                             } else {
+                                 None
+@@ -2497,14 +2526,6 @@
+ 
+         if let Some(scroll_offset) = self.scroll_offset.as_ref() {
+             let mut scroll_to_bottom = false;
+-            let mut tracked_scroll_handle = self
+-                .tracked_scroll_handle
+-                .as_ref()
+-                .map(|handle| handle.0.borrow_mut());
+-            if let Some(mut scroll_handle_state) = tracked_scroll_handle.as_deref_mut() {
+-                scroll_handle_state.overflow = style.overflow;
+-                scroll_to_bottom = mem::take(&mut scroll_handle_state.scroll_to_bottom);
+-            }
+ 
+             let rem_size = window.rem_size();
+             // Taffy lays the box out with the padding snapped to the device pixel
+@@ -2526,6 +2547,19 @@
+             let scroll_max = Point::from(padded_content_size - bounds.size)
+                 .map(round_to_two_decimals)
+                 .max(&Default::default());
++
++            if let Some(handle) = &self.tracked_scroll_handle {
++                {
++                    let mut state = handle.0.borrow_mut();
++                    state.bounds = bounds;
++                    state.overflow = style.overflow;
++                    state.max_offset = scroll_max;
++                    scroll_to_bottom = mem::take(&mut state.scroll_to_bottom);
++                }
++                // Reveal against this layout, including the first scrollable frame.
++                handle.scroll_to_active_item();
++            }
++
+             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
+             // were removed or the bounds became larger).
+             let mut scroll_offset = scroll_offset.borrow_mut();
+@@ -2535,11 +2569,6 @@
+                 scroll_offset.y = -scroll_max.y;
+             } else {
+                 scroll_offset.y = scroll_offset.y.clamp(-scroll_max.y, px(0.));
+-            }
+-
+-            if let Some(mut scroll_handle_state) = tracked_scroll_handle {
+-                scroll_handle_state.max_offset = scroll_max;
+-                scroll_handle_state.bounds = bounds;
+             }
+ 
+             *scroll_offset
+@@ -2608,7 +2637,9 @@
+                                         // sibling groups every container would then sort ahead of
+                                         // every item, and `focus_next` from a container would jump
+                                         // to the first item in the whole window instead of its own.
+-                                        if let Some(focus_handle) = &self.tracked_focus_handle {
++                                        if let Some(focus_handle) = &self.tracked_focus_handle
++                                            && !window.is_inert()
++                                        {
+                                             window.next_frame.tab_stops.insert(focus_handle);
+                                         }
+                                         if let Some(hitbox) = hitbox {
+@@ -3649,6 +3680,12 @@
+         }
          if let Some(count) = self.aria.column_count {
              node.set_column_count(count);
-         }
++        }
 +        if self.aria.hidden {
 +            node.set_hidden();
 +        }
 +        if self.aria.modal {
 +            node.set_modal();
-+        }
+         }
          if !self.click_listeners.is_empty() {
              node.add_action(accesskit::Action::Click);
-         }
 --- a/gpui-pre/src/platform/test/window.rs
 +++ b/gpui-pre/src/platform/test/window.rs
 @@ -1,6 +1,6 @@
@@ -370,10 +605,134 @@
      fn visibility(&self) -> WindowVisibility {
          self.0.lock().visibility
      }
+--- a/gpui-pre/src/scene.rs
++++ b/gpui-pre/src/scene.rs
+@@ -144,6 +144,38 @@
+                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
+                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
+                 PaintOperation::EndLayer => self.pop_layer(),
++            }
++        }
++    }
++
++    pub(crate) fn replay_clipped(
++        &mut self,
++        source: &Scene,
++        offset: Point<ScaledPixels>,
++        clip: Bounds<ScaledPixels>,
++    ) {
++        if clip.is_empty() {
++            return;
++        }
++        let mut layers = Vec::new();
++        for operation in &source.paint_operations {
++            match operation {
++                PaintOperation::Primitive(primitive) => {
++                    self.insert_primitive(primitive.clone().translated_and_clipped(offset, clip));
++                }
++                PaintOperation::StartLayer(bounds) => {
++                    let bounds = (*bounds + offset).intersect(&clip);
++                    let visible = !bounds.is_empty();
++                    if visible {
++                        self.push_layer(bounds);
++                    }
++                    layers.push(visible);
++                }
++                PaintOperation::EndLayer => {
++                    if layers.pop().expect("paint layers are balanced") {
++                        self.pop_layer();
++                    }
++                }
+             }
+         }
+     }
+@@ -232,6 +264,46 @@
+ 
+ #[expect(missing_docs)]
+ impl Primitive {
++    fn translated_and_clipped(
++        mut self,
++        offset: Point<ScaledPixels>,
++        clip: Bounds<ScaledPixels>,
++    ) -> Self {
++        let translate = TransformationMatrix::unit().translate(offset);
++        let untranslate = TransformationMatrix::unit().translate(Point::default() - offset);
++        let (bounds, mask) = match &mut self {
++            Primitive::Shadow(shadow) => {
++                shadow.element_bounds.origin += offset;
++                (&mut shadow.bounds, &mut shadow.content_mask)
++            }
++            Primitive::Quad(quad) => (&mut quad.bounds, &mut quad.content_mask),
++            Primitive::Path(path) => {
++                for vertex in &mut path.vertices {
++                    vertex.xy_position += offset;
++                }
++                (&mut path.bounds, &mut path.content_mask)
++            }
++            Primitive::Underline(underline) => (&mut underline.bounds, &mut underline.content_mask),
++            Primitive::MonochromeSprite(sprite) => {
++                sprite.transformation = translate
++                    .compose(sprite.transformation)
++                    .compose(untranslate);
++                (&mut sprite.bounds, &mut sprite.content_mask)
++            }
++            Primitive::SubpixelSprite(sprite) => {
++                sprite.transformation = translate
++                    .compose(sprite.transformation)
++                    .compose(untranslate);
++                (&mut sprite.bounds, &mut sprite.content_mask)
++            }
++            Primitive::PolychromeSprite(sprite) => (&mut sprite.bounds, &mut sprite.content_mask),
++            Primitive::Surface(surface) => (&mut surface.bounds, &mut surface.content_mask),
++        };
++        bounds.origin += offset;
++        mask.bounds = (mask.bounds + offset).intersect(&clip);
++        self
++    }
++
+     pub fn bounds(&self) -> &Bounds<ScaledPixels> {
+         match self {
+             Primitive::Shadow(shadow) => &shadow.bounds,
+--- a/gpui-pre/src/view.rs
++++ b/gpui-pre/src/view.rs
+@@ -328,6 +328,8 @@
+ }
+ 
+ struct ViewElementCacheKey {
++    inert: bool,
++    paint_copy_active: bool,
+     bounds: Bounds<Pixels>,
+     content_mask: ContentMask<Pixels>,
+     text_style: TextStyle,
+@@ -542,8 +544,12 @@
+             |element_state, window| {
+                 let content_mask = window.content_mask();
+                 let text_style = window.text_style();
++                let inert = window.is_inert();
+ 
+                 if let Some(mut element_state) = element_state
++                    && !window.paint_copy_active
++                    && !element_state.cache_key.paint_copy_active
++                    && element_state.cache_key.inert == inert
+                     && element_state.cache_key.bounds == bounds
+                     && element_state.cache_key.content_mask == content_mask
+                     && element_state.cache_key.text_style == text_style
+@@ -579,6 +585,8 @@
+                         prepaint_range: prepaint_start..prepaint_end,
+                         paint_range: PaintIndex::default()..PaintIndex::default(),
+                         cache_key: ViewElementCacheKey {
++                            inert,
++                            paint_copy_active: window.paint_copy_active,
+                             bounds,
+                             content_mask,
+                             text_style,
 --- a/gpui-pre/src/window.rs
 +++ b/gpui-pre/src/window.rs
-@@ -1040,6 +1040,9 @@
+@@ -1038,8 +1038,12 @@
+     rem_size: Pixels,
+     element: Option<AnyElement>,
      absolute_offset: Point<Pixels>,
++    inert: bool,
      prepaint_range: Range<PrepaintStateIndex>,
      paint_range: Range<PaintIndex>,
 +    /// Node current when the draw was scheduled; deferred overlays inherit it
@@ -382,10 +741,90 @@
  }
  
  pub(crate) struct Frame {
-@@ -2899,6 +2902,12 @@
+@@ -1243,6 +1247,8 @@
+     layout_engine: Option<TaffyLayoutEngine>,
+     pub(crate) root: Option<AnyView>,
+     pub(crate) element_id_stack: ElementIdStack,
++    // Structural position and next direct-child slot, restored for each Drawable.
++    element_position: (u64, u64),
+     pub(crate) text_style_stack: Vec<TextStyleRefinement>,
+     pub(crate) rendered_entity_stack: Vec<EntityId>,
+     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
+@@ -1295,6 +1301,9 @@
+     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
+     pub(crate) focus: Option<FocusId>,
+     focus_enabled: bool,
++    /// Nesting depth of subtrees painted with [`Window::with_inert`].
++    inert_depth: usize,
++    pub(crate) paint_copy_active: bool,
+     /// Incremented every time focus moves. Used to invalidate a
+     /// pending keyboard activation state when focus changes.
+     pub(crate) focus_generation: u64,
+@@ -2151,6 +2160,7 @@
+             layout_engine: Some(TaffyLayoutEngine::new()),
+             root: None,
+             element_id_stack: ElementIdStack::default(),
++            element_position: (0, 0),
+             text_style_stack: Vec::new(),
+             rendered_entity_stack: Vec::new(),
+             element_offset_stack: Vec::new(),
+@@ -2200,6 +2210,8 @@
+             activation_observers: SubscriberSet::new(),
+             focus: None,
+             focus_enabled: true,
++            inert_depth: 0,
++            paint_copy_active: false,
+             focus_generation: 0,
+             pending_input: None,
+             pending_modifier: ModifierState::default(),
+@@ -2416,7 +2428,7 @@
+ 
+     /// Move focus to the element associated with the given [`FocusHandle`].
+     pub fn focus(&mut self, handle: &FocusHandle, cx: &mut App) {
+-        if !self.focus_enabled || self.focus == Some(handle.id) {
++        if self.is_inert() || !self.focus_enabled || self.focus == Some(handle.id) {
+             return;
+         }
+ 
+@@ -2440,6 +2452,28 @@
+         }
+         self.focus = None;
+         self.refresh();
++    }
++
++    /// Paint a subtree that keeps its pixels but is invisible to the pointer,
++    /// the keyboard and the accessibility tree — the `inert` attribute of HTML.
++    ///
++    /// Hit boxes, tab stops and accessibility nodes created inside `f` are
++    /// dropped; painting is untouched, so a card that is only a preview still
++    /// shows its content. Deferred draws inherit the scope of their source.
++    pub fn with_inert<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
++        self.with_inert_if(true, f)
++    }
++
++    fn with_inert_if<R>(&mut self, inert: bool, f: impl FnOnce(&mut Self) -> R) -> R {
++        self.inert_depth += usize::from(inert);
++        let result = f(self);
++        self.inert_depth -= usize::from(inert);
++        result
++    }
++
++    /// Whether the current paint or prepaint pass is inside an inert subtree.
++    pub fn is_inert(&self) -> bool {
++        self.inert_depth > 0
+     }
+ 
+     /// Blur the window and don't allow anything in it to be focused again.
+@@ -2899,6 +2933,18 @@
          self.rendered_frame.scene.quads.clone()
      }
  
++    /// Returns painted shadows, including inset focus rings, for render assertions.
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn painted_shadows(&self) -> Vec<Shadow> {
++        self.rendered_frame.scene.shadows.clone()
++    }
++
 +    /// Returns painted monochrome sprites (including SVG icons) for render assertions.
 +    #[cfg(any(test, feature = "test-support"))]
 +    pub fn painted_monochrome_sprites(&self) -> Vec<crate::MonochromeSprite> {
@@ -395,7 +834,51 @@
      /// Returns the underlines in the most recently rendered frame's scene.
      #[cfg(any(test, feature = "test-support"))]
      pub fn painted_underlines(&self) -> Vec<Underline> {
-@@ -3913,7 +3922,16 @@
+@@ -3143,6 +3189,35 @@
+ 
+             f(&global_id, this)
+         })
++    }
++
++    /// An identity for the current element's structural position and namespace.
++    ///
++    /// Call during component rendering or element layout/prepaint. The position
++    /// is independent of text, bounds and whether sibling views hit their cache.
++    /// Only one identity per namespace is available at a position. For items
++    /// that must retain identity across insertion or reordering, supply an
++    /// explicit application-owned ElementId instead.
++    pub fn automatic_element_id(&self, namespace: &'static str) -> ElementId {
++        ElementId::NamedInteger(namespace.into(), self.element_position.0)
++    }
++
++    pub(crate) fn next_element_position(&mut self) -> (u64, u64) {
++        let mut hasher = std::collections::hash_map::DefaultHasher::new();
++        self.element_position.hash(&mut hasher);
++        self.element_position.1 += 1;
++        (hasher.finish(), 0)
++    }
++
++    pub(crate) fn with_element_position<R>(
++        &mut self,
++        position: &mut (u64, u64),
++        f: impl FnOnce(&mut Self) -> R,
++    ) -> R {
++        let previous = mem::replace(&mut self.element_position, *position);
++        let result = f(self);
++        *position = mem::replace(&mut self.element_position, previous);
++        result
+     }
+ 
+     /// Calls the provided closure with the element ID pushed on the stack.
+@@ -3458,6 +3533,7 @@
+         debug_assert!(self.rendered_entity_stack.is_empty());
+         self.invalidator.set_dirty(false);
+         self.requested_autoscroll = None;
++        self.element_position = (0, 0);
+ 
+         // Restore the previously-used input handler.
+         // Place it back into a None slot (left by a previous .take()) so that
+@@ -3913,7 +3989,17 @@
              traversal_order.sort_by_key(|ix| self.next_frame.deferred_draws[*ix].priority);
  
              for deferred_draw_ix in traversal_order {
@@ -409,16 +892,18 @@
 +                    prepaint_range,
 +                    a11y_owner,
 +                    priority,
++                    inert,
 +                ) = {
                      let deferred_draw = &mut self.next_frame.deferred_draws[deferred_draw_ix];
                      self.element_id_stack
                          .clone_from(&deferred_draw.element_id_stack);
-@@ -3926,8 +3944,12 @@
+@@ -3926,16 +4012,23 @@
                          deferred_draw.rem_size,
                          deferred_draw.absolute_offset,
                          deferred_draw.prepaint_range.clone(),
 +                        deferred_draw.a11y_owner,
 +                        deferred_draw.priority,
++                        deferred_draw.inert,
                      )
                  };
 +                self.a11y.nodes.deferred_owner = a11y_owner;
@@ -426,7 +911,21 @@
                  self.next_frame.dispatch_tree.set_active_node(parent_node);
  
                  let prepaint_start = self.prepaint_index();
-@@ -3950,6 +3972,8 @@
+                 if let Some(mut element) = element {
+-                    self.with_rendered_view(current_view, |window| {
+-                        window.with_rem_size(Some(rem_size), |window| {
+-                            window.with_absolute_element_offset(absolute_offset, |window| {
+-                                element.prepaint(window, cx);
++                    self.with_inert_if(inert, |window| {
++                        window.with_rendered_view(current_view, |window| {
++                            window.with_rem_size(Some(rem_size), |window| {
++                                window.with_absolute_element_offset(absolute_offset, |window| {
++                                    element.prepaint(window, cx);
++                                });
+                             });
+                         });
+                     });
+@@ -3950,6 +4043,8 @@
  
              self.element_id_stack.clear();
              self.text_style_stack.clear();
@@ -435,28 +934,261 @@
              round_start = round_end;
          }
      }
-@@ -4058,6 +4082,7 @@
+@@ -3976,13 +4071,15 @@
+             let paint_start = self.paint_index();
+             let content_mask = deferred_draw.content_mask;
+             if let Some(element) = deferred_draw.element.as_mut() {
+-                self.with_rendered_view(deferred_draw.current_view, |window| {
+-                    window.with_content_mask(content_mask, |window| {
+-                        window.with_rem_size(Some(deferred_draw.rem_size), |window| {
+-                            element.paint(window, cx);
++                self.with_inert_if(deferred_draw.inert, |window| {
++                    window.with_rendered_view(deferred_draw.current_view, |window| {
++                        window.with_content_mask(content_mask, |window| {
++                            window.with_rem_size(Some(deferred_draw.rem_size), |window| {
++                                element.paint(window, cx);
++                            });
+                         });
+-                    })
+-                })
++                    });
++                });
+             } else {
+                 self.reuse_paint(deferred_draw.paint_range.clone());
+             }
+@@ -4056,8 +4153,10 @@
+                     priority: deferred_draw.priority,
+                     element: None,
                      absolute_offset: deferred_draw.absolute_offset,
++                    inert: deferred_draw.inert,
                      prepaint_range: deferred_draw.prepaint_range.clone(),
                      paint_range: deferred_draw.paint_range.clone(),
 +                    a11y_owner: deferred_draw.a11y_owner,
                  }),
          );
      }
-@@ -4540,6 +4565,7 @@
+@@ -4156,10 +4255,12 @@
+     /// phase of element drawing.
+     pub fn set_window_cursor_style(&mut self, style: CursorStyle) {
+         self.invalidator.debug_assert_paint();
+-        self.next_frame.cursor_styles.push(CursorStyleRequest {
+-            hitbox_id: None,
+-            style,
+-        })
++        if !self.is_inert() {
++            self.next_frame.cursor_styles.push(CursorStyleRequest {
++                hitbox_id: None,
++                style,
++            });
++        }
+     }
+ 
+     /// Sets a tooltip to be rendered for the upcoming frame. This method should only be called
+@@ -4167,9 +4268,11 @@
+     pub fn set_tooltip(&mut self, tooltip: AnyTooltip) -> TooltipId {
+         self.invalidator.debug_assert_prepaint();
+         let id = TooltipId(post_inc(&mut self.next_tooltip_id.0));
+-        self.next_frame
+-            .tooltip_requests
+-            .push(Some(TooltipRequest { id, tooltip }));
++        if !self.is_inert() {
++            self.next_frame
++                .tooltip_requests
++                .push(Some(TooltipRequest { id, tooltip }));
++        }
+         id
+     }
+ 
+@@ -4193,6 +4296,59 @@
+         } else {
+             f(self)
+         }
++    }
++
++    /// Runs prepaint for a subtree whose paint will be copied by
++    /// [`Self::paint_with_copy`]. This keeps view caches from retaining ranges
++    /// into the temporary scene used for the copy.
++    #[doc(hidden)]
++    pub fn prepaint_with_copy<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
++        self.invalidator.debug_assert_prepaint();
++        let previous = mem::replace(&mut self.paint_copy_active, true);
++        let result = f(self);
++        self.paint_copy_active = previous;
++        result
++    }
++
++    /// Paints a subtree at its layout position and also replays its scene
++    /// geometry at `offset`, clipped to `copy_bounds` and the parent mask.
++    /// The copy does not register input or accessibility, and does not copy
++    /// deferred elements. Pair with [`Self::prepaint_with_copy`].
++    #[doc(hidden)]
++    pub fn paint_with_copy(
++        &mut self,
++        offset: Point<Pixels>,
++        copy_bounds: Bounds<Pixels>,
++        paint: impl FnOnce(&mut Self),
++    ) {
++        self.invalidator.debug_assert_paint();
++        let original = self.content_mask().bounds;
++        let copy = original.intersect(&copy_bounds);
++        if copy.is_empty() {
++            paint(self);
++            return;
++        }
++
++        // Paint into an expanded source mask so the part visible only in the
++        // translated copy survives culling. Child overflow masks still apply.
++        self.content_mask_stack.push(ContentMask {
++            bounds: original.union(&(copy - offset)),
++        });
++        let scene = mem::take(&mut self.next_frame.scene);
++        paint(self);
++        let captured = mem::replace(&mut self.next_frame.scene, scene);
++        self.content_mask_stack.pop();
++
++        let original = self.cover_bounds(original);
++        let copy = self.cover_bounds(copy);
++        let scale = self.scale_factor();
++        let offset = offset.map(|value| ScaledPixels((value.scale(scale).0).round()));
++        self.next_frame
++            .scene
++            .replay_clipped(&captured, Point::default(), original);
++        self.next_frame
++            .scene
++            .replay_clipped(&captured, offset, copy);
+     }
+ 
+     /// Updates the global element offset relative to the current offset. This is used to implement
+@@ -4501,7 +4657,7 @@
+     /// Executes the given closure within the context of a tab group.
+     #[inline]
+     pub fn with_tab_group<R>(&mut self, index: Option<isize>, f: impl FnOnce(&mut Self) -> R) -> R {
+-        if let Some(index) = index {
++        if let Some(index) = index.filter(|_| !self.is_inert()) {
+             self.next_frame.tab_stops.begin_group(index);
+             let result = f(self);
+             self.next_frame.tab_stops.end_group();
+@@ -4538,8 +4694,10 @@
+             priority,
+             element: Some(element),
              absolute_offset,
++            inert: self.is_inert(),
              prepaint_range: PrepaintStateIndex::default()..PrepaintStateIndex::default(),
              paint_range: PaintIndex::default()..PaintIndex::default(),
 +            a11y_owner: self.a11y.current_node_id(),
          });
      }
  
-@@ -7054,6 +7080,15 @@
-     /// Debug representation of the last frame's accessibility information.
-     pub fn debug_a11y_tree_json(&self) -> Option<String> {
+@@ -5322,7 +5480,9 @@
+             content_mask,
+             behavior,
+         };
+-        self.next_frame.hitboxes.push(hitbox.clone());
++        if !self.is_inert() {
++            self.next_frame.hitboxes.push(hitbox.clone());
++        }
+         hitbox
+     }
+ 
+@@ -5331,7 +5491,9 @@
+     /// This method should only be called as part of the paint phase of element drawing.
+     pub fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
+         self.invalidator.debug_assert_paint();
+-        self.next_frame.window_control_hitboxes.push((area, hitbox));
++        if !self.is_inert() {
++            self.next_frame.window_control_hitboxes.push((area, hitbox));
++        }
+     }
+ 
+     /// Sets the key context for the current element. This context will be used to translate
+@@ -5340,7 +5502,9 @@
+     /// This method should only be called as part of the paint phase of element drawing.
+     pub fn set_key_context(&mut self, context: KeyContext) {
+         self.invalidator.debug_assert_paint();
+-        self.next_frame.dispatch_tree.set_key_context(context);
++        if !self.is_inert() {
++            self.next_frame.dispatch_tree.set_key_context(context);
++        }
+     }
+ 
+     /// Sets the focus handle for the current element. This handle will be used to manage focus state
+@@ -5349,6 +5513,9 @@
+     /// This method should only be called as part of the prepaint phase of element drawing.
+     pub fn set_focus_handle(&mut self, focus_handle: &FocusHandle, _: &App) {
+         self.invalidator.debug_assert_prepaint();
++        if self.is_inert() {
++            return;
++        }
+         if focus_handle.is_focused(self) {
+             self.next_frame.focus = Some(focus_handle.id);
+         }
+@@ -5414,7 +5581,7 @@
+     ) {
+         self.invalidator.debug_assert_paint();
+ 
+-        if focus_handle.is_focused(self) {
++        if !self.is_inert() && focus_handle.is_focused(self) {
+             let cx = self.to_async(cx);
+             self.next_frame.input_handlers.push(Some(
+                 PlatformInputHandler::new(cx, Box::new(input_handler)).with_focus(focus_handle.id),
+@@ -5475,6 +5642,9 @@
+     ) {
+         self.invalidator.debug_assert_paint();
+ 
++        if self.is_inert() {
++            return;
++        }
+         self.next_frame.mouse_listeners.push(Some(Box::new(
+             move |event: &dyn Any, phase: DispatchPhase, window: &mut Window, cx: &mut App| {
+                 if let Some(event) = event.downcast_ref() {
+@@ -5498,6 +5668,9 @@
+     ) {
+         self.invalidator.debug_assert_paint();
+ 
++        if self.is_inert() {
++            return;
++        }
+         self.next_frame.dispatch_tree.on_key_event(Rc::new(
+             move |event: &dyn Any, phase, window: &mut Window, cx: &mut App| {
+                 if let Some(event) = event.downcast_ref::<Event>() {
+@@ -5519,6 +5692,9 @@
+     ) {
+         self.invalidator.debug_assert_paint();
+ 
++        if self.is_inert() {
++            return;
++        }
+         self.next_frame.dispatch_tree.on_modifiers_changed(Rc::new(
+             move |event: &ModifiersChangedEvent, window: &mut Window, cx: &mut App| {
+                 listener(event, window, cx)
+@@ -6937,9 +7113,11 @@
+     ) {
+         self.invalidator.debug_assert_paint();
+ 
+-        self.next_frame
+-            .dispatch_tree
+-            .on_action(action_type, Rc::new(listener));
++        if !self.is_inert() {
++            self.next_frame
++                .dispatch_tree
++                .on_action(action_type, Rc::new(listener));
++        }
+     }
+ 
+     /// Register a capturing action listener on this node for the next frame if the condition is true.
+@@ -6958,7 +7136,7 @@
+     ) {
+         self.invalidator.debug_assert_paint();
+ 
+-        if condition {
++        if condition && !self.is_inert() {
+             self.next_frame
+                 .dispatch_tree
+                 .on_action(action_type, Rc::new(listener));
+@@ -7056,6 +7234,15 @@
          self.a11y.debug_tree_json()
-+    }
-+
+     }
+ 
 +    /// Test-support: paths from the last rendered frame's scene.
 +    ///
 +    /// Useful for asserting that selection highlights and other decorations
@@ -464,9 +1196,21 @@
 +    #[cfg(any(test, feature = "test-support"))]
 +    pub fn painted_paths(&self) -> Vec<Path<ScaledPixels>> {
 +        self.rendered_frame.scene.paths.clone()
-     }
- 
++    }
++
      /// Register a listener for an accessibility action on a specific node.
+     /// The listener will be called when a screen reader requests the given
+     /// action on the node identified by `node_id`.
+@@ -7067,6 +7254,9 @@
+         action: accesskit::Action,
+         listener: impl FnMut(Option<&accesskit::ActionData>, &mut Window, &mut App) + 'static,
+     ) {
++        if self.is_inert() {
++            return;
++        }
+         self.a11y
+             .action_listeners
+             .entry(node_id)
 --- a/gpui-pre/src/window/a11y.rs
 +++ b/gpui-pre/src/window/a11y.rs
 @@ -222,6 +222,9 @@
