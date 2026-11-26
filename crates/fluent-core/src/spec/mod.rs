@@ -12,6 +12,7 @@ pub mod breadcrumb;
 pub mod button;
 pub mod card;
 pub mod carousel;
+pub mod combobox;
 pub mod dialog;
 pub mod feedback;
 pub mod field;

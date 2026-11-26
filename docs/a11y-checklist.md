@@ -35,6 +35,7 @@ cargo test -p fluent-components --lib menu::scroll_tests --locked`、`--lib tabs
 | `Switch` | 基类 `Switch` | 基类 | 基类 | 基类 | 继承 |
 | `TextInput` | 无 builder 也默认 `Role::TextInput`；已有 `InputAccessibility` 的 role/label/placeholder/value_exposed 保留，builder 只改名称 | `accessibility_label` 仅在显式提供时合并名称 | 原生 IME/光标 | 聚焦下划线动画 | 已实现；真机 IME 修复后复测待做 |
 | `Textarea` | 无 builder 也默认 `Role::MultilineTextInput`；已有 accessibility 状态保留 | `accessibility_label` 只改名称 | 原生 IME/光标；Tab 默认 Indent，可显式 `Navigate` | 聚焦下划线动画 | 已实现；真机 IME 修复后复测待做 |
+| `Combobox` | `ComboBox`、`EditableComboBox`、`ListBox`、`ListBoxOption` | 可见 `label` 或 `accessibility_label` 命名；展开、选中、禁用和复选语义 | 仅输入框参加 Tab；方向键移动当前项、Enter 提交、Esc 关闭；Space 默认编辑，仅显式键盘导航后选项 | 输入焦点下划线、键盘当前项描边 | 有行为和 AX 树测试；焦点节点的 active-descendant 播报及真实屏幕阅读器未验证。见 [Combobox](subsystems/combobox.md) |
 | `Field` / `Label` | 无 | 不自动关联；调用方给输入控件 `accessibility_label` | — | — | 调用方负责命名 |
 | `Menu` / `MenuItem` | 每个面板 `Role::Menu`，行 `Role::MenuItem` | 面板名默认 `Menu`，可用 `accessibility_label` 覆盖；行有 `aria_label`、`aria_selected`；当前行作为 focused 容器的 active descendant | 方向键/Home/End/Enter/Space/typeahead/→ 子菜单/Esc 逐层/Tab 关闭 | 最深当前项填充 + 父行 path hint | 已实现（单焦点范围，见 [menus.md](subsystems/menus.md)） |
 | `MenuDropdown` | 继承 `Menu` | 继承，真实 Popover 面板 | 同上 + Esc/Tab | — | 已实现；模态内打开时按 owner 挂到模态子树 |

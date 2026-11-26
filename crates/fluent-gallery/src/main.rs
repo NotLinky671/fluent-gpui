@@ -12,7 +12,7 @@ mod sections;
 use std::time::Duration;
 
 use fluent_ui::gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, FocusHandle, Hsla, Render,
+    AnyElement, App, Bounds, ClickEvent, Context, FocusHandle, Hsla, Render, SharedString,
     StatefulInteractiveElement, Subscription, Window, WindowBounds, WindowOptions, div, px, size,
 };
 use fluent_ui::gpui_base::input::{InputState, TextareaState};
@@ -23,12 +23,13 @@ use fluent_ui::{
     BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb, BreadcrumbItem,
     BreadcrumbSize, Button, ButtonAppearance, ButtonShape, Card, CardAppearance, CardFooter,
     CardHeader, CardOrientation, CardPreview, Carousel, CarouselLayout, CarouselNavAppearance,
-    CarouselNavType, Checkbox, CheckboxGroup, CheckboxState, ContextMenu, ControlSize,
-    CounterBadge, Dialog, Divider, Field, FluentIcon, FluentRoot, FluentTheme, FontMode,
-    InputAppearance, Link, Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox,
-    MenuItemRadio, MenuTrigger, Popover, Presence, ProgressAppearance, ProgressBar, Radio, Sheet,
-    SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem, TabList, TextInput, Textarea,
-    TextareaAppearance, TitleBar, TooltipSurface, ValidationMessage, WindowBackdrop,
+    CarouselNavType, Checkbox, CheckboxGroup, CheckboxState, Combobox, ComboboxOption, ContextMenu,
+    ControlSize, CounterBadge, Dialog, Divider, Field, FluentIcon, FluentRoot, FluentTheme,
+    FontMode, InputAppearance, Link, Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem,
+    MenuItemCheckbox, MenuItemRadio, MenuTrigger, Popover, Presence, ProgressAppearance,
+    ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem,
+    TabList, TextInput, Textarea, TextareaAppearance, TitleBar, TooltipSurface, ValidationMessage,
+    WindowBackdrop,
 };
 
 const APPEARANCES: [ButtonAppearance; 5] = [
@@ -73,6 +74,15 @@ struct Gallery {
     /// The two selectable cards. Card::selected is controlled too.
     card_selected: [bool; 2],
     inputs: Vec<gpui::Entity<InputState>>,
+    /// Dedicated editors for the Combobox demos.
+    combobox_single: gpui::Entity<InputState>,
+    combobox_multi: gpui::Entity<InputState>,
+    combobox_controlled: gpui::Entity<InputState>,
+    combobox_freeform: gpui::Entity<InputState>,
+    combobox_disabled: gpui::Entity<InputState>,
+    /// The controlled combobox selection: the page owns it and renders the
+    /// accepted values separately, which is what multi-select needs.
+    combobox_controlled_selected: Vec<SharedString>,
     textareas: Vec<gpui::Entity<TextareaState>>,
     checkbox_a: bool,
     /// The select-all pair: the parent derives its tri-state from these two.
@@ -137,12 +147,24 @@ impl Gallery {
             })
             .collect();
 
+        let combobox_single = cx.new(|cx| InputState::new(window, cx).placeholder("Search fruit"));
+        let combobox_multi = cx.new(|cx| InputState::new(window, cx).placeholder("Search fruit"));
+        let combobox_controlled = cx.new(|cx| InputState::new(window, cx));
+        let combobox_freeform = cx.new(|cx| InputState::new(window, cx));
+        let combobox_disabled = cx.new(|cx| InputState::new(window, cx));
+
         Self {
             appearance: FluentTheme::global(cx).appearance(),
             clicks: 0,
             format: [true, false, false],
             card_selected: [false, true],
             inputs,
+            combobox_single,
+            combobox_multi,
+            combobox_controlled,
+            combobox_freeform,
+            combobox_disabled,
+            combobox_controlled_selected: vec![SharedString::from("grape")],
             textareas,
             checkbox_a: true,
             checkbox_email: true,
@@ -211,6 +233,7 @@ impl Render for Gallery {
         let field_section = self.field_section();
         let header = self.header(cx, &theme);
         let selection_section = self.selection_section(cx);
+        let combobox_section = self.combobox_section(cx);
         let switch_section = self.switch_section(cx);
         let misc_section = self.misc_section();
         // Tabs: one horizontal strip with a disabled tab, one vertical strip. The
@@ -248,6 +271,9 @@ impl Render for Gallery {
         }
         if want("selection") {
             sections.push(selection_section.into_any_element());
+        }
+        if want("combobox") {
+            sections.push(combobox_section.into_any_element());
         }
         if want("switch") {
             sections.push(switch_section.into_any_element());

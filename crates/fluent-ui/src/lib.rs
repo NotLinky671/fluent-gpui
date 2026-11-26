@@ -21,13 +21,13 @@ pub use fluent_components::backdrop;
 pub use fluent_components::{
     Accordion, AccordionItem, AccordionToggle, AlertDialog, Avatar, AvatarGroup, Badge,
     BadgeIconPosition, Breadcrumb, BreadcrumbItem, Button, Card, CardFooter, CardHeader,
-    CardPreview, Carousel, Checkbox, CheckboxGroup, ContextMenu, CounterBadge, Dialog,
-    DialogOpenChange, Divider, Field, FluentIcon, FluentRoot, Icon, IconStyle, InputAppearance,
-    Label, Link, Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox,
-    MenuItemRadio, MenuSeparator, MenuTrigger, Popover, ProgressBar, Radio, RadioGroup, Sheet,
-    SheetOpenChange, Spinner, SplitButton, Switch, TabItem, TabList, TextInput, Textarea,
-    TextareaAppearance, TextareaTabBehavior, TitleBar, TitleBarLabels, TooltipSurface, TooltipView,
-    ValidationMessage, tooltip,
+    CardPreview, Carousel, Checkbox, CheckboxGroup, Combobox, ComboboxOption, ContextMenu,
+    CounterBadge, Dialog, DialogOpenChange, Divider, Field, FluentIcon, FluentRoot, Icon,
+    IconStyle, InputAppearance, Label, Link, Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem,
+    MenuItemCheckbox, MenuItemRadio, MenuSeparator, MenuTrigger, Popover, ProgressBar, Radio,
+    RadioGroup, Sheet, SheetOpenChange, Spinner, SplitButton, Switch, TabItem, TabList, TextInput,
+    Textarea, TextareaAppearance, TextareaTabBehavior, TitleBar, TitleBarLabels, TooltipSurface,
+    TooltipView, ValidationMessage, tooltip,
 };
 pub use fluent_core::spec::ControlSize;
 pub use fluent_core::spec::accordion::AccordionSize;
@@ -212,6 +212,37 @@ pub fn init(cx: &mut gpui::App) {
             "shift-tab",
             fluent_components::FocusPrev,
             Some(fluent_components::TEXT_INPUT_NAVIGATE_BINDING_CONTEXT),
+        ),
+    ]);
+    // A Combobox shadows the text engine's navigation, Escape and Tab
+    // bindings while focus is inside its editor. Enter is not rebound: the text
+    // engine still emits `InputEvent::PressEnter`, which the component consumes
+    // to accept the current row.
+    cx.bind_keys([
+        gpui::KeyBinding::new(
+            "down",
+            fluent_components::ComboboxNext,
+            Some(fluent_components::COMBOBOX_BINDING_CONTEXT),
+        ),
+        gpui::KeyBinding::new(
+            "up",
+            fluent_components::ComboboxPrev,
+            Some(fluent_components::COMBOBOX_BINDING_CONTEXT),
+        ),
+        gpui::KeyBinding::new(
+            "escape",
+            fluent_components::ComboboxEscape,
+            Some(fluent_components::COMBOBOX_BINDING_CONTEXT),
+        ),
+        gpui::KeyBinding::new(
+            "tab",
+            fluent_components::ComboboxTab,
+            Some(fluent_components::COMBOBOX_BINDING_CONTEXT),
+        ),
+        gpui::KeyBinding::new(
+            "shift-tab",
+            fluent_components::ComboboxTabBackward,
+            Some(fluent_components::COMBOBOX_BINDING_CONTEXT),
         ),
     ]);
 }

@@ -12,8 +12,11 @@ use fluent_core::gpui_compat::{
 use fluent_core::spec::ControlSize;
 use fluent_core::spec::input::{self, InputAppearance, InputProps};
 use fluent_theme::FluentTheme;
+use gpui::prelude::FluentBuilder as _;
 use gpui_base::Input;
 use gpui_base::input::{InputAccessibility, InputState};
+
+type RetainFocus = Box<dyn Fn(&Window) -> bool>;
 
 /// A Fluent 2 single-line text field.
 ///
@@ -34,6 +37,11 @@ pub struct TextInput {
     /// Explicit `disabled` from the builder; `None` defers to the state.
     disabled: Option<bool>,
     a11y_label: Option<SharedString>,
+    /// Explicit role for the editable node. Combobox uses this to expose
+    /// `EditableComboBox` while keeping gpui-base's text editing behavior.
+    a11y_role: Option<Role>,
+    editor_key_context: Option<&'static str>,
+    retain_focus: Option<RetainFocus>,
     content_before: Option<AnyElement>,
     content_after: Option<AnyElement>,
     style: StyleRefinement,
@@ -47,6 +55,9 @@ impl TextInput {
             props: InputProps::default(),
             disabled: None,
             a11y_label: None,
+            a11y_role: None,
+            editor_key_context: None,
+            retain_focus: None,
             content_before: None,
             content_after: None,
             style: StyleRefinement::default(),
@@ -93,6 +104,29 @@ impl TextInput {
         self
     }
 
+    /// Explicit AccessKit role for the editable node.
+    ///
+    /// The default is [`Role::TextInput`]. A Combobox passes
+    /// [`Role::EditableComboBox`] so assistive technology announces the field
+    /// as a combobox while the editor keeps gpui-base's text behavior.
+    pub(crate) fn accessibility_role(mut self, role: Role) -> Self {
+        self.a11y_role = Some(role);
+        self
+    }
+
+    pub(crate) fn editor_key_context(mut self, context: &'static str) -> Self {
+        self.editor_key_context = Some(context);
+        self
+    }
+
+    pub(crate) fn retain_focus_on_outside_press(
+        mut self,
+        retain: impl Fn(&Window) -> bool + 'static,
+    ) -> Self {
+        self.retain_focus = Some(Box::new(retain));
+        self
+    }
+
     /// Content before the text, such as an icon.
     pub fn content_before(mut self, element: impl IntoElement) -> Self {
         self.content_before = Some(element.into_any_element());
@@ -115,12 +149,16 @@ impl Styled for TextInput {
 impl RenderOnce for TextInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // Ensure every rendered field exposes at least the single-line role.
-        // A builder name overrides the state's name; the caller's role,
-        // placeholder, accessibility id and value exposure are preserved.
-        // Only write when the merged projection actually differs, so redraws
-        // never reinstall an equivalent value.
+        // A builder role wins, then the state's role; a builder name overrides
+        // the state's name. The caller's placeholder, accessibility id and value
+        // exposure are preserved. Only write when the merged projection actually
+        // differs, so redraws never reinstall an equivalent value.
+        let target_role = self
+            .a11y_role
+            .or_else(|| self.state.read(cx).accessibility().and_then(|a| a.role()))
+            .or(Some(Role::TextInput));
         let needs_write = self.state.read(cx).accessibility().is_none_or(|current| {
-            current.role().is_none()
+            current.role() != target_role
                 || self
                     .a11y_label
                     .as_ref()
@@ -128,18 +166,19 @@ impl RenderOnce for TextInput {
         });
         if needs_write {
             let builder_label = self.a11y_label.as_ref().cloned();
+            let builder_role = self.a11y_role;
             self.state.update(cx, move |state, _| {
                 let merged = match state.accessibility() {
-                    Some(current) => {
-                        InputAccessibility::new(current.role().or(Some(Role::TextInput)))
-                            .with_label(builder_label.or_else(|| current.label().cloned()))
-                            .with_placeholder(current.placeholder().cloned())
-                            .with_accessibility_id(current.accessibility_id().cloned())
-                            .with_value_exposed(current.value_exposed())
-                    }
-                    None => {
-                        InputAccessibility::new(Some(Role::TextInput)).with_label(builder_label)
-                    }
+                    Some(current) => InputAccessibility::new(
+                        builder_role
+                            .or_else(|| current.role())
+                            .or(Some(Role::TextInput)),
+                    )
+                    .with_label(builder_label.or_else(|| current.label().cloned()))
+                    .with_placeholder(current.placeholder().cloned())
+                    .with_accessibility_id(current.accessibility_id().cloned())
+                    .with_value_exposed(current.value_exposed()),
+                    None => InputAccessibility::new(target_role).with_label(builder_label),
                 };
                 state.set_accessibility(merged);
             });
@@ -253,7 +292,11 @@ impl RenderOnce for TextInput {
             // user clicks away.
             .on_mouse_down_out({
                 let weak_state = self.state.downgrade();
+                let retain = self.retain_focus;
                 move |_, window, cx| {
+                    if retain.as_ref().is_some_and(|retain| retain(window)) {
+                        return;
+                    }
                     let Some(state) = weak_state.upgrade() else {
                         return;
                     };
@@ -289,7 +332,15 @@ impl RenderOnce for TextInput {
             root = root.child(before);
         }
 
-        root = root.child(div().flex_1().min_w(px(0.)).child(Input::new(&self.state)));
+        root = root.child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .when_some(self.editor_key_context, |el, context| {
+                    el.key_context(context)
+                })
+                .child(Input::new(&self.state)),
+        );
 
         if let Some(after) = self.content_after {
             root = root.child(after);

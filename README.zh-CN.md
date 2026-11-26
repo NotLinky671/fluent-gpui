@@ -14,6 +14,7 @@
 |---|---|---|
 | `Button` | 基础实现 | Primary / Secondary / Outline / Subtle / Transparent；支持尺寸、形状和图标配置；`Compound`（两行）、`Toggle`（`checked`）、菜单贴底右对齐、两半等高的 `SplitButton`，以及作为 menu button 的 `MenuTrigger`；subtle 的图标在指针悬停时转品牌色（上游样式表如此）。见[按钮专题](docs/subsystems/button.md) |
 | `TextInput` | 基础实现 | 单行，含前置/后置内容、错误态、禁用态；点击别处会清除焦点，Tab 可在字段间切换 |
+| `Combobox` | 基础实现 | 可输入过滤、单选、多选及可选自由输入；选中值与展开状态均可受控。见 [Combobox 专题](docs/subsystems/combobox.md) |
 | `Textarea` | 基础实现 | 多行，三种外观；点击别处会清除焦点；Tab 默认缩进，`Textarea::tab_behavior(TextareaTabBehavior::Navigate)` 让 Tab/Shift+Tab 移出字段 |
 | `Field` / `Label` | 基础实现 | 垂直/水平布局、hint、Error/Warning/Success 验证消息 |
 | `Checkbox` / `Radio` / `Switch` | 基础实现 | 受控与非受控模式；Checkbox 发布带类型的 `CheckboxState`（含显式 `Mixed`），无障碍名取自可见标签，键盘聚焦时在不占布局的位置画 2px 焦点环；`CheckboxGroup` 为一组相互独立的选项提供统一组名但不持有子项状态；鼠标 hover / pressed 接线及颜色过渡；Radio 圆点与 Switch 滑块在绘制阶段按实际边界居中，适配非整数缩放；Radio / Switch 的键盘与指针取消验证仍待补 |

@@ -14,8 +14,8 @@ use fluent_core::spec::feedback;
 use fluent_theme::FluentTheme;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Bounds, Display, Element, GlobalElementId, InspectorElementId, LayoutId, Pixels, Point,
-    Position, Size, Style, deferred, point,
+    AvailableSpace, Bounds, Display, Div, Element, GlobalElementId, Hitbox, InspectorElementId,
+    LayoutId, Pixels, Point, Position, Size, Style, deferred, point, px, size,
 };
 
 use std::{cell::Cell, cell::RefCell, rc::Rc};
@@ -23,6 +23,75 @@ use std::{cell::Cell, cell::RefCell, rc::Rc};
 /// Shared only by the trigger and its panel for one rendered element tree.
 /// Both callbacks run during prepaint, so no cross-frame state is necessary.
 type TriggerBounds = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+/// Current painted hitbox, including ancestor masks and higher-priority overlays.
+pub(crate) type PanelHitbox = Rc<RefCell<Option<Hitbox>>>;
+
+struct PublishedPanel {
+    element: Div,
+    hitbox: PanelHitbox,
+}
+
+impl IntoElement for PublishedPanel {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for PublishedPanel {
+    type RequestLayoutState = <Div as Element>::RequestLayoutState;
+    type PrepaintState = Option<Hitbox>;
+
+    fn id(&self) -> Option<ElementId> {
+        Element::id(&self.element)
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        self.element.source_location()
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        self.element.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let hitbox = self
+            .element
+            .prepaint(id, inspector_id, bounds, state, window, cx);
+        *self.hitbox.borrow_mut() = hitbox.clone();
+        hitbox
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        hitbox: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.element
+            .paint(id, inspector_id, bounds, state, hitbox, window, cx);
+    }
+}
 
 /// Painted window bounds of content-owned overlays that belong to the same
 /// floating surface, indexed by depth from the panel.
@@ -67,12 +136,14 @@ struct PopoverPositioner {
     panel: AnyElement,
     geometry: fluent_core::spec::popover::PopoverSpec,
     placement: TriggerPlacement,
+    min_anchor_width: Option<Pixels>,
 }
 
 #[derive(Clone, Copy, Default)]
 enum TriggerPlacement {
     #[default]
     BelowStart,
+    PreferBelowStart,
     BelowEnd,
 }
 
@@ -91,7 +162,7 @@ fn panel_origin(
     };
     let (x, y) = match placement {
         TriggerPlacement::BelowStart => (trigger.left(), trigger.bottom() + gap),
-        TriggerPlacement::BelowEnd => {
+        TriggerPlacement::PreferBelowStart | TriggerPlacement::BelowEnd => {
             let below = trigger.bottom() + gap;
             let above = trigger.top() - gap - panel_size.height;
             let y = if below + panel_size.height > viewport.height - margin && above >= margin {
@@ -99,7 +170,11 @@ fn panel_origin(
             } else {
                 below
             };
-            (trigger.right() - panel_size.width, y)
+            let x = match placement {
+                TriggerPlacement::BelowEnd => trigger.right() - panel_size.width,
+                _ => trigger.left(),
+            };
+            (x, y)
         }
     };
     point(
@@ -117,7 +192,7 @@ impl IntoElement for PopoverPositioner {
 }
 
 impl Element for PopoverPositioner {
-    type RequestLayoutState = LayoutId;
+    type RequestLayoutState = Option<LayoutId>;
     type PrepaintState = bool;
 
     fn id(&self) -> Option<ElementId> {
@@ -134,15 +209,19 @@ impl Element for PopoverPositioner {
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, LayoutId) {
-        let panel_layout = self.panel.request_layout(window, cx);
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        // Only matching surfaces wait for the measured trigger before layout.
+        let panel_layout = self
+            .min_anchor_width
+            .is_none()
+            .then(|| self.panel.request_layout(window, cx));
         let layout = window.request_layout(
             Style {
                 position: Position::Absolute,
                 display: Display::Flex,
                 ..Style::default()
             },
-            [panel_layout],
+            panel_layout,
             cx,
         );
         (layout, panel_layout)
@@ -153,7 +232,7 @@ impl Element for PopoverPositioner {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        panel_layout: &mut LayoutId,
+        panel_layout: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> bool {
@@ -161,8 +240,22 @@ impl Element for PopoverPositioner {
         // not capture a copy of these bounds in render/request_layout.
         let pointer = self.anchor_point.as_ref().and_then(|point| point.get());
         let trigger = self.trigger_bounds.get();
-        let panel = window.layout_bounds(*panel_layout);
         let margin = self.geometry.viewport_margin + window.client_inset().unwrap_or_default();
+        let panel = if let Some(min_width) = self.min_anchor_width {
+            let Some(trigger) = trigger else {
+                return false;
+            };
+            let available = (window.viewport_size().width - margin - margin).max(px(0.));
+            let width = trigger.size.width.max(min_width).min(available);
+            let size = self.panel.layout_as_root(
+                size(AvailableSpace::Definite(width), AvailableSpace::MinContent),
+                window,
+                cx,
+            );
+            Bounds::new(window.pixel_snap_point(window.element_offset()), size)
+        } else {
+            window.layout_bounds(panel_layout.expect("normal panel requested layout"))
+        };
         let origin = match (pointer, trigger) {
             (Some(pointer), _) => fluent_core::spec::menu::context_menu_origin(
                 pointer,
@@ -194,7 +287,7 @@ impl Element for PopoverPositioner {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: Bounds<Pixels>,
-        _panel_layout: &mut LayoutId,
+        _panel_layout: &mut Self::RequestLayoutState,
         positioned: &mut bool,
         window: &mut Window,
         cx: &mut App,
@@ -231,6 +324,8 @@ pub struct Popover {
     /// surface. Used only for the outside-press test, never for placement.
     interior: Option<InteriorRegions>,
     outside_press: Option<OutsidePressFilter>,
+    min_anchor_width: Option<Pixels>,
+    panel_hitbox: Option<PanelHitbox>,
     style: StyleRefinement,
 }
 
@@ -251,6 +346,8 @@ impl Popover {
             anchor_point: None,
             interior: None,
             outside_press: None,
+            min_anchor_width: None,
+            panel_hitbox: None,
             style: StyleRefinement::default(),
         }
     }
@@ -309,6 +406,17 @@ impl Popover {
     /// a second card around the content and inset its rows.
     pub fn draw_panel_surface(mut self, draw: bool) -> Self {
         self.draw_surface = draw;
+        self
+    }
+
+    pub(crate) fn match_trigger_width(mut self, min_width: Pixels) -> Self {
+        self.min_anchor_width = Some(min_width);
+        self.placement = TriggerPlacement::PreferBelowStart;
+        self
+    }
+
+    pub(crate) fn publish_panel_hitbox(mut self, hitbox: PanelHitbox) -> Self {
+        self.panel_hitbox = Some(hitbox);
         self
     }
 
@@ -576,6 +684,9 @@ impl RenderOnce for Popover {
                 // Blocking here is what makes "clicks inside the panel keep it
                 // open" true rather than merely intended by paint order.
                 panel = panel.occlude().key_context(crate::OVERLAY_KEY_CONTEXT);
+                if self.min_anchor_width.is_some() {
+                    panel = panel.w_full();
+                }
                 {
                     let close = close_with.clone();
                     let close_bounds = close_bounds.clone();
@@ -647,7 +758,14 @@ impl RenderOnce for Popover {
                         use gpui_base::FocusTrapElement as _;
                         panel.focus_trap(trap_id, panel_focus).into_any_element()
                     }
-                    None => panel.into_any_element(),
+                    None => match self.panel_hitbox {
+                        Some(hitbox) => PublishedPanel {
+                            element: panel,
+                            hitbox,
+                        }
+                        .into_any_element(),
+                        None => panel.into_any_element(),
+                    },
                 };
                 // Menus/popovers remain above the window caption controls (50)
                 // and modal hosts (10 + layer), as gpui-base popups do.
@@ -659,6 +777,7 @@ impl RenderOnce for Popover {
                         panel,
                         geometry,
                         placement: self.placement,
+                        min_anchor_width: self.min_anchor_width,
                     })
                     .with_priority(gpui_base::POPUP_PRIORITY),
                 )
@@ -675,7 +794,5 @@ mod coordination_tests;
 mod focus_probe_tests;
 #[cfg(test)]
 mod focus_trap_tests;
-#[cfg(test)]
-use gpui::px;
 #[cfg(test)]
 mod tests;

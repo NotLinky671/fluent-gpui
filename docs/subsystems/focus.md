@@ -91,6 +91,8 @@ gpui-base 在 `Input` context 把 Tab/Shift+Tab 绑为 `IndentInline`/`OutdentIn
 
 `TextInput` 单行输入同样应使用 Navigate；它的 builder 与 Textarea 共用同一 context/action 约定。
 
+[Combobox](combobox.md) 使用专用的 `FluentCombobox > Input` 绑定：方向键移动选项而不移动焦点，Tab/Shift+Tab 请求收起列表并通过 `FluentRoot` 同样的陷阱感知逻辑遍历。弹层不是第二个焦点区域；在其实际命中区按下不触发 `TextInput` 的外击失焦。
+
 ## 菜单键盘
 
 菜单用「容器持有焦点 + 当前项」的模型，而不是让焦点在行之间移动。这样焦点陷阱仍然掌控 Tab，方向键只在菜单内部移动高亮。

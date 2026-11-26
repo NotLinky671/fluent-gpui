@@ -147,6 +147,106 @@ impl Gallery {
         selection_section.into_any_element()
     }
 
+    pub(crate) fn combobox_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = FluentTheme::global(cx);
+        let t = theme.tokens();
+        let fruits = || {
+            [
+                ComboboxOption::new("apple", "Apple"),
+                ComboboxOption::new("banana", "Banana"),
+                ComboboxOption::new("cherry", "Cherry").content(|| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child("Cherry")
+                        .child("樱桃")
+                }),
+                ComboboxOption::new("grape", "Grape"),
+                ComboboxOption::new("kiwi", "Kiwi (unavailable)").disabled(true),
+                ComboboxOption::new("pear", "Pear"),
+            ]
+        };
+        let accepted = if self.combobox_controlled_selected.is_empty() {
+            "No values selected".to_owned()
+        } else {
+            self.combobox_controlled_selected.join(", ").to_string()
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .p(px(16.))
+            .child(
+                div()
+                    .text_size(t.font_size.base_200)
+                    .font_weight(t.font_weight.semibold)
+                    .text_color(t.color.neutral_foreground_1)
+                    .child("Combobox"),
+            )
+            .child(
+                // Single-select: choosing writes the option text into the field
+                // and closes the list. The placeholder is independent of the
+                // visible label above it.
+                Combobox::new(&self.combobox_single)
+                    .label("Fruit")
+                    .placeholder("Search fruit")
+                    .options(fruits()),
+            )
+            .child(
+                // Uncontrolled multi-select: toggling keeps the list and the
+                // typed query intact, so the checkboxes show the selection.
+                Combobox::new(&self.combobox_multi)
+                    .label("Fruit to buy")
+                    .placeholder("Search fruit")
+                    .multiselect(true)
+                    .default_selected(["apple", "pear"])
+                    .options(fruits()),
+            )
+            .child(
+                // Controlled multi-select: the page owns the accepted values and
+                // renders them separately; the query stays in the field.
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        Combobox::new(&self.combobox_controlled)
+                            .label("Controlled fruit")
+                            .placeholder("Add fruit")
+                            .multiselect(true)
+                            .selected(self.combobox_controlled_selected.iter().cloned())
+                            .options(fruits())
+                            .on_change(cx.listener(|this, values: &[SharedString], _, cx| {
+                                this.combobox_controlled_selected = values.to_vec();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_size(t.font_size.base_200)
+                            .text_color(t.color.neutral_foreground_2)
+                            .child(format!("Selected: {accepted}")),
+                    ),
+            )
+            .child(
+                Combobox::new(&self.combobox_freeform)
+                    .label("Other fruit")
+                    .placeholder("Type a new fruit and press Enter")
+                    .allow_freeform(true)
+                    .options(fruits()),
+            )
+            .child(
+                Combobox::new(&self.combobox_disabled)
+                    .label("Disabled fruit")
+                    .placeholder("Search fruit")
+                    .disabled(true)
+                    .options(fruits()),
+            )
+            .into_any_element()
+    }
+
     pub(crate) fn switch_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let switch_section = div()
             .flex()

@@ -14,9 +14,9 @@
 pub use gpui::{
     AnyElement, App, Application, BoxShadow, ClickEvent, Context, ElementId, Entity, FocusHandle,
     FontWeight, Global, Hsla, Image, ImageFormat, ImageSource, InteractiveElement, IntoElement,
-    MouseButton, ObjectFit, ParentElement, Pixels, Render, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement, StyleRefinement, Styled, StyledImage, WeakEntity, Window, deferred,
-    div, img, point, px, relative, rgba, svg,
+    MouseButton, ObjectFit, ParentElement, Pixels, Render, RenderOnce, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, StyledImage, WeakEntity,
+    Window, deferred, div, img, point, px, relative, rgba, svg,
 };
 pub use gpui_base::StyledExt;
 

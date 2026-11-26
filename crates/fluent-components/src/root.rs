@@ -79,7 +79,7 @@ impl ParentElement for FluentRoot {
 /// The walk stops at the first repeated stop rather than only when it returns to
 /// where it began: GPUI's tab order can cycle short of the whole window when a
 /// stop's previous stop is itself.
-fn advance_focus(window: &mut Window, cx: &mut App, advance: fn(&mut Window, &mut App)) {
+pub(crate) fn advance_focus(window: &mut Window, cx: &mut App, advance: fn(&mut Window, &mut App)) {
     let Some(container) = gpui_base::active_focus_trap(window, cx) else {
         advance(window, cx);
         return;
