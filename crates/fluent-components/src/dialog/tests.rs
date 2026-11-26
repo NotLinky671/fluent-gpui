@@ -10,9 +10,9 @@
 use super::*;
 use crate::{Button, Menu, MenuDropdown, MenuItem};
 use gpui::{
-    AppContext, Context, FocusHandle, InputEvent as _, InteractiveElement as _, KeyBinding,
-    KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, PlatformInput, Render, Role,
-    StatefulInteractiveElement as _, TestAppContext, WindowHandle, canvas, point, px, size,
+    AppContext, Context, FocusHandle, InputEvent as _, KeyBinding, KeyDownEvent, Keystroke,
+    Modifiers, MouseButton, MouseDownEvent, PlatformInput, Render, Role, TestAppContext,
+    WindowHandle, canvas, point, px, size,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -26,6 +26,11 @@ struct Log {
     decisions: Rc<RefCell<Vec<&'static str>>>,
     /// Measured bounds of the card body, for aiming presses inside it.
     card: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    /// Measured bounds of the header, to tell a surface scroll from a content
+    /// scroll.
+    header: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    /// Presses that reached the page element behind the dialog.
+    behind_clicks: Rc<Cell<u32>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -46,10 +51,41 @@ struct DialogView {
     /// `Some` = controlled with this value; `None` = uncontrolled.
     open: Option<bool>,
     default_open: bool,
+    /// Renders `Dialog::non_modal` instead of the modal host.
+    non_modal: bool,
+    /// `Some` forces the header close button on or off; `None` uses the default.
+    close_button: Option<bool>,
+    /// Handle that receives focus on open instead of the card host.
+    initial_focus: Option<FocusHandle>,
+    /// Content rows in the scrollable body; `0` renders the measuring canvas.
+    body_rows: u32,
+    /// Whether the dialog gets a footer at all.
+    footer: bool,
+    /// Replaces the title text with a measuring canvas for the header.
+    header_marker: bool,
     /// When `Some`, `on_ok`/`on_cancel` answer with its contents.
     decision: Option<Rc<Cell<bool>>>,
     log: Log,
     handles: Handles,
+}
+
+impl DialogView {
+    fn empty(kind: Kind, log: Log, handles: Handles) -> Self {
+        Self {
+            kind,
+            open: None,
+            default_open: false,
+            non_modal: false,
+            close_button: None,
+            initial_focus: None,
+            body_rows: 0,
+            footer: true,
+            header_marker: false,
+            decision: None,
+            log,
+            handles,
+        }
+    }
 }
 
 impl Render for DialogView {
@@ -58,6 +94,8 @@ impl Render for DialogView {
         let changes = log.changes.clone();
         let decisions = log.decisions.clone();
         let card = log.card.clone();
+        let header_bounds = log.header.clone();
+        let behind_clicks = log.behind_clicks.clone();
         let decision = self.decision.clone();
 
         let footer = vec![
@@ -75,9 +113,31 @@ impl Render for DialogView {
                 .into_any_element(),
         ];
 
-        let body = canvas(move |bounds, _, _| card.set(Some(bounds)), |_, (), _, _| {})
-            .w(px(200.))
-            .h(px(48.));
+        let body = if self.body_rows == 0 {
+            canvas(move |bounds, _, _| card.set(Some(bounds)), |_, (), _, _| {})
+                .w(px(200.))
+                .h(px(48.))
+                .into_any_element()
+        } else {
+            // A marker at the top of the rows so scrolling can be observed
+            // through the same cell the plain body reports.
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    canvas(move |bounds, _, _| card.set(Some(bounds)), |_, (), _, _| {})
+                        .w(px(1.))
+                        .h(px(1.)),
+                )
+                .children((0..self.body_rows).map(|row| {
+                    div()
+                        .h(px(32.))
+                        .w(px(240.))
+                        .child(format!("row {row}"))
+                        .into_any_element()
+                }))
+                .into_any_element()
+        };
 
         macro_rules! wire {
             ($d:expr) => {{
@@ -106,7 +166,18 @@ impl Render for DialogView {
                         let decisions = decisions.clone();
                         move |_, _, _| decisions.borrow_mut().push("close")
                     })
-                    .footer(footer);
+                    .when(self.footer, |d| d.footer(footer))
+                    .when(self.header_marker, |d| {
+                        let header_bounds = header_bounds.clone();
+                        d.title_element(
+                            canvas(
+                                move |bounds, _, _| header_bounds.set(Some(bounds)),
+                                |_, (), _, _| {},
+                            )
+                            .w(px(120.))
+                            .h(px(24.)),
+                        )
+                    });
                 d = match self.open {
                     Some(open) => d.open(open),
                     None => d.default_open(self.default_open),
@@ -116,7 +187,19 @@ impl Render for DialogView {
         }
 
         let dialog_el = match self.kind {
-            Kind::Dialog => wire!(Dialog::new("test-dialog")),
+            Kind::Dialog => {
+                let mut d = Dialog::new("test-dialog");
+                if self.non_modal {
+                    d = d.non_modal();
+                }
+                if let Some(show) = self.close_button {
+                    d = d.close_button(show);
+                }
+                if let Some(focus) = self.initial_focus.clone() {
+                    d = d.initial_focus(focus);
+                }
+                wire!(d)
+            }
             Kind::Alert => wire!(AlertDialog::new("test-alert")),
         };
 
@@ -125,8 +208,13 @@ impl Render for DialogView {
                 div()
                     .id("behind")
                     .track_focus(&self.handles.behind)
+                    .role(Role::Group)
+                    .aria_label("Page")
                     .w(px(120.))
                     .h(px(28.))
+                    .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                        behind_clicks.set(behind_clicks.get() + 1);
+                    })
                     .child("behind"),
             )
             .child(dialog_el)
@@ -139,6 +227,28 @@ fn open_view(
     open: Option<bool>,
     default_open: bool,
 ) -> (WindowHandle<DialogView>, Log, Handles) {
+    open_variant_view(cx, move |view| {
+        view.kind = kind;
+        view.open = open;
+        view.default_open = default_open;
+    })
+}
+
+/// Opens a window whose [`DialogView`] is then adjusted by `configure`, once
+/// the focus handles exist.
+fn open_variant_view(
+    cx: &mut TestAppContext,
+    configure: impl FnOnce(&mut DialogView) + 'static,
+) -> (WindowHandle<DialogView>, Log, Handles) {
+    open_variant_view_in(cx, size(px(800.), px(600.)), configure)
+}
+
+/// Same as [`open_variant_view`], in a window of the given size.
+fn open_variant_view_in(
+    cx: &mut TestAppContext,
+    window_size: gpui::Size<gpui::Pixels>,
+    configure: impl FnOnce(&mut DialogView) + 'static,
+) -> (WindowHandle<DialogView>, Log, Handles) {
     cx.update(fluent_core::gpui_compat::init_base);
     cx.update(|cx| {
         cx.bind_keys([
@@ -150,21 +260,16 @@ fn open_view(
     let slot: Rc<RefCell<Option<Handles>>> = Default::default();
     let for_view = slot.clone();
     let view_log = log.clone();
-    let window = cx.open_window(size(px(800.), px(600.)), move |_, cx| {
+    let window = cx.open_window(window_size, move |_, cx| {
         let handles = Handles {
             behind: cx.focus_handle().tab_stop(true),
             inside_a: cx.focus_handle().tab_stop(true),
             inside_b: cx.focus_handle().tab_stop(true),
         };
         for_view.replace(Some(handles.clone()));
-        DialogView {
-            kind,
-            open,
-            default_open,
-            decision: None,
-            log: view_log,
-            handles,
-        }
+        let mut view = DialogView::empty(Kind::Dialog, view_log, handles);
+        configure(&mut view);
+        view
     });
     cx.run_until_parked();
     let handles = slot.borrow().clone().expect("view built");
@@ -172,7 +277,7 @@ fn open_view(
 }
 
 /// Draw twice so painted tab stops become visible to `focus_next`.
-fn settle(cx: &mut TestAppContext, window: WindowHandle<DialogView>) {
+fn settle<V: 'static>(cx: &mut TestAppContext, window: WindowHandle<V>) {
     for _ in 0..2 {
         cx.update_window(window.into(), |_, window, cx| {
             window.refresh();
@@ -183,14 +288,14 @@ fn settle(cx: &mut TestAppContext, window: WindowHandle<DialogView>) {
     }
 }
 
-fn focused(cx: &mut TestAppContext, window: WindowHandle<DialogView>) -> Option<FocusHandle> {
+fn focused<V: 'static>(cx: &mut TestAppContext, window: WindowHandle<V>) -> Option<FocusHandle> {
     let mut out = None;
     cx.update_window(window.into(), |_, window, cx| out = window.focused(cx))
         .unwrap();
     out
 }
 
-fn press_key(cx: &mut TestAppContext, window: WindowHandle<DialogView>, key: &'static str) {
+fn press_key<V: 'static>(cx: &mut TestAppContext, window: WindowHandle<V>, key: &'static str) {
     cx.update_window(window.into(), |_, window, cx| {
         window.dispatch_event(
             PlatformInput::KeyDown(KeyDownEvent {
@@ -1594,4 +1699,926 @@ fn aria_hidden_removes_its_subtree_and_restores_it(cx: &mut TestAppContext) {
         has_label(&restored, "Hidden action"),
         "clearing aria_hidden must restore the subtree: {restored}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Non-modal dialogs, the header close button, initial focus, scrolling.
+// ---------------------------------------------------------------------------
+
+/// A full click: `Button::on_click` waits for the release, so a press alone is
+/// not enough to activate the header close button.
+fn click_release_at(
+    cx: &mut TestAppContext,
+    window: WindowHandle<DialogView>,
+    position: gpui::Point<gpui::Pixels>,
+) {
+    cx.update_window(window.into(), |_, window, cx| {
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(gpui::MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn non_modal_dialog_leaves_the_page_interactive(cx: &mut TestAppContext) {
+    let (window, log, h) = open_variant_view(cx, |view| {
+        view.non_modal = true;
+        view.open = Some(true);
+    });
+    settle(cx, window);
+
+    click_at(cx, window, point(px(10.), px(10.)));
+
+    assert_eq!(
+        log.behind_clicks.get(),
+        1,
+        "a non-modal dialog must not swallow presses on the page behind"
+    );
+    assert_eq!(
+        focused(cx, window),
+        Some(h.behind.clone()),
+        "the page control under a non-modal card must also gain focus"
+    );
+    assert!(
+        log.changes.borrow().is_empty(),
+        "a press outside a non-modal dialog must not close it: {:?}",
+        log.changes.borrow()
+    );
+    assert!(
+        log.decisions.borrow().is_empty(),
+        "no cancel or close may be reported: {:?}",
+        log.decisions.borrow()
+    );
+}
+
+#[gpui::test]
+fn non_modal_dialog_does_not_trap_tab(cx: &mut TestAppContext) {
+    let (window, _log, h) = open_variant_view(cx, |view| {
+        view.non_modal = true;
+        view.open = Some(true);
+    });
+    settle(cx, window);
+    cx.update_window(window.into(), |_, window, cx| {
+        h.inside_b.focus(window, cx);
+    })
+    .unwrap();
+    settle(cx, window);
+
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused(cx, window),
+        Some(h.behind.clone()),
+        "Tab must leave a non-modal dialog, because the page stays usable"
+    );
+}
+
+#[gpui::test]
+fn non_modal_dialog_still_closes_on_escape(cx: &mut TestAppContext) {
+    let (window, log, _handles) = open_variant_view(cx, |view| {
+        view.non_modal = true;
+        view.open = Some(true);
+    });
+    settle(cx, window);
+
+    press_key(cx, window, "escape");
+
+    assert_eq!(
+        log.changes.borrow().as_slice(),
+        &[(false, DialogChangeReason::Cancel)],
+        "Escape closes a non-modal dialog, as the usage guidance says"
+    );
+    assert_eq!(
+        log.decisions.borrow().as_slice(),
+        &["cancel", "close"],
+        "the close must run through on_cancel and then on_close"
+    );
+}
+
+#[gpui::test]
+fn the_header_close_button_follows_the_variant(cx: &mut TestAppContext) {
+    let cases: [(&str, bool, Option<bool>, Kind, bool); 4] = [
+        (
+            "a modal dialog without the opt-in",
+            false,
+            None,
+            Kind::Dialog,
+            false,
+        ),
+        (
+            "a modal dialog with the opt-in",
+            false,
+            Some(true),
+            Kind::Dialog,
+            true,
+        ),
+        ("a non-modal dialog", true, None, Kind::Dialog, true),
+        ("an alert dialog", false, None, Kind::Alert, false),
+    ];
+    for (name, non_modal, close_button, kind, expected) in cases {
+        let (window, _log, _handles) = open_variant_view(cx, move |view| {
+            view.kind = kind;
+            view.non_modal = non_modal;
+            view.close_button = close_button;
+            view.open = Some(true);
+        });
+        cx.enable_accessibility();
+        let tree = draw_and_read_tree(cx, window);
+        assert_eq!(
+            has_label(&tree, "Close"),
+            expected,
+            "{name}: wrong close-button presence in {tree}"
+        );
+        if expected {
+            assert_eq!(
+                labelled_node(&tree, "Close")["aria"]["role"].as_str(),
+                Some("Button"),
+                "{name}: the close affordance must be a button: {tree}"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn the_header_close_button_requests_cancel_when_pressed(cx: &mut TestAppContext) {
+    let (window, log, _handles) = open_variant_view(cx, |view| {
+        view.non_modal = true;
+        view.open = Some(true);
+    });
+    settle(cx, window);
+
+    // The header sits above the content row: the close button is one 32px
+    // control tall, right-aligned inside the card's padding, so its centre is
+    // 16px in from the content row's right edge and 24px above its top edge.
+    let body = log.card.get().expect("the content row was measured");
+    let target = point(body.origin.x + px(536.), body.origin.y - px(24.));
+    click_release_at(cx, window, target);
+
+    assert_eq!(
+        log.changes.borrow().as_slice(),
+        &[(false, DialogChangeReason::Cancel)],
+        "the close button reports a Cancel close like Escape does"
+    );
+    assert_eq!(log.decisions.borrow().as_slice(), &["cancel", "close"]);
+}
+
+#[gpui::test]
+fn enter_on_the_header_close_button_requests_cancel(cx: &mut TestAppContext) {
+    let (window, log, _handles) = open_variant_view(cx, |view| {
+        view.open = Some(true);
+        view.close_button = Some(true);
+    });
+    settle(cx, window);
+    // Opening focuses the card; the first Tab stop inside it is the close
+    // button, which sits above the content row.
+    press_key(cx, window, "tab");
+    press_key(cx, window, "enter");
+
+    assert_eq!(
+        log.decisions.borrow().as_slice(),
+        &["cancel", "close"],
+        "Enter on the close button must take the Cancel path, not Confirm"
+    );
+    assert_eq!(
+        log.changes.borrow().as_slice(),
+        &[(false, DialogChangeReason::Cancel)]
+    );
+}
+
+#[gpui::test]
+fn a_non_modal_dialog_keeps_the_page_in_the_accessibility_tree(cx: &mut TestAppContext) {
+    let (window, _log, _handles) = open_variant_view(cx, |view| {
+        view.non_modal = true;
+        view.open = Some(true);
+    });
+    cx.enable_accessibility();
+    let tree = draw_and_read_tree(cx, window);
+
+    assert!(
+        has_label(&tree, "Page"),
+        "a non-modal dialog must not hide the page: {tree}"
+    );
+    assert!(
+        has_label(&tree, "Title"),
+        "the dialog is still named: {tree}"
+    );
+    let dialog = labelled_node(&tree, "Title");
+    assert_eq!(
+        dialog["aria"]["role"].as_str(),
+        Some("Dialog"),
+        "the card keeps its dialog role: {tree}"
+    );
+}
+
+#[gpui::test]
+fn initial_focus_lands_on_the_named_handle_and_returns_it(cx: &mut TestAppContext) {
+    let (window, _log, h) = open_variant_view(cx, |view| {
+        let target = view.handles.inside_b.clone();
+        view.initial_focus = Some(target);
+        view.open = Some(false);
+    });
+    settle(cx, window);
+    cx.update_window(window.into(), |_, window, cx| {
+        h.behind.focus(window, cx);
+    })
+    .unwrap();
+    settle(cx, window);
+
+    cx.update_window(window.into(), |view, _, cx| {
+        view.downcast::<DialogView>().unwrap().update(cx, |v, cx| {
+            v.open = Some(true);
+            cx.notify();
+        });
+    })
+    .unwrap();
+    settle(cx, window);
+    assert_eq!(
+        focused(cx, window),
+        Some(h.inside_b.clone()),
+        "the caller-named handle must receive focus instead of the card host"
+    );
+
+    cx.update_window(window.into(), |view, _, cx| {
+        view.downcast::<DialogView>().unwrap().update(cx, |v, cx| {
+            v.open = Some(false);
+            cx.notify();
+        });
+    })
+    .unwrap();
+    settle(cx, window);
+    assert_eq!(
+        focused(cx, window),
+        Some(h.behind.clone()),
+        "closing must still return focus even though focus sat on a foreign handle"
+    );
+}
+
+/// One wheel notch at `position`, then a painted frame so the scroll has to be
+/// applied by the content row rather than merely stored.
+fn wheel_at(
+    cx: &mut TestAppContext,
+    window: WindowHandle<DialogView>,
+    position: gpui::Point<gpui::Pixels>,
+    lines: f32,
+) {
+    cx.update_window(window.into(), |_, window, cx| {
+        window.dispatch_event(
+            gpui::ScrollEvent {
+                position,
+                delta: gpui::ScrollDelta::Lines(point(0., lines)),
+                modifiers: Modifiers::default(),
+                touch_phase: gpui::TouchPhase::Moved,
+                source: gpui::ScrollSource::Pointer,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_tall_body_scrolls_inside_the_card_and_keeps_its_offset(cx: &mut TestAppContext) {
+    let (window, log, _handles) = open_variant_view(cx, |view| {
+        view.open = Some(true);
+        view.body_rows = 40;
+    });
+    settle(cx, window);
+
+    // The canvas is the first row of the content, so its painted origin moves
+    // with the scroll offset.
+    let before = log.card.get().expect("the content row was measured");
+    wheel_at(
+        cx,
+        window,
+        point(before.origin.x + px(100.), before.origin.y + px(8.)),
+        -3.,
+    );
+    let after = log.card.get().expect("the content row was measured again");
+    let scrolled = before.origin.y - after.origin.y;
+    assert!(
+        scrolled > px(0.),
+        "a wheel notch over the content must scroll it: {before:?} then {after:?}"
+    );
+
+    // `Dialog` is a `RenderOnce` wrapper: the offset must live in keyed state,
+    // not in the element, or every repaint would snap the content back.
+    settle(cx, window);
+    let settled = log.card.get().expect("the content row was measured again");
+    assert_eq!(
+        settled.origin.y, after.origin.y,
+        "the content offset must survive a repaint"
+    );
+}
+
+#[gpui::test]
+fn switching_to_non_modal_releases_the_focus_trap(cx: &mut TestAppContext) {
+    let (window, _log, h) = open_variant_view(cx, |view| {
+        view.open = Some(true);
+    });
+    settle(cx, window);
+
+    // The card is modal, so Tab cycles inside it.
+    cx.update_window(window.into(), |_, window, cx| {
+        h.inside_b.focus(window, cx);
+    })
+    .unwrap();
+    settle(cx, window);
+    press_key(cx, window, "tab");
+    assert_ne!(
+        focused(cx, window),
+        Some(h.behind.clone()),
+        "a modal dialog must keep Tab inside the card"
+    );
+
+    // The same id switches variant without unmounting, so the trap registered
+    // while it was modal has to be released, not merely left unrendered.
+    cx.update_window(window.into(), |view, _, cx| {
+        view.downcast::<DialogView>().unwrap().update(cx, |v, cx| {
+            v.non_modal = true;
+            cx.notify();
+        });
+    })
+    .unwrap();
+    settle(cx, window);
+    cx.update_window(window.into(), |_, window, cx| {
+        h.inside_b.focus(window, cx);
+    })
+    .unwrap();
+    settle(cx, window);
+    press_key(cx, window, "tab");
+    assert_eq!(
+        focused(cx, window),
+        Some(h.behind.clone()),
+        "after switching to non-modal, Tab must leave the card again"
+    );
+}
+
+#[gpui::test]
+fn a_short_window_scrolls_the_whole_card(cx: &mut TestAppContext) {
+    let (window, log, _handles) = open_variant_view_in(cx, size(px(800.), px(320.)), |view| {
+        view.open = Some(true);
+        view.body_rows = 40;
+        view.header_marker = true;
+    });
+    settle(cx, window);
+
+    let header = log.header.get().expect("the header was measured");
+    // The wheel sits over the header, which is not a scroll region of its own:
+    // movement there can only come from the surface scrolling under it.
+    wheel_at(
+        cx,
+        window,
+        point(header.origin.x + px(20.), header.origin.y + px(8.)),
+        -3.,
+    );
+    let after = log.header.get().expect("the header was measured again");
+    assert!(
+        after.origin.y < header.origin.y,
+        "below 360px the whole card must scroll: {header:?} then {after:?}"
+    );
+}
+
+#[gpui::test]
+fn a_tall_window_keeps_the_header_off_the_scroll_path(cx: &mut TestAppContext) {
+    let (window, log, _handles) = open_variant_view(cx, |view| {
+        view.open = Some(true);
+        view.body_rows = 40;
+        view.header_marker = true;
+    });
+    settle(cx, window);
+
+    let header = log.header.get().expect("the header was measured");
+    wheel_at(
+        cx,
+        window,
+        point(header.origin.x + px(20.), header.origin.y + px(8.)),
+        -3.,
+    );
+    let after = log.header.get().expect("the header was measured again");
+    assert_eq!(
+        after.origin.y, header.origin.y,
+        "a tall window scrolls only the content row, so the header stays put"
+    );
+}
+#[gpui::test]
+fn a_non_modal_dialog_paints_below_an_open_modal(cx: &mut TestAppContext) {
+    struct View;
+    impl Render for View {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            crate::root::FluentRoot::new()
+                .child(
+                    Dialog::new("stack-modal")
+                        .title("Modal")
+                        .open(true)
+                        .child("A modal card"),
+                )
+                .child(
+                    Dialog::new("stack-non-modal")
+                        .non_modal()
+                        .title("Non-modal")
+                        .open(true)
+                        .child(div().w_full().h(px(8.)).bg(gpui::rgb(0x00ff00u32))),
+                )
+        }
+    }
+
+    cx.update(fluent_core::gpui_compat::init_base);
+    let window = cx.open_window(size(px(800.), px(600.)), |_, _| View);
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        for _ in 0..3 {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        }
+        let quads = window.painted_quads();
+        let marker = quads
+            .iter()
+            .position(|quad| quad.background.as_solid() == Some(gpui::rgb(0x00ff00u32).into()))
+            .expect("the non-modal content painted");
+        let scrim = quads
+            .iter()
+            .position(|quad| {
+                quad.background
+                    .as_solid()
+                    .is_some_and(|color| color.l < 0.05 && (0.3..=0.6).contains(&color.a))
+            })
+            .expect("the modal scrim painted");
+        assert!(
+            marker < scrim,
+            "a non-modal card must stay under an open modal: marker {marker}, scrim {scrim}"
+        );
+    })
+    .unwrap();
+}
+#[gpui::test]
+fn escape_in_a_nested_alert_does_not_close_the_dialog_behind_it(cx: &mut TestAppContext) {
+    struct View {
+        changes: Rc<RefCell<Vec<&'static str>>>,
+    }
+    impl Render for View {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            fn record(
+                changes: &Rc<RefCell<Vec<&'static str>>>,
+                open: bool,
+                reason: DialogChangeReason,
+            ) {
+                if !open {
+                    changes.borrow_mut().push(match reason {
+                        DialogChangeReason::Confirm => "confirm",
+                        DialogChangeReason::BackdropPress => "backdrop",
+                        DialogChangeReason::Cancel => "cancel",
+                        DialogChangeReason::Imperative => "imperative",
+                        DialogChangeReason::TriggerPress => "trigger",
+                    });
+                }
+            }
+            let outer = self.changes.clone();
+            let inner = self.changes.clone();
+            crate::root::FluentRoot::new().child(
+                Dialog::new("outer-dialog")
+                    .title("Outer")
+                    .open(true)
+                    .on_open_change(move |open, reason, _, _| record(&outer, open, reason))
+                    .child(
+                        AlertDialog::new("inner-alert")
+                            .title("Discard draft?")
+                            .open(true)
+                            .on_open_change(move |open, reason, _, _| record(&inner, open, reason))
+                            .child("Choose an action."),
+                    ),
+            )
+        }
+    }
+
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    cx.update(fluent_core::gpui_compat::init_base);
+    let window = cx.open_window(size(px(800.), px(600.)), |_, _| View {
+        changes: changes.clone(),
+    });
+    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(window.into(), |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: Keystroke::parse("escape").unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        changes.borrow().is_empty(),
+        "Escape must not close the alert or the dialog behind it: {:?}",
+        changes.borrow()
+    );
+}
+
+#[gpui::test]
+fn opening_a_non_modal_card_under_a_modal_keeps_the_modal_in_charge(cx: &mut TestAppContext) {
+    struct View {
+        page: FocusHandle,
+        inside: FocusHandle,
+        non_modal_open: bool,
+        modal_changes: Rc<RefCell<Vec<&'static str>>>,
+        non_modal_changes: Rc<RefCell<Vec<&'static str>>>,
+    }
+    impl Render for View {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let modal = self.modal_changes.clone();
+            let non_modal = self.non_modal_changes.clone();
+            crate::root::FluentRoot::new()
+                .child(
+                    div()
+                        .track_focus(&self.page)
+                        .size_full()
+                        .child("Page content"),
+                )
+                .child(
+                    Dialog::new("stack-modal")
+                        .title("Modal")
+                        .open(true)
+                        .on_open_change(move |open, _, _, _| {
+                            if !open {
+                                modal.borrow_mut().push("modal");
+                            }
+                        })
+                        .child(div().track_focus(&self.inside).child("Modal content")),
+                )
+                .child(
+                    Dialog::new("stack-non-modal")
+                        .non_modal()
+                        .title("Non-modal")
+                        .open(self.non_modal_open)
+                        .on_open_change(move |open, _, _, _| {
+                            if !open {
+                                non_modal.borrow_mut().push("non-modal");
+                            }
+                        })
+                        .child("Non-modal content"),
+                )
+        }
+    }
+
+    let modal_changes = Rc::new(RefCell::new(Vec::new()));
+    let non_modal_changes = Rc::new(RefCell::new(Vec::new()));
+    cx.update(fluent_core::gpui_compat::init_base);
+    let window = cx.open_window(size(px(800.), px(600.)), |_, cx| {
+        let page = cx.focus_handle();
+        let inside = cx.focus_handle();
+        View {
+            page,
+            inside,
+            non_modal_open: false,
+            modal_changes: modal_changes.clone(),
+            non_modal_changes: non_modal_changes.clone(),
+        }
+    });
+    cx.run_until_parked();
+    settle(cx, window);
+
+    let before = focused(cx, window);
+    assert!(before.is_some(), "the open modal must own focus");
+
+    cx.update_window(window.into(), |view, _, cx| {
+        view.downcast::<View>().unwrap().update(cx, |v, cx| {
+            v.non_modal_open = true;
+            cx.notify();
+        });
+    })
+    .unwrap();
+    settle(cx, window);
+
+    assert_eq!(
+        focused(cx, window),
+        before,
+        "opening a non-modal card under a modal must leave the modal's focus alone"
+    );
+
+    press_key(cx, window, "tab");
+    let landed_on_page = cx
+        .update_window(window.into(), |view, window, cx| {
+            let page = view.downcast::<View>().unwrap().read(cx).page.clone();
+            page.contains_focused(window, cx)
+        })
+        .unwrap();
+    assert!(
+        !landed_on_page,
+        "Tab must stay inside the modal while the non-modal card is open"
+    );
+
+    press_key(cx, window, "escape");
+    assert_eq!(
+        *modal_changes.borrow(),
+        ["modal"],
+        "Escape belongs to the modal that owns focus"
+    );
+    assert!(
+        non_modal_changes.borrow().is_empty(),
+        "the card underneath must not see the Escape: {:?}",
+        non_modal_changes.borrow()
+    );
+}
+/// Sends both edges: a Button activates on key up, while an action binding
+/// fires on key down.
+fn press_key_edges<V: 'static>(
+    cx: &mut TestAppContext,
+    window: WindowHandle<V>,
+    key: &'static str,
+) {
+    cx.update_window(window.into(), |_, window, cx| {
+        let keystroke = Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+        window.dispatch_event(
+            PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx);
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn enter_in_a_nested_alert_activates_its_own_action(cx: &mut TestAppContext) {
+    struct View {
+        keep: FocusHandle,
+        ok_hits: Rc<Cell<u32>>,
+        clicked: Rc<Cell<u32>>,
+        outer_closed: Rc<RefCell<Vec<&'static str>>>,
+        alert_closed: Rc<RefCell<Vec<&'static str>>>,
+    }
+    impl Render for View {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let ok_hits = self.ok_hits.clone();
+            let clicked = self.clicked.clone();
+            let outer = self.outer_closed.clone();
+            let alert = self.alert_closed.clone();
+            let keep = self.keep.clone();
+            crate::root::FluentRoot::new().child(
+                Dialog::new("outer-dialog")
+                    .title("Outer")
+                    .open(true)
+                    .on_ok(move |_, _, _| {
+                        ok_hits.set(ok_hits.get() + 1);
+                        true
+                    })
+                    .on_open_change(move |open, _, _, _| {
+                        if !open {
+                            outer.borrow_mut().push("outer");
+                        }
+                    })
+                    .child(
+                        AlertDialog::new("inner-alert")
+                            .title("Discard draft?")
+                            .open(true)
+                            .initial_focus(keep.clone())
+                            .on_open_change(move |open, _, _, _| {
+                                if !open {
+                                    alert.borrow_mut().push("alert");
+                                }
+                            })
+                            .footer_child(
+                                crate::Button::new("alert-keep")
+                                    .track_focus(&keep)
+                                    .on_click(move |_, _, _| clicked.set(clicked.get() + 1))
+                                    .child("Keep editing"),
+                            ),
+                    ),
+            )
+        }
+    }
+
+    let ok_hits = Rc::new(Cell::new(0));
+    let clicked = Rc::new(Cell::new(0));
+    let outer_closed = Rc::new(RefCell::new(Vec::new()));
+    let alert_closed = Rc::new(RefCell::new(Vec::new()));
+    let slot: Rc<RefCell<Option<FocusHandle>>> = Default::default();
+    let for_view = slot.clone();
+    cx.update(fluent_core::gpui_compat::init_base);
+    let window = cx.open_window(size(px(800.), px(600.)), |_, cx| {
+        let keep = cx.focus_handle();
+        for_view.replace(Some(keep.clone()));
+        View {
+            keep,
+            ok_hits: ok_hits.clone(),
+            clicked: clicked.clone(),
+            outer_closed: outer_closed.clone(),
+            alert_closed: alert_closed.clone(),
+        }
+    });
+    cx.run_until_parked();
+    settle(cx, window);
+
+    let keep = slot.borrow().clone().expect("alert action handle");
+    assert_eq!(
+        focused(cx, window),
+        Some(keep),
+        "an alert honours initial_focus on one of its actions"
+    );
+
+    press_key_edges(cx, window, "enter");
+
+    assert_eq!(
+        clicked.get(),
+        1,
+        "Enter must activate the alert's own focused action"
+    );
+    assert_eq!(
+        ok_hits.get(),
+        0,
+        "Enter must not run the enclosing dialog's confirm handler"
+    );
+    assert!(
+        outer_closed.borrow().is_empty() && alert_closed.borrow().is_empty(),
+        "neither layer may close: outer {:?}, alert {:?}",
+        outer_closed.borrow(),
+        alert_closed.borrow()
+    );
+}
+
+#[gpui::test]
+fn an_alert_starts_focus_on_the_named_action(cx: &mut TestAppContext) {
+    struct View {
+        target: FocusHandle,
+    }
+    impl Render for View {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let target = self.target.clone();
+            crate::root::FluentRoot::new().child(
+                AlertDialog::new("alert-focus")
+                    .title("Discard draft?")
+                    .open(true)
+                    .initial_focus(target.clone())
+                    .footer_child(
+                        crate::Button::new("alert-discard")
+                            .track_focus(&target)
+                            .child("Discard"),
+                    ),
+            )
+        }
+    }
+
+    let slot: Rc<RefCell<Option<FocusHandle>>> = Default::default();
+    let for_view = slot.clone();
+    cx.update(fluent_core::gpui_compat::init_base);
+    let window = cx.open_window(size(px(800.), px(600.)), |_, cx| {
+        let target = cx.focus_handle();
+        for_view.replace(Some(target.clone()));
+        View { target }
+    });
+    cx.run_until_parked();
+    settle(cx, window);
+    assert_eq!(
+        focused(cx, window),
+        slot.borrow().clone(),
+        "AlertDialog must expose initial_focus like Dialog"
+    );
+}
+
+#[gpui::test]
+fn a_card_never_widens_past_a_narrow_window(cx: &mut TestAppContext) {
+    // Exercise both sides of the 280px minimum; measure the painted surface
+    // itself, not the bounds of a child that could be inside an oversized card.
+    for (width, non_modal) in [(px(360.), false), (px(240.), false), (px(240.), true)] {
+        let (window, _, _) = open_variant_view_in(cx, size(width, px(600.)), move |view| {
+            view.open = Some(true);
+            view.non_modal = non_modal;
+        });
+        settle(cx, window);
+        cx.update_window(window.into(), |_, window, cx| {
+            let surface = spec::dialog::dialog(&FluentTheme::global(cx));
+            let card = window
+                .painted_quads()
+                .iter()
+                .find(|quad| {
+                    quad.background.as_solid() == Some(surface.background)
+                        && quad.corner_radii.top_left == surface.radius.scale(window.scale_factor())
+                })
+                .expect("the dialog surface painted")
+                .bounds;
+            assert_eq!(card.origin.x.0, 0., "card is off-center: {card:?}");
+            assert_eq!(card.size.width, width.scale(window.scale_factor()));
+        })
+        .unwrap();
+    }
+}
+
+#[gpui::test]
+fn opening_modal_and_non_modal_together_gives_focus_to_the_modal(cx: &mut TestAppContext) {
+    struct View {
+        open: bool,
+        modal_focus: FocusHandle,
+        non_modal_focus: FocusHandle,
+    }
+    impl Render for View {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            crate::root::FluentRoot::new()
+                .child(
+                    Dialog::new("simultaneous-modal")
+                        .open(self.open)
+                        .initial_focus(self.modal_focus.clone())
+                        .child(div().track_focus(&self.modal_focus).child("Modal")),
+                )
+                .child(
+                    Dialog::new("simultaneous-non-modal")
+                        .non_modal()
+                        .open(self.open)
+                        .initial_focus(self.non_modal_focus.clone())
+                        .child(div().track_focus(&self.non_modal_focus).child("Non-modal")),
+                )
+        }
+    }
+
+    cx.update(fluent_core::gpui_compat::init_base);
+    let window = cx.open_window(size(px(800.), px(600.)), |_, cx| View {
+        open: false,
+        modal_focus: cx.focus_handle().tab_stop(true),
+        non_modal_focus: cx.focus_handle().tab_stop(true),
+    });
+    settle(cx, window);
+    let modal_focus = cx
+        .update_window(window.into(), |view, _, cx| {
+            view.downcast::<View>().unwrap().update(cx, |view, cx| {
+                view.open = true;
+                cx.notify();
+                view.modal_focus.clone()
+            })
+        })
+        .unwrap();
+    settle(cx, window);
+    assert_eq!(focused(cx, window), Some(modal_focus));
+}
+
+#[gpui::test]
+fn the_base_modal_dialog_keeps_its_full_window_popup_layout(cx: &mut TestAppContext) {
+    type PopupBounds = Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>;
+    struct View(PopupBounds);
+    impl Render for View {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let popup_bounds = self.0.clone();
+            div().size_full().child(
+                gpui_base::Dialog::new(cx).open(true).popup(
+                    canvas(
+                        move |bounds, _, _| popup_bounds.set(Some(bounds)),
+                        |_, (), _, _| {},
+                    )
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .w(px(80.))
+                    .h_full(),
+                ),
+            )
+        }
+    }
+
+    cx.update(fluent_core::gpui_compat::init_base);
+    let bounds = Rc::new(Cell::new(None));
+    let window = cx.open_window(size(px(640.), px(480.)), |_, _| View(bounds.clone()));
+    settle(cx, window);
+    let viewport = cx
+        .update_window(window.into(), |_, window, _| window.viewport_size())
+        .unwrap();
+    let popup = bounds.get().expect("the base modal popup was laid out");
+    assert_eq!(popup.origin, point(viewport.width - px(80.), px(0.)));
+    assert_eq!(popup.size, size(px(80.), viewport.height));
 }

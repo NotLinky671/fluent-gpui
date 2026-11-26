@@ -8,13 +8,24 @@
 //! window keyed state and hands focus back when the dialog closes — the same
 //! edge-triggered handover `Popover` already performs.
 //!
+//! The card follows Fluent's `DialogBody` layout: a header row with the title
+//! (and a close button when the dialog needs one), a scrollable content row,
+//! and an action row. Only the content scrolls; the title and the actions stay
+//! visible, so the primary choice never leaves the viewport. A card without
+//! actions keeps the extra bottom breathing room the usage guidance asks for.
+//!
+//! `Dialog::non_modal` drops the scrim, the focus trap and the outside-press
+//! dismissal while keeping the same card: the page behind stays usable, which
+//! is what Fluent's "helper for a task" dialogs need.
+//!
 //! `AlertDialog` shares the surface; the only differences are the
-//! `Role::AlertDialog` semantics, no Escape binding and no backdrop dismissal,
-//! so the user must pick one of the supplied actions.
+//! `Role::AlertDialog` semantics, no Escape binding, no backdrop dismissal and
+//! no close button, so the user must pick one of the supplied actions.
 
 use fluent_core::gpui_compat::{
-    AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, IntoElement, ParentElement,
-    RenderOnce, SharedString, Styled, Window, div, px,
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px,
 };
 use fluent_core::spec;
 use fluent_theme::FluentTheme;
@@ -40,6 +51,9 @@ struct DialogConfig {
     a11y_label: Option<SharedString>,
     open: Option<bool>,
     default_open: bool,
+    non_modal: bool,
+    close_button: Option<bool>,
+    initial_focus: Option<FocusHandle>,
     on_open_change: Option<DialogOpenChange>,
     on_ok: Option<Decision>,
     on_cancel: Option<Decision>,
@@ -57,6 +71,9 @@ impl DialogConfig {
             a11y_label: None,
             open: None,
             default_open: false,
+            non_modal: false,
+            close_button: None,
+            initial_focus: None,
             on_open_change: None,
             on_ok: None,
             on_cancel: None,
@@ -149,6 +166,19 @@ macro_rules! dialog_builders {
             self
         }
 
+        /// Names the handle that receives focus when the card opens.
+        ///
+        /// Fluent puts initial focus on the first interactive element rather
+        /// than on the card itself, and GPUI cannot enumerate the card's
+        /// focusable children, so the caller points at that element. **The
+        /// handle must belong to the card's subtree**: the host is not itself
+        /// interactive, and a handle outside the card starts focus outside the
+        /// trap. Without it focus lands on the card host.
+        pub fn initial_focus(mut self, handle: FocusHandle) -> Self {
+            self.config.initial_focus = Some(handle);
+            self
+        }
+
         /// Footer actions: buttons and labels supplied by the caller.
         ///
         /// Each child lands in a right-aligned row under the body. A button
@@ -175,11 +205,21 @@ macro_rules! dialog_builders {
 
 /// A Fluent 2 modal dialog: scrim, centred card, title/body/footer.
 ///
+/// The card is laid out as three rows, the same order Fluent's `DialogBody`
+/// grid uses: a header with the title and an optional close button, a body
+/// that scrolls when the content outgrows the viewport, and a footer with up
+/// to three actions. The header and footer stay put while the body scrolls.
+///
 /// The card renders itself deferred above the window content; it needs no
 /// overlay host beyond `FluentRoot`'s tab-walk context for the trap. Opening
 /// moves focus into the card, Tab/Shift+Tab cycle inside it, and closing
 /// returns focus to whatever held it before. Escape and a backdrop press
 /// request a `Cancel` close; both go through `on_cancel` first.
+///
+/// Fluent asks for a title on every dialog and for at most three footer
+/// actions; the component renders whatever it is given, so those limits stay
+/// with the caller. A dialog also needs at least one interactive element, or
+/// keyboard users have nothing to do once focus lands inside it.
 #[derive(IntoElement)]
 pub struct Dialog {
     config: DialogConfig,
@@ -195,6 +235,35 @@ impl Dialog {
     }
 
     dialog_builders!();
+
+    /// Renders the non-modal variant: the page behind stays interactive.
+    ///
+    /// Fluent's non-modal dialog is the "helper for a task" shape — find and
+    /// replace is its canonical example. It has no scrim, does not trap focus
+    /// or hide the page from assistive technology, and a press outside the
+    /// card reaches the page instead of dismissing the dialog. Escape and the
+    /// header close button still close it, and the close button is shown by
+    /// default because it is the only built-in way out.
+    ///
+    /// Only [`Dialog`] has this variant: an [`AlertDialog`] always demands a
+    /// decision and stays modal.
+    pub fn non_modal(mut self) -> Self {
+        self.config.non_modal = true;
+        self
+    }
+
+    /// Shows or hides the header's close button.
+    ///
+    /// Defaults to `false` for a modal dialog and `true` for a non-modal one.
+    /// Fluent asks for a close button when the footer has no action that
+    /// dismisses the dialog, so a modal dialog with only a confirm action
+    /// should pass `true`; a dialog with its own Cancel action can leave it
+    /// out. The button is always absent from an [`AlertDialog`], which can
+    /// only be left through one of its actions.
+    pub fn close_button(mut self, show: bool) -> Self {
+        self.config.close_button = Some(show);
+        self
+    }
 }
 
 impl ParentElement for Dialog {
@@ -255,7 +324,7 @@ fn render_dialog(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let id = config.id;
+    let id = config.id.clone();
     let store = window.use_keyed_state(
         SharedString::from(format!("dialog-open-{id:?}")),
         cx,
@@ -264,6 +333,9 @@ fn render_dialog(
     let is_open = config.open.unwrap_or_else(|| *store.read(cx));
     let controlled = config.open.is_some();
     let surface = spec::dialog::dialog(&FluentTheme::global(cx));
+    // An alert is always modal, whatever the builder recorded.
+    let non_modal = config.non_modal && !alert;
+    let modal = !non_modal;
 
     // Focus handover, mirroring `Popover`: opening records the previous focus
     // and moves it into the host; closing returns it only while focus is still
@@ -286,19 +358,57 @@ fn render_dialog(
     let panel_focus = focus.read(cx).clone();
     let previously_open = *was_open.read(cx);
     if is_open && !previously_open {
-        let current = window.focused(cx);
-        previous.update(cx, |slot, _| *slot = current);
-        panel_focus.focus(window, cx);
+        // GPUI cannot enumerate the card's focusable children, so the caller
+        // can name the first interactive element instead of focusing the card.
+        let target = config
+            .initial_focus
+            .as_ref()
+            .unwrap_or(&panel_focus)
+            .clone();
+        let previous = previous.clone();
+        let claim_focus = move |window: &mut Window, cx: &mut App| {
+            let current = window.focused(cx);
+            previous.update(cx, |slot, _| *slot = current);
+            target.focus(window, cx);
+        };
         was_open.update(cx, |open, _| *open = true);
+        if non_modal {
+            // Wait until the draw has registered the deferred traps and installed
+            // its focus tree. A modal that opens in the same frame (in either
+            // render order) owns the keyboard before this lower layer can claim it.
+            window.defer(cx, move |window, cx| {
+                if *was_open.read(cx) && gpui_base::active_focus_trap(window, cx).is_none() {
+                    claim_focus(window, cx);
+                }
+            });
+        } else {
+            claim_focus(window, cx);
+        }
     } else if !is_open && previously_open {
         let restore = previous.update(cx, |slot, _| slot.take());
-        if panel_focus.contains_focused(window, cx)
-            && let Some(handle) = restore
-        {
+        // Focus counts as "still inside" when it sits in the card subtree or on
+        // the caller-named initial target, which may be a handle the card does
+        // not own.
+        let inside = panel_focus.contains_focused(window, cx)
+            || config
+                .initial_focus
+                .as_ref()
+                .is_some_and(|initial| initial.contains_focused(window, cx));
+        if inside && let Some(handle) = restore {
             handle.focus(window, cx);
         }
         was_open.update(cx, |open, _| *open = false);
     }
+
+    // The content row owns its scroll offset. It lives in keyed state because
+    // the wrapper is `RenderOnce`: a fresh handle each frame would forget the
+    // offset on the next repaint.
+    let scroll = window.use_keyed_state(
+        SharedString::from(format!("dialog-scroll-{id:?}")),
+        cx,
+        |_, _| ScrollHandle::new(),
+    );
+    let scroll = scroll.read(cx).clone();
 
     // Report every request through the caller's callback first, then drive the
     // uncontrolled store; a controlled caller decides itself by re-rendering
@@ -321,55 +431,176 @@ fn render_dialog(
         }
     };
 
-    let backdrop = DialogBackdrop::new()
-        .absolute()
-        .size_full()
-        .bg(surface.scrim);
-    let popup = DialogPopup::new()
-        .flex()
-        .flex_col()
-        .gap(surface.content_gap)
-        .w(surface.max_width)
-        .max_w_full()
-        .min_w(surface.min_width)
-        .p(surface.padding)
-        .rounded(surface.radius)
-        .bg(surface.background)
-        .text_color(surface.foreground)
-        .shadow(surface.shadow.to_vec())
-        .when_some(
-            config.title_element.take().or_else(|| {
-                config
-                    .title
-                    .clone()
-                    .map(|title| div().child(title).into_any_element())
-            }),
-            |card, title| {
-                card.child(
+    // Header: title plus the close button Fluent asks for when the dialog has
+    // no footer action that dismisses it. The button dispatches the same
+    // `Cancel` action Escape uses, so `on_cancel` can veto it and the change is
+    // reported with `DialogChangeReason::Cancel`.
+    let show_close = !alert && config.close_button.unwrap_or(non_modal);
+    let title = config.title_element.take().or_else(|| {
+        config
+            .title
+            .clone()
+            .map(|title| div().child(title).into_any_element())
+    });
+    let header = if title.is_some() || show_close {
+        let mut header = div()
+            .flex()
+            .flex_none()
+            .items_start()
+            .justify_between()
+            .w_full();
+        if let Some(title) = title {
+            header = header.child(
+                div().flex_1().min_w(px(0.)).child(
                     gpui_base::DialogTitle::new()
                         .text_size(surface.title_size)
                         .line_height(surface.title_line_height)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title),
-                )
-            },
-        )
-        .child(
-            div()
-                .text_size(surface.body_size)
-                .line_height(surface.body_line_height)
-                .children(config.children),
-        )
-        .when(!config.footer.is_empty(), |card| {
-            card.child(
+                ),
+            );
+        }
+        if show_close {
+            // The host binds Enter to its `Confirm` action for every focus
+            // descendant, so a focused close button would otherwise confirm the
+            // dialog. Answer `Confirm` on this wrapper first and turn it into
+            // `Cancel`; the host's own Confirm never runs.
+            let cancel = panel_focus.clone();
+            header = header.child(
                 div()
-                    .flex()
-                    .flex_wrap()
-                    .justify_end()
-                    .gap(surface.footer_gap)
-                    .children(config.footer),
-            )
-        });
+                    .key_context("DialogClose")
+                    .on_action(move |_: &gpui_base::actions::Confirm, window, cx| {
+                        cx.stop_propagation();
+                        // Dispatch from the host, not from whatever holds focus:
+                        // the press and the release may straddle a focus change.
+                        cancel.dispatch_action(&gpui_base::actions::Cancel, window, cx);
+                    })
+                    .child(
+                        crate::Button::new(ElementId::from((id.clone(), "dialog-close")))
+                            .icon(crate::FluentIcon::Dismiss)
+                            .icon_only()
+                            .appearance(crate::ButtonAppearance::Subtle)
+                            .accessibility_label("Close")
+                            .on_click({
+                                let cancel = panel_focus.clone();
+                                move |_, window, cx| {
+                                    cancel.dispatch_action(&gpui_base::actions::Cancel, window, cx);
+                                }
+                            }),
+                    ),
+            );
+        }
+        Some(header)
+    } else {
+        None
+    };
+
+    // The card scrolls only its content row; the header and the footer stay
+    // visible. Fluent's `DialogBody` is bounded by the viewport minus the
+    // surface padding on both edges.
+    let viewport = window.viewport_size();
+    // Fluent's short-window fallback (`@media (max-height: 359px)`): the card
+    // cannot fit its header and footer around any content, so the whole surface
+    // scrolls and the content row keeps its natural height instead of collapsing
+    // to nothing.
+    let short = viewport.height < px(360.);
+    let footer_present = !config.footer.is_empty();
+    let body_max_height = viewport.height - surface.padding - surface.padding;
+    let mut body = div()
+        .id(ElementId::from((id.clone(), "dialog-content")))
+        .text_size(surface.body_size)
+        .line_height(surface.body_line_height)
+        .children(config.children);
+    if short {
+        // The surface scrolls, so the content row keeps its natural height
+        // instead of being squeezed into whatever is left over.
+        body = body.flex_none();
+    } else {
+        body = body
+            .flex_1()
+            .min_h(px(0.))
+            .max_h(body_max_height)
+            .overflow_y_scroll()
+            .track_scroll(&scroll);
+    }
+    let footer = div()
+        .flex()
+        .flex_none()
+        .flex_wrap()
+        .justify_end()
+        .gap(surface.footer_gap)
+        .children(config.footer);
+
+    // The surface itself scrolls below 360px, so its offset needs the same
+    // keyed-state treatment as the content row.
+    let surface_scroll = window
+        .use_keyed_state(
+            ElementId::from((id.clone(), "dialog-surface-scroll")),
+            cx,
+            |_, _| ScrollHandle::new(),
+        )
+        .read(cx)
+        .clone();
+
+    let mut rows: Vec<AnyElement> = Vec::new();
+    if let Some(header) = header {
+        rows.push(header.into_any_element());
+    }
+    rows.push(body.into_any_element());
+    if footer_present {
+        rows.push(footer.into_any_element());
+    }
+
+    // Without a footer the card keeps the extra bottom padding the usage
+    // guidance asks for, so the last line does not sit against the edge.
+    let card = DialogPopup::new()
+        .flex()
+        .flex_col()
+        .gap(surface.content_gap)
+        .w(surface.max_width)
+        .max_w(viewport.width)
+        .min_w(surface.min_width.min(viewport.width))
+        .p(surface.padding)
+        .pb(if footer_present {
+            surface.padding
+        } else {
+            surface.padding_without_footer
+        })
+        .rounded(surface.radius)
+        .bg(surface.background)
+        .text_color(surface.foreground)
+        .shadow(surface.shadow.to_vec())
+        .max_h(viewport.height);
+    // In a short window the header and the footer travel with the content
+    // inside the card's padding, which is what Fluent's surface-level
+    // `overflow-y: auto` does; above 360px only the content row scrolls.
+    let popup = if short {
+        card.child(
+            div()
+                .id(ElementId::from((id.clone(), "dialog-surface")))
+                .flex()
+                .flex_col()
+                .gap(surface.content_gap)
+                .flex_1()
+                .min_h(px(0.))
+                .overflow_y_scroll()
+                .track_scroll(&surface_scroll)
+                .children(rows),
+        )
+    } else {
+        card.children(rows)
+    };
+
+    // A non-modal dialog has no scrim and no outside-press dismissal: the page
+    // behind stays interactive, so a press there must reach it instead of
+    // closing the card.
+    let backdrop = modal.then(|| {
+        DialogBackdrop::new()
+            .absolute()
+            .size_full()
+            .bg(surface.scrim)
+            .into_any_element()
+    });
 
     // `AlertDialog` is the base's own specialization: `Role::AlertDialog`, no
     // backdrop dismissal. Escape is additionally cut because a forced choice
@@ -400,7 +631,7 @@ fn render_dialog(
                 .open(is_open)
                 .on_open_change(report)
                 .focus_handle(panel_focus)
-                .backdrop(backdrop)
+                .when_some(backdrop, |host, backdrop| host.backdrop(backdrop))
                 .popup(popup)
                 .close_on_escape(false)
         )
@@ -410,7 +641,11 @@ fn render_dialog(
                 .open(is_open)
                 .on_open_change(report)
                 .focus_handle(panel_focus)
-                .backdrop(backdrop)
+                .aria_modal(modal)
+                .non_modal_layout(non_modal)
+                .close_on_backdrop_press(modal)
+                .trap_focus(modal)
+                .when_some(backdrop, |host, backdrop| host.backdrop(backdrop))
                 .popup(popup)
         )
     };

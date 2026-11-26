@@ -84,21 +84,35 @@ deferred positioner prepaint：读取同一共享值，结合面板尺寸和视�
 - **表面归属**：`Popover` 默认给面板画卡片（内边距 12、圆角、背景、阴影）。内容自带表面时必须用 `draw_panel_surface(false)` 关掉，否则会叠出第二张卡片并把内容内缩一层——`Menu` 就是自带表面的例子，`MenuDropdown` 已经这样接线。打开动画由 `Menu` 自己做：下拉打开时把「代号」加一，菜单按 `now - opened_at` 在 350ms 内把**不透明度**从 0 抬到 1（四分 ease-out），同时整体向下归位约 4px（帧间互相关测得，30fps 录屏，精度 ±1–2px），所以观感是从按钮底部往下落定；独立摆在页面里的菜单不播这个动画。
 - 焦点进入/归还与 Tab 约束只在提供 `track_focus` 时成立，且均有行为测试；未提供时这些能力不成立。嵌套或同时打开的多个浮层仍没有协调机制。Menu 的键盘模型见[菜单实现](../../crates/fluent-components/src/menu.rs)。
 
-## Dialog / AlertDialog：模态卡片
+## Dialog / AlertDialog：模态、非模态与警报卡片
 
 源码：[dialog.rs](../../crates/fluent-components/src/dialog.rs)、[spec](../../crates/fluent-core/src/spec/dialog.rs)。
 
-**渲染路径**。组件把 gpui-base `Dialog`/`AlertDialog` 宿主拼好后交给它自己渲染：宿主在 render 里产出 `deferred(anchored(...))`，priority `MODAL_PRIORITY + layer`（默认 10，与 Sheet 共用），GPUI 对相同 priority 保持调度顺序，因此嵌套子模态在父级之后绘制；因此不需要任何根级 overlay host——`FluentRoot` 只负责提供 trap 感知的 Tab 遍历 context。关闭状态下宿主渲染一个空 `div()`，所以对话框元素可以一直挂在树里。
+**渲染路径**。组件把 gpui-base `Dialog`/`AlertDialog` 宿主拼好后交给它自己渲染：宿主在 render 里产出 `deferred(anchored(...))`，priority 为 `MODAL_PRIORITY + layer`（模态，默认 10，与 Sheet 共用）或 `layer`（非模态，默认 0），因此 Fluent 非模态卡片排在已打开的模态之下，即使它更晚打开。仅非模态使用 `non_modal_layout(true)`：全视口 div 是**被动居中器**，角色、焦点句柄与 key context 属于卡片大小的 `panel`，所以卡片外的点击与焦点能落到页面控件。默认的 base 宿主仍将 popup 和其他子元素直接放入全视口布局，保留百分比尺寸与绝对定位的参照范围。GPUI 对相同 priority 保持调度顺序，因此嵌套子模态在父级之后绘制。不需要根级 overlay host——`FluentRoot` 只负责提供 trap 感知的 Tab 遍历 context。关闭状态下宿主渲染一个空 `div()`，所以对话框元素可以一直挂在树里。
 
 **布局占位**。宿主打开时是绝对定位的 deferred 层，关闭时却是 in-flow 的空 `div()`；直接返回宿主会让父级 flex 在开关前后差一个 item 及其 gap，下方内容跳动。wrapper 用同一个零高度在流占位包住宿主（与 Sheet 相同的约定），两种状态的布局槽一致。
 
-**scrim 与卡片**。scrim 由调用方（本组件）以 `DialogBackdrop` 提供，铺满宿主并填 `colorBackgroundOverlay`（web_light 40% 黑，web_dark 50%）。卡片是 `DialogPopup`：neutral background 1 底、`x_large` 圆角、`s64` 阴影、24px padding、16px 内容间距、8px footer 间距，标题/正文用 `base_500`/`base_300` 字号与行高。卡片 `occlude()`，落在卡片上的按下不会到达 scrim；scrim 上的按下对普通 Dialog 走 `Cancel` 路径。
+**三种形态**。Fluent 区分三种对话框，本组件对应三个入口：
 
-**状态与关闭**。`.open(bool)` 为受控；`default_open` 仅初始化 window keyed store。Escape / scrim 按下 / `DialogHandle::close` 统一经 `DialogChangeReason::{Cancel,BackdropPress,Imperative}` 上报给 `on_open_change`，再（非受控时）写 keyed store 并 `cx.notify`。`on_ok`/`on_cancel` 返回 `false` 可否决；Enter 绑定到宿主的 `Confirm` 走 `on_ok`。`AlertDialog` 由 gpui-base 特化：`Role::AlertDialog`、无 scrim 关闭；本组件再叠加 `close_on_escape(false)`，因此必须点击 footer 动作。
+| 形态 | 入口 | scrim | Tab 陷阱 | 页面可交互 | 外部按下 | Escape |
+| --- | --- | --- | --- | --- | --- | --- |
+| 模态 | `Dialog::new` | 有 | 有 | 否 | 关闭 | 关闭 |
+| 非模态 | `Dialog::new(..).non_modal()` | 无 | 无 | 是 | 不关闭（落到页面） | 关闭 |
+| 警报 | `AlertDialog::new` | 有 | 有 | 否 | 不关闭 | 不关闭 |
 
-**焦点**。宿主自带 `focus_trap`，配合 `FluentRoot` 的 `advance_focus` 让 Tab 在卡片内循环。gpui-base 不记忆旧焦点，本组件在 wrapper 里用 keyed state 复刻 Popover 的交接：打开首帧记录 `window.focused` 并聚焦宿主句柄，关闭首帧在焦点仍位于对话框内时归还。**如果调用方在关闭的同一帧直接把对话框元素卸载，归还永远不会发生**——组件必须保持挂载并用受控 `open` 驱动。
+非模态的形态来自“为某个任务提供辅助”（Fluent 的典型例子是查找替换）：页面背后的交互必须继续可用，因此不能盖 scrim、不能把焦点锁进卡片，外部按下也不能被读成关闭。它依赖 gpui-base 宿主新增的 `trap_focus(bool)` 钩子（见 [vendor/VENDORED.md](../../vendor/VENDORED.md)）关掉 `FocusTrapContainer`；`aria_modal(false)` 只管 AX 语义，**不能**替代它，也不改变绘制层级。`AlertDialog` 不接受 `non_modal()`，永远模态。
 
-**AX 与模态隔离**。宿主发布 `Role::Dialog`/`Role::AlertDialog` 与 `aria_modal(true)`，名称默认取 `title`（`SharedString`；`accessibility_label` 覆盖，`title_element` 不提供名称），每个 `Dialog` 用调用方 id 生成独立 host id。打开期间 AX 树只保留真实绘制序最上层模态的子树：背景节点与被覆盖模态删除，关闭后恢复。属于模态的 deferred Popover/Menu 按 schedule 时的 owner reparent 到模态子树；owner 被裁掉时随 owner 删除。选择最上层按 `(deferred priority, push order)`，不是节点深度或 render 顺序。普通 Popover 不带 modal，不得据此隐藏背景。回归入口：`dialog::tests`。
+**卡片布局**。卡片 `DialogPopup` 是三行：header（标题 + 可选关闭按钮）、body、footer，行距 8px（Fluent `DIALOG_GAP`），padding 24px。body 是唯一滚动区（`flex_1` + `min_h(0)` + `max_h(视口 − 2 × padding)` + `overflow_y_scroll` + `track_scroll`），header/footer 固定可见；滚动偏移存在 window keyed state，因为 wrapper 是 `RenderOnce`，每帧新建句柄会丢偏移。卡片本身 `max_h(视口)`，宽度上限也取视口；视口小于 280px 时不再强制 280px 的宽度下限。视口高度低于 360px 时改走 Fluent 的 `@media (max-height: 359px)` 回落：header 与 footer 跟着内容一起在卡片 padding 内滚动，body 取自然高度（不再被压成零高）。没有 footer 时底部留 24 + 24px（`padding_without_footer`），对应使用指南“无 footer 时额外加 24px 下内边距”。卡片外观：neutral background 1 底、`x_large` 圆角、`s64` 阴影、`colorNeutralForeground1` 文字，标题/正文用 `base_500`/`base_300` 字号与行高。已知限制：滚动区外的 body 子节点若被裁切，仍在 Tab 序列里（GPUI 不提供“滚动到可见”）；短视口下同理。
+
+**关闭按钮**。`close_button(bool)` 默认模态 `false`、非模态 `true`；`AlertDialog` 永远没有。这两个默认值取自上游 `useDialogTitle` 的 `renderByDefault: modalType === 'non-modal'`。按钮是 `Button` + `FluentIcon::Dismiss`（`icon_only`、Subtle、`accessibility_label("Close")`），点击 dispatch `Cancel`，因此和 Escape 走同一条 `on_cancel` 可否决的路径，上报 `DialogChangeReason::Cancel`。使用指南在“footer 里没有能关闭对话框的动作”时建议头部放关闭按钮；组件不替调用方判断这一点，只给默认值和开关。关闭按钮所在 wrapper 拦截 `Confirm`，否则宿主的 Enter → `on_ok` 绑定会抢在按钮之前确认对话框。
+
+**scrim 与卡片**。scrim 由调用方（本组件）以 `DialogBackdrop` 提供，仅模态时插入，铺满宿主并填 `colorBackgroundOverlay`（web_light 40% 黑，web_dark 50%）。卡片 `occlude()`，落在卡片上的按下不会到达 scrim；scrim 上的按下对普通 Dialog 走 `Cancel` 路径。
+
+**状态与关闭**。`.open(bool)` 为受控；`default_open` 仅初始化 window keyed store。Escape 和 scrim 按下分别以 `DialogChangeReason::Cancel` / `BackdropPress` 上报给 `on_open_change`，再（非受控时）写 keyed store 并 `cx.notify`。`DialogHandle::close` 与 `Imperative` 属于直接使用 gpui-base 宿主的接口，Fluent wrapper 不暴露这个句柄。`on_ok`/`on_cancel` 返回 `false` 可否决；Enter 绑定到宿主的 `Confirm` 走 `on_ok`。`AlertDialog` 由 gpui-base 特化：`Role::AlertDialog`、无 scrim 关闭；本组件再叠加 `close_on_escape(false)`，因此需激活 footer 动作来关闭，base 警报默认仍启用键盘关闭。Fluent 的两种部件不共用 key context：普通 Dialog 用 `Dialog`（`escape` → `Cancel`，`enter` → `Confirm`），警报用更内层的 `DialogAlert`——`escape` 由警报自己吞掉而不关闭（嵌在普通 Dialog 里也不会关掉外层），`enter` 绑到 `NoAction`，把外层的 `Confirm` 挡掉但不消费按键，因此 Enter 落到警报里聚焦的 footer 动作上，而不是确认外层对话框。
+
+**焦点**。宿主自带 `focus_trap`（模态时），配合 `FluentRoot` 的 `advance_focus` 让 Tab 在卡片内循环。非模态卡片等当前帧的陷阱登记和焦点树更新后再接管焦点：若 `gpui_base::active_focus_trap` 返回陷阱，则保留上层模态的焦点，即便两者在同一帧打开；否则照常把焦点移进卡片。gpui-base 不记忆旧焦点，本组件在 wrapper 的 keyed state 里记录接管前的 `window.focused`；关闭首帧若焦点仍在对话框内（宿主子树或 `initial_focus` 指定的句柄），则归还旧焦点。使用指南要求打开时焦点落在对话框内第一个可交互元素上，GPUI 无法枚举卡片内的可聚焦子节点，所以由调用方用 `initial_focus(FocusHandle)` 指名；不指名时落在卡片宿主上。**调用方必须保证 `initial_focus` 指向卡片内的节点**：宿主本身不是可交互元素，指向卡片外会让焦点一开场就在陷阱之外，而组件无法校验。同理，“至少有一个可交互元素”是调用方的责任，组件不补默认按钮。**如果调用方在关闭的同一帧直接把对话框元素卸载，归还永远不会发生**——组件必须保持挂载并用受控 `open` 驱动。
+
+**AX 与模态隔离**。`Role::Dialog`/`Role::AlertDialog`、`aria_modal` 与名称由模态宿主或非模态的卡片大小 `panel` 发布；`aria_modal` 取模态与否（非模态为 `false`，页面节点留在树里），名称默认取 `title`（`SharedString`；`accessibility_label` 覆盖，`title_element` 不提供名称），每个 `Dialog` 用调用方 id 生成独立 host id。打开期间 AX 树只保留真实绘制序最上层模态的子树：背景节点与被覆盖模态删除，关闭后恢复。属于模态的 deferred Popover/Menu 按 schedule 时的 owner reparent 到模态子树；owner 被裁掉时随 owner 删除。选择最上层按 `(deferred priority, push order)`，不是节点深度或 render 顺序。普通 Popover 不带 modal，不得据此隐藏背景。回归入口：`dialog::tests`。
 
 **命令入口**：`cargo test -p fluent-components --lib dialog --locked`。
 

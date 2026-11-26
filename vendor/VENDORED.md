@@ -61,12 +61,29 @@ A missing or wrong-checksum archive fails explicitly. Run cargo fetch --locked o
   `aria_modal` flag triggers this; roles such as `Dialog` or `Menu` do not.
 - `vendor/gpui-pre/src/window/a11y/debug.rs`: the debug JSON also reports
   `modal` and `hidden` so native checks can assert those states.
-- `vendor/gpui-base/src/dialog.rs`, `alert_dialog.rs`: `accessibility_label`
-  and `aria_modal` (default `true`) on the host, forwarded to the host div as
-  `aria_label` / `aria_modal`. `AlertDialog` forwards both. Fluent's
-  `Dialog`/`AlertDialog` use the `title` text as the default host name;
-  `accessibility_label` overrides it, while `title_element` custom content
-  supplies no name.
+- `vendor/gpui-base/src/dialog.rs`, `alert_dialog.rs`: the host publishes
+  `accessibility_label` and `aria_modal` (default `true`); `AlertDialog`
+  forwards both. Fluent dialogs use `title` as the default accessible name;
+  `accessibility_label` overrides it, while `title_element` alone supplies no name.
+  `aria_modal` controls AX isolation, not paint priority or Tab confinement.
+  The separate `trap_focus` hook enables or disables Tab confinement (default
+  `true`). The `FocusTrapContainer` is always rendered, and its `enabled` flag
+  releases the old trap if a live dialog switches to non-modal. In
+  `vendor/gpui-base/src/focus_trap.rs`, registrations are scoped to the window
+  and replace any previous registration for the same focus handle in that window,
+  even when the scope has moved to a different element path.
+  The opt-in `non_modal_layout` hook sets deferred priority to `layer` (default
+  0), rather than `MODAL_PRIORITY + layer`, and makes the viewport host a
+  passive centerer. Its card-sized panel owns the role, name, focus handle and
+  key context so that a press outside the card can focus a page control. The
+  default base host still lays out its popup and other children directly in
+  the viewport-sized host, preserving percentage sizes and absolute positioning.
+  With keyboard dismissal enabled, the key scope is `Dialog` (`escape` ->
+  `Cancel`, `enter` -> `Confirm`). Base `AlertDialog` keeps that default, but
+  Fluent's `AlertDialog` calls `close_on_escape(false)`, using the deeper
+  `DialogAlert` scope and consuming `Cancel` without closing. There, Enter's
+  `NoAction` binding shadows the enclosing dialog's `Confirm` while leaving
+  the raw key event available to the alert's focused action.
 
 - `vendor/gpui-pre/src/platform/test/window.rs`,
   `vendor/gpui-pre/src/app/test_context.rs`: test-only

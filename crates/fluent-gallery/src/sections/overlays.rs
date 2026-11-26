@@ -90,8 +90,19 @@ impl Gallery {
                     .ok();
                 }
             };
+            let open_non_modal = {
+                let weak = weak.clone();
+                move |open: bool, cx: &mut App| {
+                    weak.update(cx, |this, cx| {
+                        this.non_modal_dialog_open = open;
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            };
             let close_dialog = open_dialog.clone();
             let close_alert = open_alert.clone();
+            let close_non_modal = open_non_modal.clone();
             div()
                 .flex()
                 .flex_col()
@@ -117,11 +128,19 @@ impl Gallery {
                                 .child("Open alert dialog"),
                         )
                         .child(
+                            Button::new("gallery-non-modal-open")
+                                .appearance(ButtonAppearance::Secondary)
+                                .on_click(move |_, _, cx| open_non_modal(true, cx))
+                                .accessibility_label("Open non-modal dialog")
+                                .child("Open non-modal"),
+                        )
+                        .child(
                             div()
                                 .text_size(px(12.))
                                 .text_color(t.color.neutral_foreground_3)
                                 .child(
-                                    "Esc / scrim dismiss the first; the alert requires a choice",
+                                    "Esc dismisses the modal and non-modal cards; the alert \
+                                     needs one of its actions",
                                 ),
                         ),
                 )
@@ -155,6 +174,20 @@ impl Gallery {
                                     move |_, _, cx| close(false, cx)
                                 })
                                 .child("Save"),
+                        ),
+                )
+                .child(
+                    Dialog::new("gallery-non-modal")
+                        .non_modal()
+                        .title("Find and replace")
+                        .open(self.non_modal_dialog_open)
+                        .on_open_change({
+                            let close = close_non_modal.clone();
+                            move |open, _, _, cx| close(open, cx)
+                        })
+                        .child(
+                            "A non-modal dialog leaves the page usable: no scrim, no focus \
+                             trap, and a press outside keeps it open.",
                         ),
                 )
                 .child(

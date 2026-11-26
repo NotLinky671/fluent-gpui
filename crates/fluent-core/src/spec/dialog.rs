@@ -4,8 +4,9 @@
 //! `@fluentui/react-dialog`) gives the modal a full-viewport scrim at
 //! `colorBackgroundOverlay`, a centred surface on `colorNeutralBackground1`
 //! with `borderRadiusXLarge` and `shadow64`, `spacingXXL` padding and a
-//! `spacingS`-gapped footer. Title is `fontSizeBase500`/`semibold`,
-//! body `fontSizeBase300`; both at their matching line-height tokens.
+//! `DIALOG_GAP` (8px) gap between the header, body and footer rows. Title is
+//! `fontSizeBase500`/`semibold`, body `fontSizeBase300`; both at their
+//! matching line-height tokens.
 //!
 //! Values Fluent does not publish as a token are marked `Approximation`
 //! with the reason, not presented as official figures.
@@ -29,10 +30,18 @@ pub struct DialogSpec {
     pub radius: Pixels,
     /// Card padding: `spacingXXL` (24px) on every edge.
     pub padding: Pixels,
-    /// Gap between the title, the body and the footer.
+    /// Bottom padding when the card has no footer actions.
     ///
-    /// Fluent lays the surface out as a column with `spacingL` (16px)
-    /// between the title and body rows; the footer sits at the card edge.
+    /// The Dialog usage guidance asks for an *additional* 24px of bottom
+    /// padding when the footer is omitted, so a card without actions does not
+    /// end abruptly under its last line. With a footer the plain
+    /// [`Self::padding`] applies.
+    pub padding_without_footer: Pixels,
+    /// Gap between the header, the body and the footer.
+    ///
+    /// Fluent's `DialogBody` is a grid with `DIALOG_GAP` (8px) between rows,
+    /// so the title, the scrolling content and the action row all sit 8px
+    /// apart.
     pub content_gap: Pixels,
     /// Gap between footer buttons: `spacingS` (8px).
     pub footer_gap: Pixels,
@@ -44,12 +53,11 @@ pub struct DialogSpec {
     pub body_size: Pixels,
     /// Body line height: `lineHeightBase300` (20px).
     pub body_line_height: Pixels,
-    /// Smallest width the card may shrink to.
+    /// Preferred minimum width, capped at the available viewport width.
     ///
     /// Approximation: upstream publishes no `minWidth` token for the dialog
     /// surface; the smallest Fluent dialog example still reads correctly at
-    /// 280px, so the card keeps that floor instead of collapsing under a
-    /// narrow viewport.
+    /// 280px.
     pub min_width: Pixels,
     /// Largest width the card may grow to.
     ///
@@ -71,7 +79,8 @@ pub fn dialog(theme: &FluentTheme) -> DialogSpec {
         foreground: c.neutral_foreground_1,
         radius: t.radius.x_large,
         padding: t.spacing.horizontal.xxl,
-        content_gap: t.spacing.horizontal.l,
+        padding_without_footer: t.spacing.horizontal.xxl + px(24.),
+        content_gap: t.spacing.horizontal.s,
         footer_gap: t.spacing.horizontal.s,
         title_size: t.font_size.base_500,
         title_line_height: t.line_height.base_500,
@@ -107,6 +116,8 @@ mod tests {
         assert_eq!(spec.foreground, t.color.neutral_foreground_1);
         assert_eq!(spec.radius, t.radius.x_large);
         assert_eq!(spec.padding, px(24.));
+        assert_eq!(spec.padding_without_footer, px(48.));
+        assert_eq!(spec.content_gap, px(8.));
         assert_eq!(spec.footer_gap, px(8.));
         assert_eq!(spec.title_size, t.font_size.base_500);
         assert_eq!(spec.title_line_height, t.line_height.base_500);

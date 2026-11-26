@@ -6,20 +6,23 @@ use std::{
 
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyBinding, MouseButton, ParentElement, Pixels, RenderOnce, Role, SharedString,
+    KeyBinding, MouseButton, NoAction, ParentElement, Pixels, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled, Window, anchored, deferred, div,
     point, prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
 use crate::actions::{Cancel, Confirm};
-use crate::{FocusTrapElement as _, StyledExt as _};
+use crate::StyledExt as _;
 
 /// Shared default priority for modal hosts. At equal priority, deferred
 /// descendants paint after their ancestors in stable scheduling order.
 pub const MODAL_PRIORITY: usize = 10;
 
 const CONTEXT: &str = "Dialog";
+
+/// Key context of a dialog that does not answer Enter/Escape itself (an alert).
+const ALERT_CONTEXT: &str = "DialogAlert";
 type Decision = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) -> bool>;
 type Closed = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type CloseRequest = Rc<dyn Fn(bool, &mut Window, &mut App)>;
@@ -94,6 +97,10 @@ pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
         KeyBinding::new("enter", Confirm { secondary: false }, Some(CONTEXT)),
+        // An alert is its own key scope: a deeper `NoAction` binding out-ranks
+        // the dialog's Enter -> Confirm, so Enter reaches the focused footer
+        // button instead of confirming the dialog the alert nests in.
+        KeyBinding::new("enter", NoAction {}, Some(ALERT_CONTEXT)),
     ]);
 }
 
@@ -133,8 +140,31 @@ impl Dialog {
     }
 
     /// Whether the host isolates the page while open. Defaults to `true`.
+    ///
+    /// This controls accessibility semantics. [`Self::trap_focus`] controls
+    /// Tab confinement and [`Self::non_modal_layout`] controls which layer is
+    /// drawn and whether the viewport host is passive.
     pub fn aria_modal(mut self, modal: bool) -> Self {
         self.modal = modal;
+        self
+    }
+
+    /// Whether Tab and Shift+Tab stay inside the host. Defaults to `true`.
+    ///
+    /// A non-modal dialog keeps the page behind usable, so it drops the trap
+    /// along with the scrim; the host still reports focus changes and keeps
+    /// the `Cancel` / `Confirm` actions while it holds focus.
+    pub fn trap_focus(mut self, trap: bool) -> Self {
+        self.trap = trap;
+        self
+    }
+
+    /// Use a passive viewport host with a card-sized focus and key scope, and
+    /// draw below the default modal layer. Defaults to `false` for existing
+    /// callers, whose popup and children lay out directly in the viewport host.
+    #[doc(hidden)]
+    pub fn non_modal_layout(mut self, non_modal: bool) -> Self {
+        self.non_modal_layout = non_modal;
         self
     }
 
@@ -170,6 +200,8 @@ pub struct Dialog {
     on_open_change: Option<OpenChange>,
     a11y_label: Option<SharedString>,
     modal: bool,
+    trap: bool,
+    non_modal_layout: bool,
     host_id: Option<ElementId>,
 }
 
@@ -474,6 +506,8 @@ impl Dialog {
             on_open_change: None,
             a11y_label: None,
             modal: true,
+            trap: true,
+            non_modal_layout: false,
             host_id: None,
         }
     }
@@ -589,105 +623,131 @@ impl RenderOnce for Dialog {
             .map(|id| format!("{id:?}"))
             .unwrap_or_else(|| self.layer.to_string());
 
-        deferred(
-            anchored().position(point(px(0.), px(0.))).child(
-                div()
-                    .id(host_id)
-                    .test_support()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w(viewport.width)
-                    .h(viewport.height)
-                    // A popup in normal flow lands centered; `refine_style`
-                    // below lets the caller lay the host out differently.
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .role(self.role)
-                    .when_some(self.a11y_label.clone(), |this, label| this.aria_label(label))
-                    .aria_modal(self.modal)
-                    .track_focus(&self.focus)
-                    .focus_trap(format!("dialog-{trap_key}"), &self.focus)
-                    .when(self.keyboard, |this| this.key_context(CONTEXT))
-                    .map(|this| {
-                        let request_cancel = request_close.clone();
-                        let request_confirm = request_close.clone();
-                        let closed_cancel = closed.clone();
-                        this.on_action(move |_: &Cancel, window, cx| {
-                            let event = ClickEvent::default();
-                            if cancel(&event, window, cx) {
-                                request_open_change(
-                                    &escape_handle,
-                                    &escape_change,
-                                    false,
-                                    DialogChangeReason::Cancel,
-                                    window,
-                                    cx,
-                                );
-                                request_cancel(false, window, cx);
-                                closed_cancel(&event, window, cx);
-                            }
-                        })
-                        .on_action(move |_: &Confirm, window, cx| {
-                            let event = ClickEvent::default();
-                            if confirm(&event, window, cx) {
-                                request_open_change(
-                                    &confirm_handle,
-                                    &confirm_change,
-                                    false,
-                                    DialogChangeReason::Confirm,
-                                    window,
-                                    cx,
-                                );
-                                request_confirm(true, window, cx);
-                                closed(&event, window, cx);
-                            }
-                        })
-                    })
-                    .when_some(self.backdrop, |this, backdrop| {
-                        let cancel = self.on_cancel.clone();
-                        let closed = self.on_close.clone();
-                        let request_close = request_close.clone();
-                        this.child(
-                            div()
-                                // The backdrop covers the host, so a caller's
-                                // `absolute()` surface has a box to fill.
-                                .absolute()
-                                .inset_0()
-                                .on_any_mouse_down(move |event, window, cx| {
-                                    if event.position.y < dismiss_below_y {
-                                        return;
-                                    }
-                                    let button = event.button;
-                                    cx.stop_propagation();
-                                    let event = ClickEvent::default();
-                                    if button == MouseButton::Left
-                                        && overlay_closable
-                                        && cancel(&event, window, cx)
-                                    {
-                                        request_open_change(
-                                            &backdrop_handle,
-                                            &backdrop_change,
-                                            false,
-                                            DialogChangeReason::BackdropPress,
-                                            window,
-                                            cx,
-                                        );
-                                        request_close(false, window, cx);
-                                        closed(&event, window, cx);
-                                    }
-                                })
-                                .child(backdrop),
-                        )
-                    })
-                    .children(self.popup)
-                    .children(self.children)
-                    .refine_style(&self.style),
-            ),
+        let viewport_host = || {
+            div()
+                .id(host_id.clone())
+                .test_support()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(viewport.width)
+                .h(viewport.height)
+                .flex()
+                .items_center()
+                .justify_center()
+        };
+        let mut backdrop = self.backdrop.map(|backdrop| {
+            let cancel = self.on_cancel.clone();
+            let closed = self.on_close.clone();
+            let request_close = request_close.clone();
+            div()
+                .absolute()
+                .inset_0()
+                .on_any_mouse_down(move |event, window, cx| {
+                    if event.position.y < dismiss_below_y {
+                        return;
+                    }
+                    let button = event.button;
+                    cx.stop_propagation();
+                    let event = ClickEvent::default();
+                    if button == MouseButton::Left
+                        && overlay_closable
+                        && cancel(&event, window, cx)
+                    {
+                        request_open_change(
+                            &backdrop_handle,
+                            &backdrop_change,
+                            false,
+                            DialogChangeReason::BackdropPress,
+                            window,
+                            cx,
+                        );
+                        request_close(false, window, cx);
+                        closed(&event, window, cx);
+                    }
+                })
+                .child(backdrop)
+        });
+        // Only the non-modal layout needs a passive viewport host; the
+        // card's hitbox must not take focus from page controls outside it.
+        // Preserve the legacy viewport layout for all other Base callers:
+        // positioned and percentage-sized children still use the viewport.
+        let panel = if self.non_modal_layout {
+            div()
+                .id(ElementId::from(format!("dialog-panel-{trap_key}")))
+                .flex()
+                .flex_col()
+        } else {
+            viewport_host()
+                .children(backdrop.take())
+                .refine_style(&self.style)
+        }
+        .role(self.role)
+        .when_some(self.a11y_label.clone(), |this, label| this.aria_label(label))
+        .aria_modal(self.modal)
+        .key_context(if self.keyboard { CONTEXT } else { ALERT_CONTEXT })
+        .when(self.keyboard, |this| {
+            let request_cancel = request_close.clone();
+            let request_confirm = request_close.clone();
+            let closed_cancel = closed.clone();
+            this.on_action(move |_: &Cancel, window, cx| {
+                let event = ClickEvent::default();
+                if cancel(&event, window, cx) {
+                    request_open_change(
+                        &escape_handle,
+                        &escape_change,
+                        false,
+                        DialogChangeReason::Cancel,
+                        window,
+                        cx,
+                    );
+                    request_cancel(false, window, cx);
+                    closed_cancel(&event, window, cx);
+                }
+            })
+            .on_action(move |_: &Confirm, window, cx| {
+                let event = ClickEvent::default();
+                if confirm(&event, window, cx) {
+                    request_open_change(
+                        &confirm_handle,
+                        &confirm_change,
+                        false,
+                        DialogChangeReason::Confirm,
+                        window,
+                        cx,
+                    );
+                    request_confirm(true, window, cx);
+                    closed(&event, window, cx);
+                }
+            })
+        })
+        // Keep Escape from reaching the enclosing dialog when disabled here.
+        .when(!self.keyboard, |this| {
+            this.on_action(|_: &Cancel, _, cx| cx.stop_propagation())
+        })
+        .children(self.popup)
+        .children(self.children);
+        let panel = crate::focus_trap::FocusTrapContainer::new(
+            format!("dialog-{trap_key}"),
+            self.focus,
+            panel,
         )
-        .with_priority(MODAL_PRIORITY + self.layer)
-        .into_any_element()
+        .enabled(self.trap)
+        .into_any_element();
+        let host = if self.non_modal_layout {
+            viewport_host()
+                .children(backdrop)
+                .child(panel)
+                .refine_style(&self.style)
+                .into_any_element()
+        } else {
+            panel
+        };
+
+        let priority = if self.non_modal_layout { 0 } else { MODAL_PRIORITY } + self.layer;
+        deferred(anchored().position(point(px(0.), px(0.))).child(host))
+            .with_priority(priority)
+            .into_any_element()
     }
 }
 

@@ -1,7 +1,7 @@
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, FocusHandle, Global, GlobalElementId,
     InteractiveElement, Interactivity, IntoElement, LayoutId, ParentElement, Pixels,
-    StatefulInteractiveElement, StyleRefinement, Styled, WeakFocusHandle, Window,
+    StatefulInteractiveElement, StyleRefinement, Styled, WeakFocusHandle, Window, WindowId,
 };
 use std::collections::HashMap;
 
@@ -51,8 +51,9 @@ impl<T: InteractiveElement + Sized> FocusTrapElement for T {}
 
 /// Global state to manage all focus trap containers
 pub(crate) struct FocusTrapManager {
-    /// Map from container element ID to its focus trap info
-    traps: HashMap<GlobalElementId, WeakFocusHandle>,
+    /// Element paths are scoped to their window; the flag records whether
+    /// the container still confines Tab in the latest layout.
+    traps: HashMap<(WindowId, GlobalElementId), (WeakFocusHandle, bool)>,
 }
 
 impl Global for FocusTrapManager {}
@@ -74,16 +75,32 @@ impl FocusTrapManager {
     }
 
     /// Register a focus trap container
-    fn register_trap(id: &GlobalElementId, container_handle: WeakFocusHandle, cx: &mut App) {
+    fn register_trap(
+        id: &GlobalElementId,
+        container_handle: WeakFocusHandle,
+        enabled: bool,
+        window: &Window,
+        cx: &mut App,
+    ) {
+        let window_id = window.window_handle().window_id();
         let this = Self::global_mut(cx);
-        this.traps.insert(id.clone(), container_handle);
-        this.cleanup();
+        this.traps.retain(|(owner, _), (handle, _)| {
+            // A variant change can move the same focus scope to another
+            // element path. Do not keep its old, possibly enabled, entry.
+            !(*owner == window_id && *handle == container_handle) && handle.upgrade().is_some()
+        });
+        this.traps
+            .insert((window_id, id.clone()), (container_handle, enabled));
     }
 
     /// Find which focus trap contains the currently focused element
     fn find_active_trap(window: &Window, cx: &App) -> Option<FocusHandle> {
         let mut active: Option<FocusHandle> = None;
-        for container_handle in Self::global(cx).traps.values() {
+        let window_id = window.window_handle().window_id();
+        for ((owner, _), (container_handle, enabled)) in &Self::global(cx).traps {
+            if *owner != window_id || !enabled {
+                continue;
+            }
             let Some(container) = container_handle.upgrade() else {
                 continue;
             };
@@ -103,10 +120,6 @@ impl FocusTrapManager {
         active
     }
 
-    /// Cleanup any traps with dropped handles
-    fn cleanup(&mut self) {
-        self.traps.retain(|_, handle| handle.upgrade().is_some());
-    }
 }
 
 impl Default for FocusTrapManager {
@@ -122,6 +135,12 @@ impl Default for FocusTrapManager {
 pub struct FocusTrapContainer<E: InteractiveElement + ParentElement + Styled + Element> {
     id: ElementId,
     focus_handle: FocusHandle,
+    /// Whether this container still confines Tab. A dialog that switches to the
+    /// non-modal variant keeps rendering its host, so it has to hand the
+    /// registry a disabled record instead of dropping the wrapper: the entry
+    /// registered while it was modal would otherwise stay active for as long as
+    /// the caller's focus handle lives.
+    enabled: bool,
     base: E,
 }
 
@@ -131,7 +150,14 @@ impl<E: InteractiveElement + ParentElement + Styled + Element> FocusTrapContaine
             id: id.into(),
             base: child.track_focus(&focus_handle),
             focus_handle,
+            enabled: true,
         }
+    }
+
+    /// Keeps the container in the element tree but stops it from confining Tab.
+    pub(crate) fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
     }
 }
 
@@ -206,7 +232,13 @@ impl<E: InteractiveElement + ParentElement + Styled + Element + 'static> Element
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         // Register this focus trap with the manager
-        FocusTrapManager::register_trap(global_id.unwrap(), self.focus_handle.downgrade(), cx);
+        FocusTrapManager::register_trap(
+            global_id.unwrap(),
+            self.focus_handle.downgrade(),
+            self.enabled,
+            window,
+            cx,
+        );
 
         self.base.request_layout(global_id, None, window, cx)
     }

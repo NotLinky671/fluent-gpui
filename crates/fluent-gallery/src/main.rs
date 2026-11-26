@@ -92,6 +92,9 @@ struct Gallery {
     switch_a: bool,
     switch_b: bool,
     dialog_open: bool,
+    /// The non-modal dialog demo. It stays open while the page is used, so it
+    /// is a separate flag from the modal demo above it.
+    non_modal_dialog_open: bool,
     tab_index: usize,
     /// Focus for the horizontal strip. The strip is one Tab stop; arrows move
     /// the selection. Without `track_focus` the strip is unreachable by Tab.
@@ -173,6 +176,7 @@ impl Gallery {
             switch_a: true,
             switch_b: false,
             dialog_open: false,
+            non_modal_dialog_open: false,
             tab_index: 0,
             tab_focus: cx.focus_handle().tab_stop(true),
             vertical_tab_index: 0,
