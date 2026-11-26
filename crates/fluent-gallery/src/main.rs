@@ -23,12 +23,12 @@ use fluent_ui::{
     BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb, BreadcrumbItem,
     BreadcrumbSize, Button, ButtonAppearance, ButtonShape, Card, CardAppearance, CardFooter,
     CardHeader, CardOrientation, CardPreview, Carousel, CarouselLayout, CarouselNavAppearance,
-    CarouselNavType, Checkbox, ContextMenu, ControlSize, CounterBadge, Dialog, Divider, Field,
-    FluentIcon, FluentRoot, FluentTheme, FontMode, InputAppearance, Link, Menu, MenuDropdown,
-    MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox, MenuItemRadio, MenuTrigger, Popover,
-    Presence, ProgressAppearance, ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize,
-    SplitButton, Switch, TabItem, TabList, TextInput, Textarea, TextareaAppearance, TitleBar,
-    TooltipSurface, ValidationMessage, WindowBackdrop,
+    CarouselNavType, Checkbox, CheckboxGroup, CheckboxState, ContextMenu, ControlSize,
+    CounterBadge, Dialog, Divider, Field, FluentIcon, FluentRoot, FluentTheme, FontMode,
+    InputAppearance, Link, Menu, MenuDropdown, MenuGroup, MenuHeader, MenuItem, MenuItemCheckbox,
+    MenuItemRadio, MenuTrigger, Popover, Presence, ProgressAppearance, ProgressBar, Radio, Sheet,
+    SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem, TabList, TextInput, Textarea,
+    TextareaAppearance, TitleBar, TooltipSurface, ValidationMessage, WindowBackdrop,
 };
 
 const APPEARANCES: [ButtonAppearance; 5] = [
@@ -75,6 +75,9 @@ struct Gallery {
     inputs: Vec<gpui::Entity<InputState>>,
     textareas: Vec<gpui::Entity<TextareaState>>,
     checkbox_a: bool,
+    /// The select-all pair: the parent derives its tri-state from these two.
+    checkbox_email: bool,
+    checkbox_sms: bool,
     radio_choice: usize,
     switch_a: bool,
     switch_b: bool,
@@ -142,6 +145,8 @@ impl Gallery {
             inputs,
             textareas,
             checkbox_a: true,
+            checkbox_email: true,
+            checkbox_sms: false,
             radio_choice: 1,
             switch_a: true,
             switch_b: false,

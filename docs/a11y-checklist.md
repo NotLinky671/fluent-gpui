@@ -28,7 +28,9 @@ cargo test -p fluent-components --lib menu::scroll_tests --locked`、`--lib tabs
 | 组件 | role | aria | 键盘 | 焦点可见 | 状态 |
 |---|---|---|---|---|---|
 | `Button` | 基类 `Button` | `accessibility_label` 必须显式提供；可见文字不会被自动推导为名称 | 基类 click/Enter | `focus_visible` 内描边 | 已实现；真实屏幕阅读器未验证 |
-| `Checkbox` / `Radio` | 基类 `CheckBox` / `RadioButton` | Radio label、selected/toggled；组内有 position/size | 基类 | 基类 | 继承 |
+| `Checkbox` | 基类 `CheckBox` | 名称优先取 `accessibility_label`（不绘制文字时由调用方提供），否则取可见 `label`；id 不参与命名。`aria_toggled` 发布 `False` / `True` / `Mixed` 三态；禁用时不发布 Click/Focus 动作 | 基类：Enter / Space 各激活一次；混合态激活后为选中；禁用时指针与键盘都不响应 | `focus_visible` + 外绘 2px `strokeFocus2` 环，仅在键盘聚焦时绘制，不改变布局 | 三态、受控拒绝、禁用（含 `on_action` 无 Click/Focus）、标签点击、外释取消与焦点环均有元素树/绘制断言；真实屏幕阅读器未验证 |
+| `CheckboxGroup` | `Role::Group` | 组名来自 `accessibility_label`（可见标题由调用方绘制，同名文字）；不给子项命名，不持有子项状态，自身无 click 动作 | — | — | 组 role/名称、组不可点击、子项各自名称/状态有 AX 测试；真实屏幕阅读器未验证 |
+| `Radio` | 基类 `RadioButton` | Radio label、selected/toggled；组内有 position/size | 基类 | 基类 | 继承 |
 | `RadioGroup` | `RadioGroup` | 名称与 orientation | 方向键/Home/End 跳过禁用项并移动焦点，roving Tab stop | 基类 Radio | 互斥、受控与状态保持有行为/AX 测试；真实屏幕阅读器未验证 |
 | `Switch` | 基类 `Switch` | 基类 | 基类 | 基类 | 继承 |
 | `TextInput` | 无 builder 也默认 `Role::TextInput`；已有 `InputAccessibility` 的 role/label/placeholder/value_exposed 保留，builder 只改名称 | `accessibility_label` 仅在显式提供时合并名称 | 原生 IME/光标 | 聚焦下划线动画 | 已实现；真机 IME 修复后复测待做 |
@@ -66,7 +68,7 @@ cargo test -p fluent-components --lib menu::scroll_tests --locked`、`--lib tabs
 2. **Tabs 不是 roving tabindex**。整条 strip 持焦点、方向键改选中；严格来说 `role=tab` 要求 tab 自身可聚焦。行为可用，但屏幕阅读器语义不完整。
 3. **禁用态没有暴露给 accesskit**。本版 GPUI 没有对应 API（`MenuItem` 源码里已注明）；禁用项在无障碍树里与普通项相同。
 4. **没有通用 live region**。保存/删除等状态变化不会主动播报；菜单当前项通过 active descendant 发布 AX 焦点更新，但实际朗读未测。GPUI 当前无通用 live-region API。
-5. **焦点环覆盖不全**。Button 有焦点环，Menu 当前项有填充，Input 有下划线；Tabs 按设计仅保留选中指示条，无独立焦点外框。Checkbox/Radio/Switch 依赖基类绘制，未逐项核对。
+5. **焦点环覆盖不全**。Button 有焦点环，Menu 当前项有填充，Input 有下划线；Tabs 按设计仅保留选中指示条，无独立焦点外框。Checkbox 已有外绘的 2px `strokeFocus2` 环（`painted_shadows` 断言键盘聚焦 1 层、指针聚焦 0 层）；Radio/Switch 仍依赖基类绘制，未逐项核对。
 6. **`aria_hidden` 当前 API 限制**。抑制子树依赖带 role/id 的容器产生发布节点；没有 role/id 的包裹层不会抑制后代。使用方应把 `aria_hidden` 放在带 `role` 与 `id` 的容器上；本轮不扩大 API 去修这个限制。
 7. **`title_element` 不提供名称**。自定义标题必须另给 `accessibility_label`，否则宿主无名。
 8. **`Dialog::title` 已改为 `SharedString`**。需要自定义元素时用 `title_element`；旧 `IntoElement` 调用方必须 clean cutover。

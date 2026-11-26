@@ -13,10 +13,10 @@ use fluent_ui::{
     Avatar, AvatarActive, AvatarColor, AvatarGroup, AvatarGroupLayout, AvatarShape, AvatarSize,
     Badge, BadgeAppearance, BadgeColor, BadgeIconPosition, BadgeShape, BadgeSize, Breadcrumb,
     BreadcrumbItem, BreadcrumbSize, Button, ButtonAppearance, Card, CardFooter, CardHeader,
-    Carousel, CarouselNavType, Checkbox, ControlSize, CounterBadge, Dialog, Divider, Field,
-    FluentIcon, FluentTheme, Link, Menu, MenuHeader, MenuItem, Popover, Presence, ProgressBar,
-    Radio, Sheet, SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem, TabList,
-    TextInput,
+    Carousel, CarouselNavType, Checkbox, CheckboxState, ControlSize, CounterBadge, Dialog, Divider,
+    Field, FluentIcon, FluentTheme, Link, Menu, MenuHeader, MenuItem, Popover, Presence,
+    ProgressBar, Radio, Sheet, SheetSide, Spinner, SpinnerSize, SplitButton, Switch, TabItem,
+    TabList, TextInput,
 };
 
 /// One baseline fixture.
@@ -92,6 +92,11 @@ pub const FIXTURES: &[Fixture] = &[
         name: "checkbox-checked",
         width: W,
         height: 50.0,
+    },
+    Fixture {
+        name: "checkbox-mixed",
+        width: W,
+        height: 130.0,
     },
     Fixture {
         name: "radio-checked",
@@ -460,6 +465,29 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
         "checkbox-checked" => Checkbox::new("fx-checkbox-checked")
             .checked(true)
             .label("Send updates")
+            .into_any_element(),
+        "checkbox-mixed" => div()
+            .w(px(200.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                Checkbox::new("fx-checkbox-mixed")
+                    .state(CheckboxState::Mixed)
+                    .label("Send email and text updates"),
+            )
+            .child(
+                Checkbox::new("fx-checkbox-mixed-large")
+                    .size(ControlSize::Large)
+                    .state(CheckboxState::Mixed)
+                    .label("同步工作区通知及团队共享的更新"),
+            )
+            .child(
+                Checkbox::new("fx-checkbox-mixed-disabled")
+                    .state(CheckboxState::Mixed)
+                    .disabled(true)
+                    .label("Sync team preferences"),
+            )
             .into_any_element(),
         "radio-checked" => Radio::new("fx-radio-checked")
             .checked(true)

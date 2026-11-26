@@ -116,6 +116,7 @@ pub use fluent_core::spec::button::{ButtonAppearance, ButtonShape, IconPosition}
 pub use fluent_core::spec::card::{CardAppearance, CardOrientation};
 pub use fluent_core::spec::carousel::{CarouselLayout, CarouselNavAppearance, CarouselNavType};
 pub use fluent_core::spec::input::InputAppearance;
+pub use fluent_core::spec::selection::CheckboxState;
 pub use fluent_core::spec::textarea::TextareaAppearance;
 pub use fluent_icons::{FluentIcon, IconStyle};
 pub use icon::Icon;
@@ -127,7 +128,7 @@ pub use menu::{
 pub use misc::{Divider, Link};
 pub use popover::Popover;
 pub use root::FluentRoot;
-pub use selection::{Checkbox, Radio, RadioGroup};
+pub use selection::{Checkbox, CheckboxGroup, Radio, RadioGroup};
 pub use sheet::{Sheet, SheetOpenChange};
 pub use split_button::SplitButton;
 pub use switch::Switch;

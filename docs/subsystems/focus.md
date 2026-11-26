@@ -33,6 +33,14 @@ TextInput/Textarea 的显式 disabled builder 同步 state；省略 builder 时�
 
 AX role/name 仍在渲染期合并到文本引擎，这是发布单一原生节点的适配；相同投影不重复安装，保留调用方 role/placeholder/id/value_exposed。禁用态向 AccessKit 发布仍受当前平台 API 限制，焦点/编辑回归不等同于屏幕阅读器验证。回归入口为 input::disabled_tests 和 textarea::disabled_tests。
 
+## Checkbox
+
+单个 Checkbox 是基类 `CheckBox` 的一个 Tab stop：Enter 与 Space 各激活一次，禁用项不进入 Tab 序列、也不响应指针。焦点环由 `focus_visible` 在一层外绘的 2px `colorStrokeFocus2` 阴影上画，只在键盘聚焦时出现，指针按下即消失；阴影画在元素边界之外，因此不改变方框与标签的布局（`selection/checkbox_tests.rs::the_focus_ring_paints_for_keyboard_focus_without_moving_the_layout` 同时断言 shadows 与 16px 方框的 origin）。祖先若裁剪溢出，这层环会被切掉。
+
+交互根只有一层，就是可交互元素本身：调用方的 `w_full`、`flex_1`、margin 等 `Styled` 样式仍作用在同一个元素上，不会多出一层包装改变布局。焦点环按该元素的布局盒绘制，所以调用方让复选框伸展时，环也跟着伸展；同理，元素盒内标签右侧的空白与标签一样是点击目标。标签颜色默认由状态决定（`unchecked` 的 neutral foreground 3→2→1、`checked`/`mixed` 的 foreground 1、禁用态的 disabled 前景），调用方显式设置的 `text_color` 优先于这套默认值。
+
+按压状态由共享的 `interaction` 接线记录，它只在指针于元素内释放时清除。Checkbox 另外监听元素外的释放并复位，避免"按下后拖到外面松开"留下按下的配色；Radio/Switch 仍是原有行为。该路径由 `selection/checkbox_tests.rs::a_press_dragged_outside_does_not_keep_the_pressed_colours` 用 `painted_quads` 的边框颜色断言。
+
 ## RadioGroup
 
 组为每项提供持久 FocusHandle，只有选中且可用的项是 Tab stop；没有可用选中项时用首个可用项。方向键随 axis 导航并循环、Home/End 到端点，禁用项跳过，导航同时移动焦点并请求组值改变；受控调用方可以忽略请求，选择不被内部接管。子项 checked builder 由组值覆盖，组外行为不变。

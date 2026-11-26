@@ -2,6 +2,23 @@ use super::*;
 
 impl Gallery {
     pub(crate) fn selection_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // A select-all parent has no state of its own: it reports what its
+        // options say. Mixed means "some, not all"; activating it selects all.
+        let selected = [self.checkbox_email, self.checkbox_sms]
+            .into_iter()
+            .filter(|on| *on)
+            .count();
+        let all_state = if selected == 0 {
+            CheckboxState::Unchecked
+        } else if selected == 2 {
+            CheckboxState::Checked
+        } else {
+            CheckboxState::Mixed
+        };
+
+        let theme = FluentTheme::global(cx);
+        let t = theme.tokens();
+
         let selection_section = div()
             .flex()
             .flex_col()
@@ -27,6 +44,80 @@ impl Gallery {
                     .checked(true)
                     .disabled(true)
                     .label("Disabled and checked"),
+            )
+            .child(
+                // Several independent options share one accessible group name;
+                // the group owns no state, each option keeps its own. Fluent
+                // labels a group with visible text, so the heading is rendered
+                // here and the same words name the group for assistive tech.
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .text_size(t.font_size.base_200)
+                            .font_weight(t.font_weight.semibold)
+                            .text_color(t.color.neutral_foreground_1)
+                            .child("Notify me about"),
+                    )
+                    .child(
+                        CheckboxGroup::new("cb-notify")
+                            .accessibility_label("Notify me about")
+                            .checkbox(
+                                Checkbox::new("cb-news")
+                                    .label("Product news")
+                                    .default_checked(true),
+                            )
+                            .checkbox(Checkbox::new("cb-offers").label("Offers and discounts"))
+                            .checkbox(
+                                Checkbox::new("cb-events").label("Upcoming events and webinars"),
+                            ),
+                    ),
+            )
+            .child(
+                // Parent selects or clears its children; the gap between them is
+                // the Fluent indentation that shows the relationship.
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(
+                        Checkbox::new("cb-all")
+                            .label("Email and text notifications")
+                            .state(all_state)
+                            .on_state_change(cx.listener(|this, next, _, cx| {
+                                let select = *next == CheckboxState::Checked;
+                                this.checkbox_email = select;
+                                this.checkbox_sms = select;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.))
+                            .pl(px(24.))
+                            .child(
+                                Checkbox::new("cb-email")
+                                    .label("Email")
+                                    .checked(self.checkbox_email)
+                                    .on_change(cx.listener(|this, value, _, cx| {
+                                        this.checkbox_email = *value;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Checkbox::new("cb-text")
+                                    .label("Text message")
+                                    .checked(self.checkbox_sms)
+                                    .on_change(cx.listener(|this, value, _, cx| {
+                                        this.checkbox_sms = *value;
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
             )
             .child(
                 Radio::new("radio-0")

@@ -16,7 +16,7 @@ This table describes implementation scope, not verification of every platform, i
 | `TextInput` | Foundation | Single line, with leading/trailing content, invalid and disabled states; pressing elsewhere clears focus, and Tab moves between fields |
 | `Textarea` | Foundation | Multi-line, three appearances; pressing elsewhere clears focus; Tab indents by default and `Textarea::tab_behavior(TextareaTabBehavior::Navigate)` makes Tab/Shift+Tab leave the field |
 | `Field` / `Label` | Foundation | Vertical and horizontal layout, hint text, Error/Warning/Success validation messages |
-| `Checkbox` / `Radio` / `Switch` | Foundation | Controlled/uncontrolled modes; mouse hover/pressed wiring and colour transitions; Radio dots and Switch thumbs are centred during paint at fractional display scales; full interaction verification remains pending |
+| `Checkbox` / `Radio` / `Switch` | Foundation | Controlled/uncontrolled modes; the checkbox publishes a typed `CheckboxState` with an explicit `Mixed` state, takes its accessible name from the visible label, and paints a 2px focus ring outside the layout on keyboard focus; `CheckboxGroup` gives independent options one group name without owning them; mouse hover/pressed wiring and colour transitions; Radio dots and Switch thumbs are centred during paint at fractional display scales; Radio / Switch keyboard and pointer-cancellation verification remains pending |
 | `Link` / `Divider` | Foundation | Three link palettes, four divider appearances |
 | `Badge` / `Avatar` | Foundation | Badge: filled / ghost / outline / tint appearances across eight colors, six sizes, three shapes, optional leading or trailing icon; `CounterBadge` clamps to `{n}+`, hides zero and supports dot. Avatar: fourteen sizes from 16 to 128px, circular or square, neutral / brand / colorful colours, initials with Fluent's first/last-word rules (the 16px size keeps one letter), bitmap images, and all eight presence badges; `AvatarActive::Active` / `Inactive` draw Fluent's ring or shadow. `AvatarGroup` lays them out spread or stacked and collapses the overflow into a `+N` trigger with a member-list panel (`pie` is not implemented: this GPUI snapshot has no path clipping) |
 | `ProgressBar` | Partial | Determinate progress and an indeterminate sweep whose phase is read from the clock every frame (the `with_animation` wrapper never advanced, so the sweep used to stand still); reduced motion parks the segment, and a static baseline records that frame; the sweep period is still an approximation |
@@ -83,6 +83,43 @@ Switch::new("wifi")
 Switch::new("wifi").default_checked(true)
 ```
 
+`Checkbox` also takes a typed `CheckboxState` when a third state is needed:
+
+```rust
+// Controlled: the caller owns all three states.
+Checkbox::new("select-all")
+    .state(self.all_state) // CheckboxState::{Unchecked, Checked, Mixed}
+    .label("Email and text notifications")
+    .on_state_change(cx.listener(|this, next, _, cx| {
+        // A select-all parent writes its children back here.
+        this.email = *next == CheckboxState::Checked;
+        this.sms = this.email;
+        cx.notify();
+    }))
+
+// Uncontrolled, with an initial mixed state.
+Checkbox::new("partial").default_state(CheckboxState::Mixed)
+```
+
+The existing `checked`, `default_checked` and `on_change` methods still support two-state use. Both callbacks report the requested state after a click or Space. Activating a mixed checkbox requests `Checked` via `on_state_change` and `true` via `on_change`. Set `Mixed` through `state` or `default_state` to show a transparent box with a brand-colored outline and solid square. Setting the value does not fire either callback.
+
+The visible `label` supplies the accessible name. Use `accessibility_label` for a checkbox without visible text, such as a table's row-selection control.
+
+Use `CheckboxGroup` for independent options that share one accessible name. It lays the options out in one column and publishes `role=Group` with the name; it owns no child state. A parent that selects or clears its children is composed by the caller: derive the parent's state from the children (all → `Checked`, none → `Unchecked`, otherwise `Mixed`) and write the children back in the parent's handler. The gallery's selection section shows the single option, the named independent set with its visible heading, and the indented select-all pair.
+
+```rust
+// Fluent labels a group with visible text; the heading is your element and the
+// same words name the group for assistive tech.
+div()
+    .child(div().font_weight(t.font_weight.semibold).child("Notify me about"))
+    .child(
+        CheckboxGroup::new("notify")
+            .accessibility_label("Notify me about")
+            .checkbox(Checkbox::new("news").label("Product news"))
+            .checkbox(Checkbox::new("offers").label("Offers")),
+    )
+```
+
 Use `RadioGroup` for mutually exclusive options.
 
 Add options with `RadioGroup::radio(Radio::new("a").label("Option A"))`. `default_value("a")` initializes uncontrolled selection, `value(Some("a".into()))` controls it, and `value(None)` clears it. Arrow keys wrap over enabled options; Tab visits one enabled item. `Radio::size` and group-level `size` configure geometry.
@@ -122,7 +159,7 @@ GPUI is pinned to an exact snapshot (`gpui-pre = 0.3.10`); a caret requirement w
 
 - `Avatar`: the presence glyphs are hand-drawn paths because the bundled icon set has no presence family, and Fluent's radial mask under a badge is approximated with a page-coloured ring as wide as the upstream badge gap (1px, 2px from 64px avatars) instead of cutting a hole through the image. An inactive avatar fades to 80% but does not apply upstream's 0.875 scale, because this GPUI snapshot has no element transform. Image failures cannot fall back to initials: GPUI exposes no image load callback. The active ring is concentric with the resolved shape, so a square avatar keeps `radius + ring width` instead of turning into a circle. See the [validation record](docs/validation/avatar-2026-11-17.md)
 - `AvatarGroup`: `pie` is not implemented — upstream divides one circle with CSS `clip-path` and scales the right-hand avatars by 0.5, and this GPUI snapshot only clips rectangles. `Spread` and `Stack` follow upstream metrics: the gap and overlap breakpoints, a page-coloured separator ring (2–4px), a `+N` trigger with the avatar's diameter and a 1–4px border, and a fixed 220px panel. Overflow keeps the last `maxInlineItems - 1` members inline, lists the earlier ones in the panel, and the trigger takes the final slot. The panel is not focus-trapped (its rows are static text): Escape closes it while the trigger holds focus, and a press outside dismisses it. Rows draw members at half the group's diameter, matching the 64px reference; upstream items default to 32px, so a 128px group draws 64px rows here. See the [validation record](docs/validation/avatar-group-2026-11-17.md)
-- Mouse hover/pressed state wiring and colour transitions are implemented for Checkbox / Radio / Switch; full keyboard and pointer-cancellation behaviour is not yet verified
+- Checkbox behaviour is verified against the real element tree: the visible label is the accessible name (the id never replaces it), `False` / `True` / `Mixed` are all published, a mixed box selects on pointer or Space, a controlled box reports the request and keeps its state, and a disabled box ignores both pointer and keyboard and advertises no click action. The keyboard focus ring is one outer `colorStrokeFocus2` shadow that paints nothing on pointer focus and leaves the box's layout untouched. A press dragged outside the control and released there clears the pressed colours, which Radio / Switch do not do yet. Radio / Switch still only have mouse hover/pressed wiring and colour transitions; their keyboard and pointer-cancellation behaviour is not yet verified. Because the checkbox ring is painted outside its bounds, an ancestor that clips overflow can cut it.
 - `Popover` dismissal is covered by behaviour tests: an outside press reports `false`, presses on the panel body or its interactive children do not, a press on the trigger reports one change, and a controlled caller that ignores the request stays open. With `track_focus`, opening moves focus into the panel and closing returns it when focus is still inside; Escape only fires while focus is inside. Focus lands on the panel container, not the first control, and viewport edges clamp the panel rather than flipping it above/below. The container does not have to be a Tab stop; if the caller marks it as one it joins the item cycle
 - `Badge` filled foregrounds are still picked by contrast: each color uses whichever of the theme's static light/dark label tokens contrasts more with the badge background, so text stays legible in light, dark and high contrast (older record: [fix record](docs/validation/badge-contrast-2026-11-03.md)). Ghost and outline do not copy upstream's fixed `palette*Foreground3`: that token reaches only 1.30 against the page in `web_light` on yellow, so the resolver takes whichever of the color's `Foreground1` and `Foreground3` contrasts more; all 96 appearance x color x theme pairs measure at least 4.5. Subtle's outline border uses `neutralStroke2`, because upstream leaves that slot unspecified and `currentColor` reads too heavy. `CounterBadge` shares the `Badge` renderer and paints a zero-sized element for a hidden count instead of using a display override. Default accessibility identities follow element-tree positions, so equal text publishes distinct nodes and redraws, text changes and cached siblings preserve identity without a `FluentRoot` reset. Supply `element_id` / `Avatar::id` when identity must follow data through insertion or reordering. A dot carries no text and publishes none. See the [validation record](docs/validation/badge-fluent2-2026-11-17.md) for the four deviations and the measured numbers.
 - `Textarea` does not handle the mouse wheel in this GPUI snapshot; long bodies scroll with the caret/keyboard, and the scrollbar appears once the caret moves past the viewport

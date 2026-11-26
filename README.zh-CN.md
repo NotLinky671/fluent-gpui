@@ -16,7 +16,7 @@
 | `TextInput` | 基础实现 | 单行，含前置/后置内容、错误态、禁用态；点击别处会清除焦点，Tab 可在字段间切换 |
 | `Textarea` | 基础实现 | 多行，三种外观；点击别处会清除焦点；Tab 默认缩进，`Textarea::tab_behavior(TextareaTabBehavior::Navigate)` 让 Tab/Shift+Tab 移出字段 |
 | `Field` / `Label` | 基础实现 | 垂直/水平布局、hint、Error/Warning/Success 验证消息 |
-| `Checkbox` / `Radio` / `Switch` | 基础实现 | 受控与非受控模式；鼠标 hover / pressed 接线及颜色过渡；Radio 圆点与 Switch 滑块在绘制阶段按实际边界居中，适配非整数缩放；完整交互验证待补 |
+| `Checkbox` / `Radio` / `Switch` | 基础实现 | 受控与非受控模式；Checkbox 发布带类型的 `CheckboxState`（含显式 `Mixed`），无障碍名取自可见标签，键盘聚焦时在不占布局的位置画 2px 焦点环；`CheckboxGroup` 为一组相互独立的选项提供统一组名但不持有子项状态；鼠标 hover / pressed 接线及颜色过渡；Radio 圆点与 Switch 滑块在绘制阶段按实际边界居中，适配非整数缩放；Radio / Switch 的键盘与指针取消验证仍待补 |
 | `Link` / `Divider` | 基础实现 | 三种 Link 配色、四种 Divider 外观 |
 | `Badge` / `Avatar` | 基础实现 | Badge：filled / ghost / outline / tint 四种外观 × 八种颜色、六档尺寸、三种形状、可选前/后图标，`CounterBadge` 支持上限合并（`{n}+`）、隐藏零与 dot；Avatar：16–128px 十四档尺寸、圆形或方形、neutral / brand / colorful 配色、按 Fluent 首/末词规则取首字母（16px 只取一个字母）、位图图片与八种 presence 徽标；`AvatarActive::Active` / `Inactive` 按上游绘制外环或阴影；`AvatarGroup` 以 spread / stack 排布并在溢出时收成 `+N` 触发器加成员列表面板（不实现 `pie`：本版 GPUI 没有路径裁剪） |
 | `ProgressBar` | 部分实现 | 确定进度与不定态滑动动画，相位每帧取自时钟（`with_animation` 的进度从不前进，之前实际是静止的）；reduced motion 下停在固定分段并有静态基线；滑动周期仍是近似值 |
@@ -83,6 +83,42 @@ Switch::new("wifi")
 Switch::new("wifi").default_checked(true)
 ```
 
+需要第三种状态时，`Checkbox` 还可以使用带类型的 `CheckboxState`：
+
+```rust
+// 受控：三态都由调用方持有
+Checkbox::new("select-all")
+    .state(self.all_state) // CheckboxState::{Unchecked, Checked, Mixed}
+    .label("邮件与短信通知")
+    .on_state_change(cx.listener(|this, next, _, cx| {
+        // 全选父项在这里回写子项
+        this.email = *next == CheckboxState::Checked;
+        this.sms = this.email;
+        cx.notify();
+    }))
+
+// 非受控，并指定初始混合态
+Checkbox::new("partial").default_state(CheckboxState::Mixed)
+```
+
+原有的 `checked`、`default_checked` 和 `on_change` 仍可用于两态。点击或按空格后，两个回调上报请求的新状态。激活半选项时，`on_state_change` 收到 `Checked`，`on_change` 收到 `true`。通过 `state` 或 `default_state` 设置 `Mixed` 会绘制透明底色、品牌色描边和实心方块。设置值本身不触发回调。
+
+可见的 `label` 同时用作无障碍名称。表格行选择框等无可见文字的 Checkbox 可用 `accessibility_label` 指定名称。
+
+一组相互独立、共享同一个无障碍名的选项用 `CheckboxGroup`。它把选项排成一列并发布带名称的 `role=Group`，不持有任何子项状态。需要「全选/清空子项」的父项由调用方组合：父项状态从子项推导（全选中 → `Checked`，全未选 → `Unchecked`，其余 → `Mixed`），并在父项回调里回写子项。Fluent 要求组有描述性的可见标签：标题由调用方绘制，同一段文字交给组名，Gallery 的选择控件区就是这么演示单项、带标题的独立多选和缩进的全选父子组的。
+
+```rust
+// 可见标题是调用方的元素；同一段文字同时作为组名。
+div()
+    .child(div().font_weight(t.font_weight.semibold).child("通知我关于"))
+    .child(
+        CheckboxGroup::new("notify")
+            .accessibility_label("通知我关于")
+            .checkbox(Checkbox::new("news").label("产品动态"))
+            .checkbox(Checkbox::new("offers").label("优惠活动")),
+    )
+```
+
 组内互斥使用 `RadioGroup`。
 
 `RadioGroup::radio(Radio::new("a").label("选项 A"))` 添加选项；`default_value("a")` 初始化非受控选择，`value(Some("a".into()))` 受控，`value(None)` 清空。组内方向键循环并跳过禁用项；Tab 只停靠当前可用项。`Radio::size` 和组级 `size` 支持大小配置。
@@ -127,7 +163,7 @@ GPUI 精确锁定在快照版本（`gpui-pre = 0.3.10`）；用 caret 版本会�
 - `Sheet` 的抽屉尺寸是组件常量（默认 320px，可用 `Sheet::size` 覆盖），内容超出时被裁剪，没有滚动区或拖拽关闭；Esc 与 scrim 按下都只上报 `on_open_change(false)`，底层不区分两者；退出动画结束前焦点仍被约束在抽屉内，之后只在焦点仍在抽屉内时归还——调用方若在 `open(false)` 的同一帧卸载元素，就不会发生归还
 - `Avatar`：presence 图形是手绘路径，因为内置图标集没有 presence 图标族；徽标下方上游用径向遮罩在图片上挖孔，这里改为徽标背后一圈与上游 `badgeGap` 同宽的页面色环（64px 以下 1px、64px 起 2px），因此可见间隔一致。inactive 头像降到 80% 不透明度，但不施加上游的 0.875 缩放——本版 GPUI 快照没有元素变换。图片加载失败无法回退到首字母：GPUI 不提供图片加载回调。active 外环与解析出来的形状同心，方形头像因此是 `圆角 + 环宽`，不会画成圆形。详见[验证记录](docs/validation/avatar-2026-11-17.md)
 - `AvatarGroup`：不实现 `pie` 布局——上游用 CSS `clip-path` 切同一个圆并把右侧头像缩到 0.5，本版 GPUI 只能裁剪矩形。`Spread` 与 `Stack` 跟随上游数值：间隔与重叠断点、2–4px 的页面色分隔环、与头像同直径且 1–4px 边框的 `+N` 触发器、固定 220px 面板；溢出时保留最后 `maxInlineItems - 1` 位在内联行，较早的成员进面板，最后一个名额给触发器。面板行是静态文本，因此没有焦点陷阱：焦点在触发器上时 Esc 关闭，点击面板外关闭。行内头像按组直径的一半绘制，与 64px 参考图一致；上游条目默认 32px，所以 128px 组在这里画 64px 行。详见[验证记录](docs/validation/avatar-group-2026-11-17.md)
-- Checkbox / Radio / Switch 已接入鼠标 hover / pressed 状态及颜色过渡；完整键盘与指针取消行为尚未验证
+- Checkbox 的行为已用真实元素树验证：无障碍名取自可见标签（id 不会取代它），`False` / `True` / `Mixed` 三态都会发布，混合态可由指针或空格选中，受控框只上报请求并保持原状态，禁用框同时忽略指针与键盘、也不发布 click 动作。键盘焦点环是一层外绘的 `colorStrokeFocus2` 阴影，指针聚焦时不再绘制，且不改变方框布局。按下后拖到控件外松开时，Checkbox 会自行清除按下配色；Radio / Switch 目前还没有这一处理。Radio / Switch 仍只有鼠标 hover / pressed 状态及颜色过渡，键盘与指针取消行为尚未验证。由于 Checkbox 焦点环画在自身边界之外，祖先若裁剪溢出会被切掉。
 - `Popover` 的关闭路径已有行为测试：外部按下上报 `false`，面板本体与面板内交互子元素上的按下不上报，按下触发器只上报一次变化，受控调用方忽略请求时保持打开。提供 `track_focus` 时，打开会把焦点移入面板，关闭且焦点仍在面板内时归还；Esc 仅在焦点位于浮层内时生效。焦点进入的是面板容器，不自动进入第一个控件；窗口边缘采用限位而非上下自动翻转。面板容器不必标记为 Tab 停靠点；若调用方标记，它会加入控件循环
 - `Badge` 的 filled 前景仍按对比度选取：每种颜色取主题的一对静态深/浅标签 token 中与徽标背景对比更高的一个，light、dark 与 high-contrast 下文字都可辨（旧记录见[修复记录](docs/validation/badge-contrast-2026-11-03.md)）。ghost / outline 不照抄上游固定的 `palette*Foreground3`：该 token 在 `web_light` 的黄色上对页面底色只有 1.30，改用该色 `Foreground1` 与 `Foreground3` 中对比更高者，四外观 × 八颜色 × 三主题实测全部 ≥ 4.5；subtle 的 outline 边框改用 `neutralStroke2`，因为上游没有为该档指定边框，`currentColor` 过重。CounterBadge 复用 `Badge` 的渲染函数，零计数渲染零尺寸元素而非隐藏样式。默认无障碍身份跟随元素树位置，两个都写 `7` 的徽标各有节点；重绘、文案变化与兄弟视图缓存命中都不改变身份，也不依赖 `FluentRoot` 重置。插入或重排时需要身份跟随业务数据的项目应显式传 `element_id` / `Avatar::id`。圆点没有文本，也就不发布节点。四项偏差与实测数字见[验证记录](docs/validation/badge-fluent2-2026-11-17.md)
 - `Textarea` 在本版 GPUI 快照中不处理鼠标滚轮；长正文可用光标/键盘滚动，滚动条会随光标出现
