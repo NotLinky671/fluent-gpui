@@ -1,6 +1,6 @@
 //! GPUI and accessibility regressions for the Fluent checkbox.
 use super::*;
-use crate::FluentRoot;
+use crate::{FluentIcon, FluentRoot, Icon};
 use fluent_core::spec::selection::CheckboxState;
 use gpui::{
     AppContext, Context, Entity, FocusHandle, InputEvent as _, KeyBinding, KeyDownEvent,
@@ -714,4 +714,95 @@ fn a_checkbox_without_visible_text_uses_its_explicit_accessible_name(cx: &mut Te
     let node = node_named(&tree, "Select row 4");
     assert_eq!(node["aria"]["role"], "CheckBox");
     assert_eq!(node["aria"]["toggled"], "True");
+}
+
+/// A checked checkbox beside two copies of the shared 20px `Checkmark` icon,
+/// all asking for the same display size.
+struct Glyph {
+    size: ControlSize,
+    mark_size: f32,
+}
+
+impl Render for Glyph {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let reference = || Icon::new(FluentIcon::Checkmark).size(px(self.mark_size));
+        FluentRoot::new().child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(40.))
+                .p(px(20.))
+                .child(Checkbox::new("glyph").size(self.size).checked(true))
+                .child(reference())
+                .child(reference()),
+        )
+    }
+}
+
+/// `(left edge, display width, atlas tile)` of every painted glyph, left to
+/// right. Two glyphs that resolved to one tile are the same artwork.
+fn painted_glyphs(cx: &mut TestAppContext, handle: WindowHandle<Glyph>) -> Vec<(f32, f32, u32)> {
+    draw(cx, handle);
+    settle_animation(cx);
+    draw(cx, handle);
+    cx.update_window(handle.into(), |_, window, _| {
+        let scale = window.scale_factor();
+        let mut glyphs: Vec<(f32, f32, u32)> = window
+            .painted_monochrome_sprites()
+            .into_iter()
+            .map(|sprite| {
+                (
+                    sprite.bounds.origin.x.0 / scale,
+                    sprite.bounds.size.width.0 / scale,
+                    sprite.tile.tile_id.0,
+                )
+            })
+            .collect();
+        glyphs.sort_by(|left, right| left.0.total_cmp(&right.0));
+        glyphs
+    })
+    .unwrap()
+}
+
+/// The regression this guards: the checkbox used to paint the shared 20px
+/// `Checkmark` icon scaled down, which thins the stroke. Drawing that same
+/// artwork at the same element size resolves to the same atlas tile, so the
+/// checkbox's tile must differ from the reference icon's while both keep the
+/// 12px / 16px box layout.
+#[gpui::test]
+fn the_checkmark_is_not_the_shared_twenty_pixel_icon_scaled_down(cx: &mut TestAppContext) {
+    for (control_size, mark) in [(ControlSize::Medium, 12.), (ControlSize::Large, 16.)] {
+        init(cx);
+        let handle = cx.open_window(size(px(320.), px(120.)), |_, _| Glyph {
+            size: control_size,
+            mark_size: mark,
+        });
+        cx.enable_accessibility();
+        cx.run_until_parked();
+
+        let glyphs = painted_glyphs(cx, handle);
+        assert_eq!(
+            glyphs.len(),
+            3,
+            "{control_size:?} must paint the checkbox checkmark and both reference icons"
+        );
+        let (_, checkbox_width, checkbox_tile) = glyphs[0];
+        let (_, first_icon, first_tile) = glyphs[1];
+        let (_, second_icon, second_tile) = glyphs[2];
+        assert_eq!(
+            (checkbox_width, first_icon, second_icon),
+            (mark, mark, mark),
+            "{control_size:?} keeps the {mark}px mark box for every glyph"
+        );
+        // Premise of the check below: the same artwork at the same size resolves
+        // to one atlas tile, so different tiles mean different artwork.
+        assert_eq!(
+            first_tile, second_tile,
+            "{control_size:?} must reuse one tile for two identical 20px icons"
+        );
+        assert_ne!(
+            checkbox_tile, first_tile,
+            "{control_size:?} must draw Fluent's per-size checkmark artwork, not the shared 20px drawing"
+        );
+    }
 }

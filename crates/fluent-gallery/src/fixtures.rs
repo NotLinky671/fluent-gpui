@@ -94,6 +94,11 @@ pub const FIXTURES: &[Fixture] = &[
         height: 50.0,
     },
     Fixture {
+        name: "checkbox-checkmark",
+        width: W,
+        height: 190.0,
+    },
+    Fixture {
         name: "checkbox-mixed",
         width: W,
         height: 130.0,
@@ -465,6 +470,37 @@ pub fn render(name: &str, window: &mut Window, cx: &mut App) -> Option<AnyElemen
         "checkbox-checked" => Checkbox::new("fx-checkbox-checked")
             .checked(true)
             .label("Send updates")
+            .into_any_element(),
+        // The checkmark is separate artwork per box size, so the four
+        // combinations Fluent distinguishes are captured together.
+        "checkbox-checkmark" => div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                Checkbox::new("fx-checkmark-medium")
+                    .checked(true)
+                    .label("Send updates"),
+            )
+            .child(
+                Checkbox::new("fx-checkmark-large")
+                    .size(ControlSize::Large)
+                    .checked(true)
+                    .label("Large"),
+            )
+            .child(
+                Checkbox::new("fx-checkmark-disabled")
+                    .checked(true)
+                    .disabled(true)
+                    .label("Disabled and checked"),
+            )
+            .child(
+                Checkbox::new("fx-checkmark-disabled-large")
+                    .size(ControlSize::Large)
+                    .checked(true)
+                    .disabled(true)
+                    .label("Large, disabled and checked"),
+            )
             .into_any_element(),
         "checkbox-mixed" => div()
             .w(px(200.))

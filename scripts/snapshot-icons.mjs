@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Snapshots Fluent System Icons (MIT) for this repository.
 //
-// Two modes:
+// Usage:
 //
 //   node scripts/snapshot-icons.mjs                      # vendor/icons.json (embedded SVG bytes)
 //   node scripts/snapshot-icons.mjs --catalog <path>     # vendor/icon-catalog.json (every icon name and size)
 //   node scripts/snapshot-icons.mjs --all <repo-dir>     # crates/fluent-icons/data/icons-20.bin (20px bytes for every icon)
+//   node scripts/snapshot-icons.mjs --checkmark-marks    # the two per-size Checkmark filled SVGs the checkbox draws
 //
 // The catalog lists names only: it is what the icon browser searches and what
 // tells the library which sizes exist for a name. The snapshot embeds the SVG
@@ -56,14 +57,25 @@ const ICONS = {
 
 const STYLES = ['regular', 'filled'];
 
+// Fluent draws the checkbox checkmark from size-specific artwork
+// (`Checkmark12Filled` in the 16px box, `Checkmark16Filled` in the 20px one),
+// but the embedded icon set above is 20px only. These two files are committed
+// as plain assets inside the components crate so the checkbox can include
+// them without enlarging the public icon tables.
+const CHECKMARK_MARKS = [
+  { displayName: 'Checkmark', style: 'filled', size: 12 },
+  { displayName: 'Checkmark', style: 'filled', size: 16 },
+];
+const CHECKMARK_MARKS_DIR = 'crates/fluent-components/src/selection/checkmark';
+
 async function fetchText(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${response.status} for ${url}`);
   return response.text();
 }
 
-async function fetchSvg(displayName, style) {
-  const file = `ic_fluent_${displayName.toLowerCase().replaceAll(' ', '_')}_${SIZE}_${style}.svg`;
+async function fetchSvg(displayName, style, size = SIZE) {
+  const file = `ic_fluent_${displayName.toLowerCase().replaceAll(' ', '_')}_${size}_${style}.svg`;
   const url = `https://raw.githubusercontent.com/${REPO}/${REF}/assets/${encodeURIComponent(displayName)}/SVG/${file}`;
   const text = (await fetchText(url)).trim();
   if (!text.startsWith('<svg')) throw new Error(`not an svg: ${url}`);
@@ -189,6 +201,21 @@ async function snapshotAll(repoDir, indexOut, blobOut) {
   console.log(`wrote ${indexOut}: ${entries.length} icons`);
 }
 
+// The checkbox checkmarks are two files rather than a table: `useCheckbox`
+// swaps the artwork with the box size, and the components crate includes both
+// bytes directly. Writing them through this script keeps the only network
+// access in the repository here, and keeps the filenames identical to upstream
+// so the provenance is obvious.
+async function snapshotCheckmarkMarks(outDir = CHECKMARK_MARKS_DIR) {
+  mkdirSync(outDir, { recursive: true });
+  for (const mark of CHECKMARK_MARKS) {
+    const svg = await fetchSvg(mark.displayName, mark.style, mark.size);
+    const file = `ic_fluent_${mark.displayName.toLowerCase()}_${mark.size}_${mark.style}.svg`;
+    writeFileSync(join(outDir, file), svg + '\n');
+    console.log(`wrote ${join(outDir, file)}`);
+  }
+}
+
 function headOf(repoDir) {
   try {
     return execFileSync('git', ['-C', repoDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -203,6 +230,8 @@ if (args[0] === '--catalog') {
 } else if (args[0] === '--all') {
   if (!args[1]) throw new Error('--all needs the path of an upstream checkout');
   await snapshotAll(args[1], 'vendor/icon-svg-20.json', 'crates/fluent-icons/data/icons-20.bin');
+} else if (args[0] === '--checkmark-marks') {
+  await snapshotCheckmarkMarks(args[1]);
 } else {
   await snapshotEmbedded(args[0] ?? 'vendor/icons.json');
 }

@@ -1,6 +1,7 @@
 //! Fluent 2 `Checkbox`, `Radio`, `RadioGroup` and `CheckboxGroup`.
 
 mod checkbox_group;
+mod checkmark;
 mod group;
 pub use checkbox_group::CheckboxGroup;
 pub use group::RadioGroup;
@@ -11,15 +12,13 @@ mod geometry_tests;
 #[cfg(test)]
 mod group_tests;
 
-use crate::icon::Icon;
 use fluent_core::gpui_compat::StyledExt as _;
 use fluent_core::gpui_compat::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    StyleRefinement, Styled, Window, div,
+    StyleRefinement, Styled, Window, div, svg,
 };
 use fluent_core::spec::ControlSize;
 use fluent_core::spec::selection::{self, CheckboxProps, CheckboxState, RadioProps};
-use fluent_icons::FluentIcon;
 use fluent_theme::FluentTheme;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{BoxShadow, point, px};
@@ -266,9 +265,11 @@ impl RenderOnce for Checkbox {
             .justify_center()
             .when(state == CheckboxState::Checked, |el| {
                 el.child(
-                    Icon::new(FluentIcon::Checkmark)
-                        .size(spec.mark_size)
-                        .color(mark),
+                    svg()
+                        .data(checkmark::checkmark_filled(self.size))
+                        .w(spec.mark_size)
+                        .h(spec.mark_size)
+                        .text_color(mark),
                 )
             })
             // Fluent draws Square12Filled/Square16Filled for a mixed box: a
