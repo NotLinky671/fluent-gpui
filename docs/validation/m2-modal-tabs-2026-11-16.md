@@ -46,7 +46,7 @@
 | `git diff --check` 与最终格式检查 | 通过 | 最终补丁检查均退出 0 |
 | `cargo deny check` | 未通过（环境阻塞） | 公告库 `C:\Users\nothh\.cargo\advisory-dbs\db.lock` 报 `attempted to take an exclusive lock on a read-only path`；相同命令申请扩大权限后工具等待 120s 超时，没有新建后台任务，不能记作审计通过 |
 
-原生证据：版本控制内的 [Windows/light 嵌套基线](../../crates/fluent-gallery/tests/baselines/windows/light-dialog-sheet-open.png)；本地 [dark 截图](../../target/m2-fix-native/dark-dialog-sheet-open.png)与 [high-contrast 截图](../../target/m2-fix-native/high-contrast-dialog-sheet-open.png) 位于忽略目录，未作为跨平台基线。普通现有 Tabs 横/纵基线也通过；首帧时序由 GPUI 测试证明，不由稳定截图推断。
+原生证据：版本控制内的 [Windows/light 嵌套基线](../../crates/fluent-gallery/tests/baselines/windows/light-dialog-sheet-open.png)。dark 与 high-contrast 截图曾保存为 `target/m2-fix-native/dark-dialog-sheet-open.png`、`target/m2-fix-native/high-contrast-dialog-sheet-open.png`，位于忽略目录、未入库，本轮清理后已删除，不作为跨平台基线。普通现有 Tabs 横/纵基线也通过；首帧时序由 GPUI 测试证明，不由稳定截图推断。
 
 ## 未验证项与提交状态
 

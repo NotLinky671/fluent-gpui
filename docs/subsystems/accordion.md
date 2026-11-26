@@ -54,7 +54,7 @@
 
 ## 与上游的差异
 
-- 上游图标用 `transform` 在 90° 之间过渡。GPUI 的布局元素没有变换 API，但 `svg()` 元素接受旋转矩阵，所以本实现保留同一个 `ChevronRight` 字形，由 [`Icon::rotation`](crates/fluent-components/src/icon.rs) 把它绕中心转 90°——不是换图形。曲线用 `curveDecelerateMid`（上游这里是 CSS `ease-out`），与面板的 `curveEasyEaseMax` 不同；时长同样取 `motionTokens.durationNormal`（200 ms）。
+- 上游图标用 `transform` 在 90° 之间过渡。GPUI 的布局元素没有变换 API，但 `svg()` 元素接受旋转矩阵，所以本实现保留同一个 `ChevronRight` 字形，由 [`Icon::rotation`](../../crates/fluent-components/src/icon.rs) 把它绕中心转 90°——不是换图形。曲线用 `curveDecelerateMid`（上游这里是 CSS `ease-out`），与面板的 `curveEasyEaseMax` 不同；时长同样取 `motionTokens.durationNormal`（200 ms）。
 - 上游对“非 `collapsible` 且是唯一打开项”的标题加 `disabledFocusable`；本实现保持它可聚焦、可点击，只是点击结果是保持打开。
 - 没有 `expandIconPosition` 选项：图标固定在标题文字之前。
 - 嵌套 Accordion、面板内的滚动容器、原生屏幕阅读器读数都未验证。
