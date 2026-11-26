@@ -19,13 +19,12 @@
 //! - `CarouselSlider/useCarouselSliderStyles.styles.js`: the `elevated`
 //!   appearance separates slides by `spacingHorizontalXXL` (20px).
 //!
-//! The stylesheet has no transition for the navigation; only the slide itself
-//! moves, and the component drives that with `spec::motion`'s normal policy.
+//! The stylesheet has no transition for the navigation. For slide travel, the
+//! component samples the Embla profile used by the upstream Default Story.
 
 use std::time::Duration;
 
 use crate::gpui_compat::{Hsla, Pixels, px};
-use crate::spec::motion::DURATION_SLOW;
 use fluent_theme::FluentTheme;
 use fluent_tokens::CubicBezier;
 
@@ -60,22 +59,46 @@ pub const THUMBNAIL_RADIUS: f32 = 2.0;
 /// Gap between slides in the `elevated` appearance (`spacingHorizontalXXL`).
 pub const SLIDE_GAP: f32 = 20.0;
 
-/// How long the row takes to travel from one slide to the next.
-///
-/// Fluent's carousel has no transition of its own: the stylesheet only lays the
-/// slides out and the React implementation hands the motion to Embla, which
-/// tweens the transform in JavaScript. There is therefore no duration token to
-/// copy, so the row uses Fluent's slow rung, the same one the sheet uses for a
-/// surface that crosses the screen. It is deliberately not distance-scaled: a
-/// jump from the first slide to the last takes as long as a single step, which
-/// keeps the navigation feeling answered rather than rolling.
-pub const DURATION_SLIDE: Duration = DURATION_SLOW;
+const EMBLA_HZ: u32 = 60;
+const SLIDE_STEPS: usize = 72;
 
-/// The share of the way the row has travelled after `progress` of the duration.
+/// Time before the track lands exactly in its resting layout.
 ///
-/// Decelerating: the row leaves quickly and settles into place, which is the
-/// curve Fluent uses for a surface that moves a long distance
-/// (`curveDecelerateMid`).
+/// The Default Story delegates motion to Embla. Its exact settling time varies
+/// with distance; 72 updates retain the visible tail and leave less than 0.02%
+/// of the distance before normalization, even for a multi-page jump.
+pub const DURATION_SLIDE: Duration =
+    Duration::from_millis(SLIDE_STEPS as u64 * 1000 / EMBLA_HZ as u64);
+
+const EMBLA_SLIDE: [f64; SLIDE_STEPS + 1] = {
+    let mut positions = [0.0; SLIDE_STEPS + 1];
+    let mut velocity = 0.0;
+    let mut step = 1;
+    while step <= SLIDE_STEPS {
+        // Embla 8.6 ScrollBody with Fluent's default duration and friction.
+        let previous = positions[step - 1];
+        velocity = (velocity + (1.0 - previous) / 25.0) * 0.68;
+        positions[step] = previous + velocity;
+        step += 1;
+    }
+    positions
+};
+
+/// Sample the Fluent UI React Default Story's slide motion for an isolated trip.
+/// Uses Embla's 60 Hz updates with interpolation so paint frequency is independent
+/// of simulation frequency. Normalize the tiny remaining tail to land exactly.
+pub fn embla_slide_progress(elapsed: Duration) -> f32 {
+    if elapsed >= DURATION_SLIDE {
+        return 1.0;
+    }
+    let step = (elapsed.as_secs_f64() * f64::from(EMBLA_HZ)).min(SLIDE_STEPS as f64);
+    let i = (step as usize).min(SLIDE_STEPS - 1);
+    let alpha = step - i as f64;
+    let position = EMBLA_SLIDE[i] + (EMBLA_SLIDE[i + 1] - EMBLA_SLIDE[i]) * alpha;
+    (position / EMBLA_SLIDE[SLIDE_STEPS]) as f32
+}
+
+/// Sample a caller-supplied easing curve at a normalized trip time.
 pub fn slide_progress(progress: f32, ease: CubicBezier) -> f32 {
     ease.sample(progress.clamp(0.0, 1.0))
 }
@@ -400,23 +423,33 @@ mod tests {
     }
 
     #[test]
-    fn the_slide_takes_the_slow_rung_and_decelerates() {
-        assert_eq!(DURATION_SLIDE, Duration::from_millis(300));
-        let ease = FluentTheme::web_light().tokens().curve.decelerate_mid;
-        // Bisection on x leaves a sliver of float error at the very ends.
-        assert!(slide_progress(0.0, ease).abs() < 1e-6);
-        assert!((slide_progress(1.0, ease) - 1.0).abs() < 1e-6);
-        // Decelerating: most of the distance is covered early.
-        let quarter = slide_progress(0.25, ease);
-        assert!(
-            quarter > 0.25 && quarter < 0.75,
-            "a decelerating curve is ahead of linear at a quarter of the way: {quarter}"
-        );
-        let mut previous = 0.0;
-        for step in 0..=40 {
-            let value = slide_progress(step as f32 / 40.0, ease);
-            assert!(value >= previous, "the travel must not go backwards");
-            previous = value;
+    fn the_slide_matches_embla_defaults_and_lands_exactly() {
+        let sample = |ms| embla_slide_progress(Duration::from_millis(ms));
+        // Reference positions from Embla 8.6's unnormalized trajectory, with
+        // tolerance for the negligible normalization applied to the final step.
+        for (ms, expected) in [
+            (25, 0.04968),
+            (50, 0.12796),
+            (100, 0.31741),
+            (150, 0.49378),
+            (300, 0.82048),
+            (500, 0.95957),
+            (800, 0.99587),
+        ] {
+            assert!(
+                (sample(ms) - expected).abs() < 0.00025,
+                "at {ms}ms: {}",
+                sample(ms)
+            );
+        }
+        assert!(sample(50) - sample(25) > sample(25));
+        assert!(sample(500) - sample(450) < sample(150) - sample(100));
+        assert!(sample(900) < 1.0);
+        assert_eq!(sample(0), 0.0);
+        assert_eq!(embla_slide_progress(DURATION_SLIDE), 1.0);
+        assert_eq!(sample(1500), 1.0);
+        for ms in 1..=1200 {
+            assert!(sample(ms) >= sample(ms - 1), "overshot at {ms}ms");
         }
     }
 }

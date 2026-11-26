@@ -38,8 +38,12 @@
   与无障碍节点都不产生。延迟绘制沿用来源子树的 inert 状态，视图缓存也按该状态区分，避免复用上一帧的交互记录。
 - 渲染时比较实际显示的前后索引。旧页隐藏时，页内焦点移交给导航行。受控调用方保持原索引时，切页请求
   保留当前焦点。轮播清空后释放仍在内部的焦点，轮播外的焦点始终保持原位。
-- 索引变化时记录滑行的起点、终点、行的旋转量与起始时刻。行的偏移按 300ms、`curve.decelerate_mid` 插值，
-  途中继续请求动画帧。幻灯片数量变化或开启减少动效时，直接按当前页绘制。
+- 索引变化时记录滑行的起点、终点、行的旋转量与起始时刻。位移参照
+  [Fluent UI React v9 Default Story](https://storybooks.fluentui.dev/react/?path=/story/components-carousel-carousel--default)
+  的 [Embla 8.6 轨迹](https://github.com/davidjerleke/embla-carousel/blob/v8.6.0/packages/embla-carousel/src/components/ScrollBody.ts)：
+  把起点与终点归一化为 0 和 1，每个 60 Hz 步长更新速度 `v = (v + (1 - x) / 25) * 0.68`，再令 `x += v`。
+  渲染按真实经过时间在相邻步长之间插值，先加速再缓慢贴合终点，不使用主题三次贝塞尔曲线。
+  幻灯片数量变化或开启减少动效时，直接按当前页绘制。
 - 多页循环时，箭头和自动播放按各自方向前进一张。只有两张时，若不同方向请求同一页，就用最近匹配请求的方向。
   分页标记和直接设置索引使用最短路线，距离相等时按索引顺序滑行。非循环时按索引顺序滑行。
 - 跨越首尾时旋转行，让所经页面在同一段行内连续排列。幻灯片使用调用方提供的单个 `AnyElement`，
@@ -77,10 +81,8 @@
 
 ## 与上游的差异
 
-1. **滑行时长取 300ms，是我们自己的决定**。上游建在 Embla 上，`CarouselSlider` 的样式表只有
-   `display:flex`、`overflow-anchor:none` 和 elevated 的 `gap`，位移由 Embla 逐帧写 transform，
-   没有 CSS transition、也没有可抄的时长/曲线 token。这里取 Fluent 的 slow 档与减速曲线，不按距离缩放：
-   跨三张和跨一张用同样的 300ms。上游的跟手拖拽不在此列（见下一条）。
+1. **滑行收尾固定在 1200ms**。上游按绝对距离判断是否停止，GPUI 将前 72 步归一化到精确落位，
+   归一化前剩余约 0.02% 的路程。跨三张和跨一张用同样的时长；连续改变目标时也不继承 Embla 的瞬时速度。
 2. **没有触摸拖拽/滑动**。上游的 `drag` 行为依赖 pointer 捕获，本快照未提供等价的测试设施。
 3. **隐藏页面用 inert 子树代替卸载**。上游用 tabster 的 `inert` 属性；本仓库在 vendored GPUI 里加了
    `Window::with_inert`，语义相同（不产生 hit box / Tab stop / 无障碍节点），代价是隐藏页仍在内存与绘制树里。
@@ -93,10 +95,10 @@
 
 | 入口 | 覆盖 |
 | --- | --- |
-| `cargo test -p fluent-core --lib spec::carousel` | 12 条：尺寸表、步进位宽、缩略图尺寸、偏移与 `peek`、品牌色、透明度阶、两档偏移之间的插值、减速曲线与 300ms 档位 |
+| `cargo test -p fluent-core --lib spec::carousel` | 12 条：尺寸表、步进位宽、缩略图尺寸、偏移与 `peek`、品牌色、透明度阶、两档偏移之间的插值、Embla 参考位移、起步加速和精确落位 |
 | `cargo test -p fluent-components --lib carousel::tests` | 8 条：step 宽度、点击 step、受控只上报、chevron 一次一张、方向键、自动播放默认暂停、缩略图取代 steps、a11y 发布 |
 | `cargo test -p fluent-components --lib carousel::review_tests` | 隐藏页与延迟绘制、Tab 顺序和焦点交接、受控索引与计时生命周期、键盘暂停入口和禁用箭头、窄窗口初始缩略图、`peek` 定位和默认索引、预览槽不添 Tab 停靠点与无障碍节点。这一组开启减少动效：它们量的是静止布局，而推进到滑行结束的时钟跳跃会顺带触发自动播放的计时 |
-| `cargo test -p fluent-components --lib carousel::motion_tests` | 受控请求、重绘时序、减少动效、普通滑行与最短环路、落位帧 peek、动画中页数变化、两页箭头方向、单页箭头禁用，以及两处环绕预览的逐帧几何（反向首帧保住 `peek`、前向落位前一帧保住后继页、前向落位后露出前页预览） |
+| `cargo test -p fluent-components --lib carousel::motion_tests` | 受控请求、重绘时序、减少动效、Default Story 多个时刻的实际绘制位移、最短环路、落位帧 peek、动画中页数变化、两页箭头方向、单页箭头禁用，以及两处环绕预览的逐帧几何（反向首帧保住 `peek`、前向落位前一帧保住后继页、前向落位后露出前页预览） |
 | `cargo test -p fluent-gallery --features screenshot --test baselines` | `light-carousel-steps.png`、`light-carousel-gallery.png` |
 
 滑行的取舍、破坏矩阵与未验证项见 [Carousel 滑行验证](../validation/carousel-motion-2026-11-24.md)，
@@ -104,3 +106,4 @@
 隐藏页与焦点那一轮见 [Carousel 审核修复](../validation/carousel-review-2026-11-24.md)。
 本轮循环边界修复见 [Carousel 循环滑行修复验证](../validation/carousel-wrap-repair-2026-11-24.md)。
 预览槽那一轮见 [Carousel 环绕预览验证](../validation/carousel-wrap-preview-2026-11-25.md)。
+本次官方动效对照见 [Carousel Default Story 动效验证](../validation/carousel-default-motion-2026-11-26.md)。

@@ -346,25 +346,43 @@ fn a_jump_across_several_slides_is_one_trip(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_trip_is_over_at_the_slow_duration(cx: &mut TestAppContext) {
+fn the_row_follows_the_default_story_motion_profile(cx: &mut TestAppContext) {
     let (handle, _) = open(cx, None);
     let rest = left_of(cx, handle, 0);
     let next = next_chevron(cx, handle);
     click(cx, handle, next);
     draw(cx, handle);
-    // One frame past the end: the row must be exactly at its resting place, and
-    // must not keep drifting on later frames.
-    frame(cx, handle, spec::DURATION_SLIDE + Duration::from_millis(16));
+
+    // Read the painted incoming slide at independent reference checkpoints, not
+    // values returned by the spec helper. GPUI can round the results to pixels.
+    let mut previous = Duration::ZERO;
+    for (ms, share) in [
+        (17, 0.0281),
+        (83, 0.2523),
+        (150, 0.4938),
+        (300, 0.8205),
+        (500, 0.9596),
+    ] {
+        let at = Duration::from_millis(ms);
+        frame(cx, handle, at - previous);
+        let actual = travelled(cx, handle, rest, 1);
+        assert!(
+            (actual - STAGE * share).abs() < 1.5,
+            "at {ms}ms: travelled {actual} / {STAGE}, expected share {share}"
+        );
+        previous = at;
+    }
+
+    frame(cx, handle, spec::DURATION_SLIDE - previous);
     let landed = left_of(cx, handle, 1);
-    frame(cx, handle, Duration::from_millis(200));
-    let later = left_of(cx, handle, 1);
     assert!(
         (landed - rest).abs() < 1.0,
-        "the trip ends where the layout rests: {landed} against {rest}"
+        "landed at {landed}, expected {rest}"
     );
+    frame(cx, handle, Duration::from_millis(200));
     assert!(
-        (later - landed).abs() < 0.5,
-        "the row stays put once the trip is over: {later} against {landed}"
+        (left_of(cx, handle, 1) - landed).abs() < 0.5,
+        "the row stays put once landed"
     );
 }
 
@@ -755,7 +773,9 @@ fn a_wide_peek_survives_while_the_wrapped_slide_enters_on_the_left(cx: &mut Test
     click(cx, handle, back);
     show(cx, handle, 1);
     draw_once(cx, handle);
-    cx.executor().advance_clock(Duration::from_millis(2));
+    // Sample the point where the departing page has moved about 24px: the
+    // incoming page then has visible pixels on both sides of the stage.
+    cx.executor().advance_clock(Duration::from_millis(39));
     let painted = draw_once(cx, handle);
 
     assert!((left_in(&painted, 0) - 28.0).abs() < 2.0, "{painted:?}");
@@ -782,9 +802,17 @@ fn a_wide_peek_survives_while_the_wrapped_slide_enters_on_the_left(cx: &mut Test
         let sprites = window.painted_monochrome_sprites();
         let preview_icon = sprites
             .iter()
-            .find(|sprite| same_colour(sprite.color, PREVIEW_ICON_COLOUR))
+            .find(|sprite| {
+                let visible = sprite.bounds.intersect(&sprite.content_mask.bounds);
+                same_colour(sprite.color, PREVIEW_ICON_COLOUR)
+                    && visible.intersect(right).size.width.0 > 0.0
+            })
             .expect("the preview draws the icon clipped out of the source position");
-        assert!((288.0..310.0).contains(&(preview_icon.bounds.origin.x.0 / scale)));
+        let relative_x = (preview_icon.bounds.origin.x.0 - right.origin.x.0) / scale;
+        assert!(
+            (-1.0..22.0).contains(&relative_x),
+            "icon offset: {relative_x}"
+        );
     })
     .unwrap();
 }
@@ -808,10 +836,10 @@ fn a_forward_wrap_keeps_the_successor_preview_before_the_landing_frame(cx: &mut 
         left_of(cx, handle, 0)
     );
 
-    // 20ms earlier the successor is just inside the right edge, on its way in
-    // with the row: it is at its own place in the order, not parked in a slot.
-    cx.executor()
-        .advance_clock(spec::DURATION_SLIDE - Duration::from_millis(20));
+    // While the tail still spans several visible pixels, the successor travels
+    // with the row instead of parking early in its preview slot.
+    let entering_at = Duration::from_millis(650);
+    cx.executor().advance_clock(entering_at);
     let entering = draw_once(cx, handle);
     let moving = left_in(&entering, 2);
     assert!(
@@ -819,17 +847,18 @@ fn a_forward_wrap_keeps_the_successor_preview_before_the_landing_frame(cx: &mut 
         "the successor travels in with the row: {moving} in {entering:?}"
     );
 
-    cx.executor().advance_clock(Duration::from_millis(19));
+    cx.executor()
+        .advance_clock(spec::DURATION_SLIDE - entering_at - Duration::from_millis(1));
     let painted = draw_once(cx, handle);
     let target = left_in(&painted, 1);
     let successor = left_in(&painted, 2);
     assert!(
         (target - 4.0).abs() < 2.0,
-        "the target is nearly home at 299ms: {target} in {painted:?}"
+        "the target is nearly home on the last animated frame: {target} in {painted:?}"
     );
     assert!(
         (successor - 340.0).abs() < 2.0,
-        "the successor keeps its preview at 299ms: {successor} in {painted:?}"
+        "the successor keeps its preview on the last animated frame: {successor} in {painted:?}"
     );
 
     cx.executor().advance_clock(Duration::from_millis(1));
@@ -872,13 +901,16 @@ fn a_two_slide_wrap_forward_brings_the_preview_back_before_the_landing_frame(
         left_of(cx, handle, 0)
     );
 
-    frame(cx, handle, spec::DURATION_SLIDE / 2);
+    // Before the preview of page 1 reenters from the right, its actual slot
+    // is still visible on the left, adjacent to the incoming page.
+    let mid_trip = Duration::from_millis(300);
+    frame(cx, handle, mid_trip);
     assert_edge_to_edge(cx, handle, 1, 0, 336.0);
 
     // 20ms before the landing frame the page that just left is already coming
     // back into view on the right.
     cx.executor()
-        .advance_clock(spec::DURATION_SLIDE - Duration::from_millis(20));
+        .advance_clock(spec::DURATION_SLIDE - mid_trip - Duration::from_millis(20));
     let painted = draw_once(cx, handle);
     let preview = left_in(&painted, 1);
     assert!(

@@ -288,10 +288,10 @@ fn click_at(
     settle(cx, handle);
 }
 
-/// Runs the offset animation forward: eight frames, 60 ms apart.
+/// Runs the offset animation through the full trip over eight frames.
 fn animate(cx: &mut TestAppContext, handle: WindowHandle<ClipView>) {
     for _ in 0..8 {
-        cx.executor().advance_clock(Duration::from_millis(60));
+        cx.executor().advance_clock(spec::DURATION_SLIDE / 8);
         cx.update_window(handle.into(), |_, window, cx| {
             window.simulate_next_frame(cx);
             window.refresh();

@@ -550,8 +550,7 @@ impl RenderOnce for Carousel {
                 return None;
             }
             window.request_animation_frame();
-            let progress = elapsed.as_secs_f32() / spec::DURATION_SLIDE.as_secs_f32();
-            let share = spec::slide_progress(progress, theme.tokens().curve.decelerate_mid);
+            let share = spec::embla_slide_progress(elapsed);
             let offset =
                 spec.slide_offset_between(motion.from, motion.to, slide_width, self.peek, share);
             Some((motion.rotation, offset))
