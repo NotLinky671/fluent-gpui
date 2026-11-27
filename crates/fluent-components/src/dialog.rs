@@ -22,6 +22,7 @@
 //! `Role::AlertDialog` semantics, no Escape binding, no backdrop dismissal and
 //! no close button, so the user must pick one of the supplied actions.
 
+use crate::inert::Inert;
 use fluent_core::gpui_compat::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, FontWeight, InteractiveElement,
     IntoElement, ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement,
@@ -45,10 +46,85 @@ type Decision = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) -> bool +
 /// Runs after a close was accepted.
 type Closed = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
-/// When the open surface started growing in.
-#[derive(Clone, Copy, Debug)]
-struct DialogEnter {
-    started: Instant,
+/// The two presence motions use separate curves but share the same clock.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct DialogVisibility {
+    surface: f32,
+    scrim: f32,
+}
+
+impl DialogVisibility {
+    fn settled(open: bool) -> Self {
+        let visibility = f32::from(open);
+        Self {
+            surface: visibility,
+            scrim: visibility,
+        }
+    }
+}
+
+#[derive(Default)]
+struct DialogMotion {
+    open: bool,
+    started: Option<Instant>,
+    from: DialogVisibility,
+}
+
+impl DialogMotion {
+    fn sample(&self, now: Instant, theme: &FluentTheme) -> (DialogVisibility, bool) {
+        let target = DialogVisibility::settled(self.open);
+        let Some(started) = self.started else {
+            return (target, false);
+        };
+        let duration = if self.open {
+            spec::dialog::DIALOG_ENTER
+        } else {
+            spec::dialog::DIALOG_EXIT
+        };
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed >= duration {
+            return (target, false);
+        }
+        let progress = elapsed.as_secs_f32() / duration.as_secs_f32();
+        let curves = &theme.tokens().curve;
+        let surface_curve = if self.open {
+            curves.decelerate_mid
+        } else {
+            curves.accelerate_min
+        };
+        (
+            DialogVisibility {
+                surface: self.from.surface
+                    + (target.surface - self.from.surface) * surface_curve.sample(progress),
+                scrim: self.from.scrim
+                    + (target.scrim - self.from.scrim) * curves.easy_ease.sample(progress),
+            },
+            true,
+        )
+    }
+
+    fn update(
+        &mut self,
+        open: bool,
+        reduce_motion: bool,
+        now: Instant,
+        theme: &FluentTheme,
+    ) -> (DialogVisibility, bool) {
+        if reduce_motion {
+            self.open = open;
+            self.started = None;
+        } else if self.open != open {
+            // Start from the frame currently on screen if presence is reversed.
+            self.from = self.sample(now, theme).0;
+            self.open = open;
+            self.started = (self.from != DialogVisibility::settled(open)).then_some(now);
+        }
+        let frame = self.sample(now, theme);
+        if !frame.1 {
+            self.started = None;
+        }
+        frame
+    }
 }
 
 /// Paints its child at its final layout, scaled about the centre and faded.
@@ -429,36 +505,19 @@ fn render_dialog(
     let theme = FluentTheme::global(cx);
     let surface = spec::dialog::dialog(&theme);
 
-    // Fluent's `DialogSurfaceMotion` (a `Scale` presence) and
-    // `DialogBackdropMotion` (`FadeRelaxed`) both run `durationGentle`: the card
-    // grows from 0.85 while fading in, the scrim fades in on `curveEasyEase`.
-    // The start is recorded once per opening so repaints keep the clock.
     let now = cx.background_executor().now();
-    let enter = window.use_keyed_state(
-        SharedString::from(format!("dialog-enter-{id:?}")),
-        cx,
-        |_, _| None::<DialogEnter>,
-    );
     let reduce_motion = cx.reduce_motion();
-    let enter = enter.update(cx, |slot, _| {
-        if !is_open {
-            *slot = None;
-        } else if slot.is_none() && !reduce_motion {
-            *slot = Some(DialogEnter { started: now });
-        }
-        *slot
+    let motion = window.use_keyed_state(
+        ElementId::from((id.clone(), "dialog-motion")),
+        cx,
+        |_, _| DialogMotion::default(),
+    );
+    let (visibility, animating) = motion.update(cx, |motion, _| {
+        motion.update(is_open, reduce_motion, now, &theme)
     });
-    let progress = match enter {
-        Some(enter) if is_open => {
-            spec::dialog::enter_progress(now.saturating_duration_since(enter.started))
-        }
-        _ => 1.0,
-    };
-    let curve = theme.tokens().curve.decelerate_mid;
-    let scale = spec::dialog::enter_scale(progress, curve);
-    let opacity = spec::dialog::enter_opacity(progress, curve);
-    let scrim_opacity = spec::dialog::enter_opacity(progress, theme.tokens().curve.easy_ease);
-    let animating = is_open && progress < 1.0;
+    if animating {
+        window.request_animation_frame();
+    }
     // An alert is always modal, whatever the builder recorded.
     let non_modal = config.non_modal && !alert;
     let modal = !non_modal;
@@ -483,7 +542,7 @@ fn render_dialog(
     );
     let panel_focus = focus.read(cx).clone();
     let previously_open = *was_open.read(cx);
-    if is_open && !previously_open {
+    if is_open && !previously_open && !window.is_inert() {
         // GPUI cannot enumerate the card's focusable children, so the caller
         // can name the first interactive element instead of focusing the card.
         let target = config
@@ -524,6 +583,13 @@ fn render_dialog(
             handle.focus(window, cx);
         }
         was_open.update(cx, |open, _| *open = false);
+    }
+
+    // Keep one zero-height slot in the parent's flex flow even when the
+    // absolute host is absent.
+    let slot = div().h(px(0.));
+    if !is_open && !animating {
+        return slot.into_any_element();
     }
 
     // The content row owns its scroll offset. It lives in keyed state because
@@ -716,16 +782,16 @@ fn render_dialog(
     } else {
         card.children(rows)
     };
-    // One frame at the start scale and zero alpha, then the layout's own size at
-    // full opacity. `paint_with_scale` makes the intermediate frames repaint.
     let popup = if animating {
-        Scaled::new(scale, opacity, popup).into_any_element()
+        Scaled::new(
+            spec::dialog::surface_scale(visibility.surface),
+            visibility.surface,
+            popup,
+        )
+        .into_any_element()
     } else {
         popup.into_any_element()
     };
-    if animating {
-        window.request_animation_frame();
-    }
 
     // A non-modal dialog has no scrim and no outside-press dismissal: the page
     // behind stays interactive, so a press there must reach it instead of
@@ -734,7 +800,7 @@ fn render_dialog(
         DialogBackdrop::new()
             .absolute()
             .size_full()
-            .bg(spec::dialog::scrim_at(surface.scrim, scrim_opacity))
+            .bg(spec::dialog::scrim_at(surface.scrim, visibility.scrim))
             .into_any_element()
     });
 
@@ -764,7 +830,7 @@ fn render_dialog(
     let host = if alert {
         finish!(
             gpui_base::AlertDialog::new(cx)
-                .open(is_open)
+                .trap_focus(is_open)
                 .on_open_change(report)
                 .focus_handle(panel_focus)
                 .when_some(backdrop, |host, backdrop| host.backdrop(backdrop))
@@ -774,25 +840,25 @@ fn render_dialog(
     } else {
         finish!(
             gpui_base::Dialog::new(cx)
-                .open(is_open)
                 .on_open_change(report)
                 .focus_handle(panel_focus)
                 .aria_modal(modal)
                 .non_modal_layout(non_modal)
                 .close_on_backdrop_press(modal)
-                .trap_focus(modal)
+                .trap_focus(modal && is_open)
                 .when_some(backdrop, |host, backdrop| host.backdrop(backdrop))
                 .popup(popup)
         )
     };
 
-    // The base host renders `deferred(anchored(...))` while open and an empty
-    // `div()` while closed. The open host is absolute and drops out of the
-    // parent's flex flow, while the closed placeholder is in flow — opening a
-    // dialog inside a flex column would otherwise remove one item and its gap,
-    // moving the content below. Keep one zero-height in-flow slot in both
-    // states, the same contract `Sheet` uses.
-    div().h(px(0.)).child(host).into_any_element()
+    // Reuse the host layout and element IDs through exit. The inert scope
+    // follows its deferred draw, so the page is interactive as soon as open
+    // becomes false, even while the card and scrim are still visible.
+    if is_open {
+        slot.child(host).into_any_element()
+    } else {
+        slot.child(Inert::new(host)).into_any_element()
+    }
 }
 
 #[cfg(test)]

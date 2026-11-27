@@ -68,10 +68,11 @@ A missing or wrong-checksum archive fails explicitly. Run cargo fetch --locked o
   `aria_modal` controls AX isolation, not paint priority or Tab confinement.
   The separate `trap_focus` hook enables or disables Tab confinement (default
   `true`). The `FocusTrapContainer` is always rendered, and its `enabled` flag
-  releases the old trap if a live dialog switches to non-modal. In
-  `vendor/gpui-base/src/focus_trap.rs`, registrations are scoped to the window
-  and replace any previous registration for the same focus handle in that window,
-  even when the scope has moved to a different element path.
+  releases the old trap when a live dialog switches to non-modal. The alert
+  forwards `trap_focus` as well, so a retained exit layer releases Tab
+  immediately. Registrations in `vendor/gpui-base/src/focus_trap.rs` are
+  scoped to the window and replace any previous registration for the same
+  focus handle, even when the scope has moved to a different element path.
   The opt-in `non_modal_layout` hook sets deferred priority to `layer` (default
   0), rather than `MODAL_PRIORITY + layer`, and makes the viewport host a
   passive centerer. Its card-sized panel owns the role, name, focus handle and

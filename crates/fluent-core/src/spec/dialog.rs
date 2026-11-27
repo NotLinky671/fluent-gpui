@@ -24,7 +24,10 @@ use std::time::Duration;
 /// `DialogBackdropMotion` (`FadeRelaxed`) uses the same duration.
 pub const DIALOG_ENTER: Duration = DURATION_GENTLE;
 
-/// The scale the surface starts from.
+/// The surface and scrim use `durationGentle` on exit as well.
+pub const DIALOG_EXIT: Duration = DURATION_GENTLE;
+
+/// The scale of the surface when fully hidden.
 ///
 /// `DialogSurfaceMotion` overrides the preset's default 0.9 with `outScale:
 /// 0.85`.
@@ -40,8 +43,12 @@ pub fn enter_progress(elapsed: Duration) -> f32 {
 /// Upstream's `Scale` atom animates `scale` from `outScale` to `inScale` (1),
 /// so the card grows into its final layout instead of appearing at it.
 pub fn enter_scale(progress: f32, ease: CubicBezier) -> f32 {
-    let share = ease.sample(progress.clamp(0.0, 1.0));
-    DIALOG_ENTER_SCALE + (1.0 - DIALOG_ENTER_SCALE) * share
+    surface_scale(enter_opacity(progress, ease))
+}
+
+/// Maps the eased surface visibility to its scale in either direction.
+pub fn surface_scale(visibility: f32) -> f32 {
+    DIALOG_ENTER_SCALE + (1.0 - DIALOG_ENTER_SCALE) * visibility.clamp(0.0, 1.0)
 }
 
 /// The surface's opacity at `progress`, eased by `curveDecelerateMid`.

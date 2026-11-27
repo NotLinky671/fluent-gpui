@@ -7,8 +7,8 @@
 //!
 //! GPUI has no per-subtree switch, so [`fluent_core::gpui_compat::Window`] gained
 //! `with_inert`, which drops hit boxes, tab stops and accessibility nodes for the
-//! duration of a call while leaving painting alone. This element opens that scope
-//! around the child's prepaint and paint, which is where all three are created.
+//! duration of a call while leaving painting alone. The scope also covers layout,
+//! when child components can render and request focus.
 
 use fluent_core::gpui_compat::{AnyElement, App, ElementId, IntoElement, Window};
 use gpui::{Bounds, Element, GlobalElementId, InspectorElementId, LayoutId, Pixels};
@@ -51,7 +51,10 @@ impl Element for Inert {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        (self.0.request_layout(window, cx), ())
+        (
+            window.with_inert(|window| self.0.request_layout(window, cx)),
+            (),
+        )
     }
 
     fn prepaint(

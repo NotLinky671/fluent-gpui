@@ -38,10 +38,24 @@
  };
  use smallvec::SmallVec;
  
-@@ -252,6 +252,19 @@
-         self.0 = self.0.on_close(handler);
+@@ -223,6 +223,11 @@
+         self.0 = self.0.popup(element);
          self
      }
++    #[doc(hidden)]
++    pub fn trap_focus(mut self, trap: bool) -> Self {
++        self.0 = self.0.trap_focus(trap);
++        self
++    }
+     pub fn close_on_escape(mut self, value: bool) -> Self {
+         self.0 = self.0.close_on_escape(value);
+         self
+@@ -250,6 +255,19 @@
+         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+     ) -> Self {
+         self.0 = self.0.on_close(handler);
++        self
++    }
 +    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
 +        self.0 = self.0.accessibility_label(label);
 +        self
@@ -53,11 +67,9 @@
 +    #[doc(hidden)]
 +    pub fn host_id(mut self, id: gpui::ElementId) -> Self {
 +        self.0 = self.0.host_id(id);
-+        self
-+    }
+         self
+     }
      #[doc(hidden)]
-     pub fn layer(mut self, index: usize, topmost: bool) -> Self {
-         self.0 = self.0.layer(index, topmost);
 --- a/gpui-base/src/dialog.rs
 +++ b/gpui-base/src/dialog.rs
 @@ -5,17 +5,24 @@

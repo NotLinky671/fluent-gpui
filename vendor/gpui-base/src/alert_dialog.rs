@@ -223,6 +223,11 @@ impl AlertDialog {
         self.0 = self.0.popup(element);
         self
     }
+    #[doc(hidden)]
+    pub fn trap_focus(mut self, trap: bool) -> Self {
+        self.0 = self.0.trap_focus(trap);
+        self
+    }
     pub fn close_on_escape(mut self, value: bool) -> Self {
         self.0 = self.0.close_on_escape(value);
         self

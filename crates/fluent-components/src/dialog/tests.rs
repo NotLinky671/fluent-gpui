@@ -2697,8 +2697,7 @@ fn the_surface_grows_in_from_the_fluent_out_scale(cx: &mut TestAppContext) {
         "the scrim fades in from nothing: {first_scrim}"
     );
 
-    // Half way the card is part-grown: `curveDecelerateMid` is fast at the end,
-    // so 125 ms of the 250 ms is already most of the way, not half of it.
+    // The decelerating curve has covered most of its distance at 125 ms.
     advance(cx, 125);
     let (half_width, half_alpha, half_scrim) = paint_frame(cx, window);
     assert!(
@@ -2779,7 +2778,9 @@ fn closing_and_reopening_grows_the_surface_again(cx: &mut TestAppContext) {
     assert!((settled - 600.0).abs() < 1.0, "settled first: {settled}");
 
     set_open(cx, window, Some(false));
-    let _ = paint_frame(cx, window);
+    paint_frame(cx, window);
+    advance(cx, 250);
+    assert_eq!(paint_frame(cx, window), (0., 0., 0.));
     set_open(cx, window, Some(true));
     let (reopened, alpha, _) = paint_frame(cx, window);
     assert!(
@@ -2787,6 +2788,156 @@ fn closing_and_reopening_grows_the_surface_again(cx: &mut TestAppContext) {
         "a fresh opening starts at the out scale again: {reopened}"
     );
     assert!(alpha < 0.01, "a fresh opening starts transparent: {alpha}");
+}
+
+#[gpui::test]
+fn closing_shrinks_and_fades_on_the_fluent_exit_curves(cx: &mut TestAppContext) {
+    let (window, _, _) = open_view(cx, Kind::Dialog, Some(true), true);
+    advance(cx, 300);
+    let open = paint_frame(cx, window);
+
+    set_open(cx, window, Some(false));
+    assert_eq!(paint_frame(cx, window), open);
+    advance(cx, 125);
+    let (width, alpha, scrim) = paint_frame(cx, window);
+    // cubic-bezier(0.8,0,0.78,1) has traversed about 19% at half time.
+    assert!((alpha - 0.811).abs() < 0.003, "surface alpha: {alpha}");
+    assert!((width - 583.).abs() < 1.0, "surface width: {width}");
+    assert!((scrim - 0.2).abs() < 0.01, "scrim alpha: {scrim}");
+    advance(cx, 124);
+    let almost_closed = paint_frame(cx, window);
+    assert!(almost_closed.0 > 509. && almost_closed.0 < 515.);
+    assert!(almost_closed.1 < 0.02);
+    advance(cx, 1);
+    assert_eq!(paint_frame(cx, window), (0., 0., 0.));
+}
+
+#[gpui::test]
+fn reversing_dialog_motion_keeps_the_current_surface_and_scrim(cx: &mut TestAppContext) {
+    let (window, _, _) = open_view(cx, Kind::Dialog, Some(true), true);
+    advance(cx, 70);
+    let opening = paint_frame(cx, window);
+    set_open(cx, window, Some(false));
+    assert_eq!(paint_frame(cx, window), opening);
+
+    advance(cx, 100);
+    let closing = paint_frame(cx, window);
+    assert!(closing.0 < opening.0 && closing.1 < opening.1 && closing.2 < opening.2);
+    set_open(cx, window, Some(true));
+    assert_eq!(paint_frame(cx, window), closing);
+
+    advance(cx, 250);
+    let (width, alpha, scrim) = paint_frame(cx, window);
+    assert!((width - 600.0).abs() < 1.0 && alpha == 1.0 && (scrim - 0.4).abs() < 0.01);
+}
+
+#[gpui::test]
+fn a_fading_dialog_releases_focus_pointer_and_accessibility(cx: &mut TestAppContext) {
+    for (kind, non_modal) in [
+        (Kind::Dialog, false),
+        (Kind::Dialog, true),
+        (Kind::Alert, false),
+    ] {
+        let (window, log, handles) = open_variant_view(cx, move |view| {
+            view.kind = kind;
+            view.non_modal = non_modal;
+            view.open = Some(false);
+        });
+        cx.enable_accessibility();
+        settle(cx, window);
+        cx.update_window(window.into(), |_, window, cx| {
+            handles.behind.focus(window, cx)
+        })
+        .unwrap();
+        set_open(cx, window, Some(true));
+        settle(cx, window);
+        advance(cx, 250);
+        assert_ne!(focused(cx, window), Some(handles.behind.clone()));
+        assert!(has_label(&draw_and_read_tree(cx, window), "Title"));
+
+        set_open(cx, window, Some(false));
+        let closed = paint_frame(cx, window);
+        assert!(
+            closed.0 > 500. && closed.1 == 1.0,
+            "exit still paints: {closed:?}"
+        );
+        if non_modal {
+            assert_eq!(closed.2, 0.);
+        }
+        let tree = draw_and_read_tree(cx, window);
+        assert!(has_label(&tree, "Page") && !has_label(&tree, "Title"));
+        assert_eq!(focused(cx, window), Some(handles.behind.clone()));
+        press_key(cx, window, "tab");
+        assert_eq!(focused(cx, window), Some(handles.behind));
+        press_key(cx, window, "escape");
+        click_at(cx, window, point(px(20.), px(12.)));
+        assert_eq!(log.behind_clicks.get(), 1);
+        assert!(log.changes.borrow().is_empty());
+    }
+}
+
+#[gpui::test]
+fn a_non_modal_child_cannot_claim_focus_during_its_parents_exit(cx: &mut TestAppContext) {
+    struct View {
+        page: FocusHandle,
+        outer_open: bool,
+        inner_open: bool,
+    }
+
+    impl Render for View {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            crate::root::FluentRoot::new()
+                .child(div().track_focus(&self.page).child("Page"))
+                .child(
+                    Dialog::new("outer")
+                        .open(self.outer_open)
+                        .child(Dialog::new("inner").non_modal().open(self.inner_open)),
+                )
+        }
+    }
+
+    cx.update(fluent_core::gpui_compat::init_base);
+    let window = cx.open_window(size(px(800.), px(600.)), |window, cx| {
+        let page = cx.focus_handle();
+        page.focus(window, cx);
+        View {
+            page,
+            outer_open: true,
+            inner_open: false,
+        }
+    });
+    settle(cx, window);
+    advance(cx, 250);
+    let page = window
+        .update(cx, |view, _, cx| {
+            view.outer_open = false;
+            view.inner_open = true;
+            cx.notify();
+            view.page.clone()
+        })
+        .unwrap();
+    settle(cx, window);
+    cx.run_until_parked();
+    assert_eq!(focused(cx, window), Some(page));
+}
+
+#[gpui::test]
+fn reduced_motion_settles_an_in_flight_dialog_and_stays_settled(cx: &mut TestAppContext) {
+    let (window, _, _) = open_view(cx, Kind::Dialog, Some(true), true);
+    advance(cx, 60);
+    assert!(paint_frame(cx, window).0 < 600.);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let open = paint_frame(cx, window);
+    assert!((open.0 - 600.).abs() < 1. && open.1 == 1.);
+    cx.update(|cx| cx.set_reduce_motion(false));
+    assert_eq!(paint_frame(cx, window), open);
+
+    set_open(cx, window, Some(false));
+    assert_eq!(paint_frame(cx, window), open);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    assert_eq!(paint_frame(cx, window), (0., 0., 0.));
+    cx.update(|cx| cx.set_reduce_motion(false));
+    assert_eq!(paint_frame(cx, window), (0., 0., 0.));
 }
 
 #[gpui::test]
