@@ -148,6 +148,45 @@ impl Scene {
         }
     }
 
+    /// Replays `source` scaled about `anchor`, clipped to `clip`.
+    ///
+    /// Used by [`crate::Window::paint_with_scale`] to give a layout subtree the
+    /// compositor-style transform GPUI's element styles do not expose: the
+    /// subtree keeps its final layout and hit boxes while its paint is shrunk or
+    /// grown about one point.
+    pub(crate) fn replay_scaled(
+        &mut self,
+        source: &Scene,
+        anchor: Point<ScaledPixels>,
+        factor: f32,
+        clip: Bounds<ScaledPixels>,
+    ) {
+        if clip.is_empty() || !factor.is_finite() || factor <= 0.0 {
+            return;
+        }
+        let mut layers = Vec::new();
+        for operation in &source.paint_operations {
+            match operation {
+                PaintOperation::Primitive(primitive) => {
+                    self.insert_primitive(primitive.clone().scaled_and_clipped(anchor, factor, clip));
+                }
+                PaintOperation::StartLayer(bounds) => {
+                    let bounds = scale_bounds(*bounds, anchor, factor).intersect(&clip);
+                    let visible = !bounds.is_empty();
+                    if visible {
+                        self.push_layer(bounds);
+                    }
+                    layers.push(visible);
+                }
+                PaintOperation::EndLayer => {
+                    if layers.pop().expect("paint layers are balanced") {
+                        self.pop_layer();
+                    }
+                }
+            }
+        }
+    }
+
     pub(crate) fn replay_clipped(
         &mut self,
         source: &Scene,
@@ -304,6 +343,68 @@ impl Primitive {
         self
     }
 
+    /// Scales the primitive about `anchor` and clips it to `clip`.
+    ///
+    /// The counterpart of [`Self::translated_and_clipped`] for
+    /// [`Scene::replay_scaled`]: geometry is scaled, stroke widths and corner
+    /// radii scale with it, and sprite transformation matrices are composed so
+    /// rasterised glyphs shrink with the surface instead of staying at their
+    /// final size.
+    fn scaled_and_clipped(
+        mut self,
+        anchor: Point<ScaledPixels>,
+        factor: f32,
+        clip: Bounds<ScaledPixels>,
+    ) -> Self {
+        let about = TransformationMatrix::unit()
+            .translate(anchor)
+            .scale(Size {
+                width: factor,
+                height: factor,
+            })
+            .translate(Point::default() - anchor);
+        let (bounds, mask) = match &mut self {
+            Primitive::Shadow(shadow) => {
+                shadow.element_bounds = scale_bounds(shadow.element_bounds, anchor, factor);
+                shadow.element_corner_radii = scale_corners(shadow.element_corner_radii, factor);
+                shadow.corner_radii = scale_corners(shadow.corner_radii, factor);
+                shadow.blur_radius = shadow.blur_radius * factor;
+                (&mut shadow.bounds, &mut shadow.content_mask)
+            }
+            Primitive::Quad(quad) => {
+                quad.corner_radii = scale_corners(quad.corner_radii, factor);
+                quad.border_widths = scale_edges(quad.border_widths, factor);
+                (&mut quad.bounds, &mut quad.content_mask)
+            }
+            Primitive::Path(path) => {
+                for vertex in &mut path.vertices {
+                    vertex.xy_position = scale_point(vertex.xy_position, anchor, factor);
+                }
+                (&mut path.bounds, &mut path.content_mask)
+            }
+            Primitive::Underline(underline) => {
+                underline.thickness = underline.thickness * factor;
+                (&mut underline.bounds, &mut underline.content_mask)
+            }
+            Primitive::MonochromeSprite(sprite) => {
+                sprite.transformation = about.compose(sprite.transformation);
+                (&mut sprite.bounds, &mut sprite.content_mask)
+            }
+            Primitive::SubpixelSprite(sprite) => {
+                sprite.transformation = about.compose(sprite.transformation);
+                (&mut sprite.bounds, &mut sprite.content_mask)
+            }
+            Primitive::PolychromeSprite(sprite) => {
+                sprite.corner_radii = scale_corners(sprite.corner_radii, factor);
+                (&mut sprite.bounds, &mut sprite.content_mask)
+            }
+            Primitive::Surface(surface) => (&mut surface.bounds, &mut surface.content_mask),
+        };
+        *bounds = scale_bounds(*bounds, anchor, factor);
+        mask.bounds = scale_bounds(mask.bounds, anchor, factor).intersect(&clip);
+        self
+    }
+
     pub fn bounds(&self) -> &Bounds<ScaledPixels> {
         match self {
             Primitive::Shadow(shadow) => &shadow.bounds,
@@ -328,6 +429,49 @@ impl Primitive {
             Primitive::PolychromeSprite(sprite) => &sprite.content_mask,
             Primitive::Surface(surface) => &surface.content_mask,
         }
+    }
+}
+
+fn scale_point(
+    point: Point<ScaledPixels>,
+    anchor: Point<ScaledPixels>,
+    factor: f32,
+) -> Point<ScaledPixels> {
+    Point {
+        x: ScaledPixels(anchor.x.0 + (point.x.0 - anchor.x.0) * factor),
+        y: ScaledPixels(anchor.y.0 + (point.y.0 - anchor.y.0) * factor),
+    }
+}
+
+fn scale_bounds(
+    bounds: Bounds<ScaledPixels>,
+    anchor: Point<ScaledPixels>,
+    factor: f32,
+) -> Bounds<ScaledPixels> {
+    Bounds {
+        origin: scale_point(bounds.origin, anchor, factor),
+        size: Size {
+            width: ScaledPixels(bounds.size.width.0 * factor),
+            height: ScaledPixels(bounds.size.height.0 * factor),
+        },
+    }
+}
+
+fn scale_corners(corners: Corners<ScaledPixels>, factor: f32) -> Corners<ScaledPixels> {
+    Corners {
+        top_left: corners.top_left * factor,
+        top_right: corners.top_right * factor,
+        bottom_right: corners.bottom_right * factor,
+        bottom_left: corners.bottom_left * factor,
+    }
+}
+
+fn scale_edges(edges: Edges<ScaledPixels>, factor: f32) -> Edges<ScaledPixels> {
+    Edges {
+        top: edges.top * factor,
+        right: edges.right * factor,
+        bottom: edges.bottom * factor,
+        left: edges.left * factor,
     }
 }
 

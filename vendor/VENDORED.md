@@ -99,6 +99,14 @@ A missing or wrong-checksum archive fails explicitly. Run cargo fetch --locked o
   and rejoin when enabled.
 - `vendor/gpui-pre/src/window.rs`: test-support `painted_monochrome_sprites()`
   exposes painted SVG/glyph colours for Fluent icon regression assertions.
+- `vendor/gpui-pre/src/window.rs`, `src/scene.rs`: `paint_with_scale(anchor,
+  factor, paint)` replays the subtree the closure painted through
+  `Scene::replay_scaled`, and `Primitive::scaled_and_clipped` scales bounds,
+  corner radii, border widths, blur radii, path vertices, underline thickness
+  and sprite transforms about the anchor. Fluent's dialog entrance needs it
+  because GPUI layout elements have no transform and only SVG elements accept
+  `Transformation`; paint order, hitboxes and the a11y tree are untouched
+  because only the recorded primitives are replayed.
 - `vendor/gpui-base/src/input/editor/highlighting.rs`: input selection prefers
   `InputEditorStyle::selection`, then the theme's `colors.selection`, and only
   falls back to `colors.accent` (alpha 0.4) when the theme has no selection

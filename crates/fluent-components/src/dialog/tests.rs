@@ -2147,6 +2147,10 @@ fn a_non_modal_dialog_paints_below_an_open_modal(cx: &mut TestAppContext) {
     cx.update(fluent_core::gpui_compat::init_base);
     let window = cx.open_window(size(px(800.), px(600.)), |_, _| View);
     cx.run_until_parked();
+    // Both cards grow in over `durationGentle`; the stacked order is what this
+    // test measures, so let the enters finish before reading the quads.
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
     cx.update_window(window.into(), |_, window, cx| {
         for _ in 0..3 {
             window.refresh();
@@ -2524,6 +2528,10 @@ fn a_card_never_widens_past_a_narrow_window(cx: &mut TestAppContext) {
             view.non_modal = non_modal;
         });
         settle(cx, window);
+        // The surface grows in over `durationGentle`; measure the card it
+        // settles at, not the scaled frame it opens with.
+        advance(cx, 300);
+        settle(cx, window);
         cx.update_window(window.into(), |_, window, cx| {
             let surface = spec::dialog::dialog(&FluentTheme::global(cx));
             let card = window
@@ -2621,4 +2629,181 @@ fn the_base_modal_dialog_keeps_its_full_window_popup_layout(cx: &mut TestAppCont
     let popup = bounds.get().expect("the base modal popup was laid out");
     assert_eq!(popup.origin, point(viewport.width - px(80.), px(0.)));
     assert_eq!(popup.size, size(px(80.), viewport.height));
+}
+
+/// Draws one frame without advancing the clock and reports the card's logical
+/// width and alpha, plus the scrim's alpha.
+///
+/// The card is the only quad wider than 400 logical pixels that is not the
+/// window-sized page background or scrim; the scrim is the window-sized quad
+/// whose colour is the dark overlay rather than the page.
+fn paint_frame(cx: &mut TestAppContext, window: WindowHandle<DialogView>) -> (f32, f32, f32) {
+    cx.update_window(window.into(), |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        let scale = window.scale_factor();
+        let mut card = (0.0_f32, 0.0_f32);
+        let mut scrim = 0.0_f32;
+        for quad in window.painted_quads() {
+            let colour = quad.background.as_solid().unwrap_or_default();
+            let width = quad.bounds.size.width.0 / scale;
+            let height = quad.bounds.size.height.0 / scale;
+            if (width - 800.).abs() < 1.0 && (height - 600.).abs() < 1.0 {
+                if colour.l < 0.5 {
+                    scrim = scrim.max(colour.a);
+                }
+            } else if width > 400.0 && height > 60.0 {
+                card = (width, colour.a);
+            }
+        }
+        (card.0, card.1, scrim)
+    })
+    .unwrap()
+}
+
+fn advance(cx: &mut TestAppContext, millis: u64) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(millis));
+}
+
+fn set_open(cx: &mut TestAppContext, window: WindowHandle<DialogView>, open: Option<bool>) {
+    window
+        .update(cx, |view, _window, cx| {
+            view.open = open;
+            cx.notify();
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn the_surface_grows_in_from_the_fluent_out_scale(cx: &mut TestAppContext) {
+    let (window, _log, _handles) = open_view(cx, Kind::Dialog, Some(true), true);
+    let spec = fluent_core::spec::dialog::dialog(&FluentTheme::web_light());
+
+    // The first painted frame is the preset's `outScale` with no opacity, not
+    // the final card: Fluent's `DialogSurfaceMotion` is a `Scale` presence, so
+    // the surface arrives at its final layout by growing into it.
+    let (first_width, first_alpha, first_scrim) = paint_frame(cx, window);
+    assert!(
+        (first_width - 600.0 * 0.85).abs() < 1.5,
+        "the first frame starts at the out scale: {first_width}"
+    );
+    assert!(
+        first_alpha < 0.01,
+        "the first frame is still transparent: {first_alpha}"
+    );
+    assert!(
+        first_scrim < 0.01,
+        "the scrim fades in from nothing: {first_scrim}"
+    );
+
+    // Half way the card is part-grown: `curveDecelerateMid` is fast at the end,
+    // so 125 ms of the 250 ms is already most of the way, not half of it.
+    advance(cx, 125);
+    let (half_width, half_alpha, half_scrim) = paint_frame(cx, window);
+    assert!(
+        half_width > first_width && half_width < 600.0,
+        "the card is between the two sizes: {half_width}"
+    );
+    assert!(
+        half_alpha > first_alpha && half_alpha < 1.0,
+        "the card is part way through its fade: {half_alpha}"
+    );
+    assert!(
+        half_scrim > first_scrim && half_scrim < spec.scrim.to_rgb().a,
+        "the scrim is part way in: {half_scrim}"
+    );
+
+    // After `durationGentle` the card is exactly the layout's own card.
+    advance(cx, 200);
+    let (settled_width, settled_alpha, settled_scrim) = paint_frame(cx, window);
+    assert!(
+        (settled_width - 600.0).abs() < 1.0,
+        "the card settles at its layout width: {settled_width}"
+    );
+    assert!(
+        (settled_alpha - 1.0).abs() < 0.01,
+        "the card settles opaque: {settled_alpha}"
+    );
+    let scrim_alpha = spec.scrim.to_rgb().a;
+    assert!(
+        (settled_scrim - scrim_alpha).abs() < 0.02,
+        "the scrim settles at the overlay token: {settled_scrim}"
+    );
+}
+
+#[gpui::test]
+fn the_scrim_rides_its_own_curve_not_the_surface_one(cx: &mut TestAppContext) {
+    let (window, _log, _handles) = open_view(cx, Kind::Dialog, Some(true), true);
+    let spec = fluent_core::spec::dialog::dialog(&FluentTheme::web_light());
+    advance(cx, 125);
+    let (_width, card_alpha, scrim_alpha) = paint_frame(cx, window);
+    let full = spec.scrim.to_rgb().a;
+    // `DialogBackdropMotion` is `FadeRelaxed` on `curveEasyEase`, which is half
+    // way at half time; the surface rides `curveDecelerateMid`, which is already
+    // near the end. One shared curve would put both at the same share.
+    assert!(
+        (scrim_alpha - full * 0.5).abs() < 0.03,
+        "the scrim is half way in at half time: {scrim_alpha} of {full}"
+    );
+    assert!(
+        card_alpha > 0.8,
+        "the card rides the decelerating curve: {card_alpha}"
+    );
+}
+
+#[gpui::test]
+fn a_repaint_does_not_restart_the_growth(cx: &mut TestAppContext) {
+    let (window, _log, _handles) = open_view(cx, Kind::Dialog, Some(true), true);
+    let first = paint_frame(cx, window);
+    let again = paint_frame(cx, window);
+    assert_eq!(
+        first, again,
+        "a second frame at the same instant paints the same surface"
+    );
+    advance(cx, 125);
+    let half = paint_frame(cx, window);
+    let half_again = paint_frame(cx, window);
+    assert_eq!(
+        half, half_again,
+        "repainting mid flight keeps the clock it started with"
+    );
+    assert!(half.0 > first.0, "the card moved on between the frames");
+}
+
+#[gpui::test]
+fn closing_and_reopening_grows_the_surface_again(cx: &mut TestAppContext) {
+    let (window, _log, _handles) = open_view(cx, Kind::Dialog, Some(true), true);
+    advance(cx, 300);
+    let (settled, _, _) = paint_frame(cx, window);
+    assert!((settled - 600.0).abs() < 1.0, "settled first: {settled}");
+
+    set_open(cx, window, Some(false));
+    let _ = paint_frame(cx, window);
+    set_open(cx, window, Some(true));
+    let (reopened, alpha, _) = paint_frame(cx, window);
+    assert!(
+        (reopened - 510.0).abs() < 1.5,
+        "a fresh opening starts at the out scale again: {reopened}"
+    );
+    assert!(alpha < 0.01, "a fresh opening starts transparent: {alpha}");
+}
+
+#[gpui::test]
+fn reduced_motion_opens_at_full_size(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (window, _log, _handles) = open_view(cx, Kind::Dialog, Some(true), true);
+    let (width, alpha, scrim) = paint_frame(cx, window);
+    assert!(
+        (width - 600.0).abs() < 1.0,
+        "reduced motion skips the growth: {width}"
+    );
+    assert!(
+        (alpha - 1.0).abs() < 0.01,
+        "reduced motion skips the fade: {alpha}"
+    );
+    assert!(
+        (scrim - 0.4).abs() < 0.02,
+        "the scrim is fully in too: {scrim}"
+    );
 }

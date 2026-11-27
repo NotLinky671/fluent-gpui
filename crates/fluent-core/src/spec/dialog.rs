@@ -12,7 +12,55 @@
 //! with the reason, not presented as official figures.
 
 use crate::gpui_compat::{Hsla, Pixels, px};
+use crate::spec::motion::DURATION_GENTLE;
 use fluent_theme::FluentTheme;
+use fluent_tokens::CubicBezier;
+use std::time::Duration;
+
+/// How long the surface takes to grow and fade in.
+///
+/// Upstream's `DialogSurfaceMotion` is a `Scale` presence with
+/// `duration = motionTokens.durationGentle` (250 ms), and the scrim's
+/// `DialogBackdropMotion` (`FadeRelaxed`) uses the same duration.
+pub const DIALOG_ENTER: Duration = DURATION_GENTLE;
+
+/// The scale the surface starts from.
+///
+/// `DialogSurfaceMotion` overrides the preset's default 0.9 with `outScale:
+/// 0.85`.
+pub const DIALOG_ENTER_SCALE: f32 = 0.85;
+
+/// How far the enter animation has got, from the time since it started.
+pub fn enter_progress(elapsed: Duration) -> f32 {
+    (elapsed.as_secs_f32() / DIALOG_ENTER.as_secs_f32()).clamp(0.0, 1.0)
+}
+
+/// The surface's scale at `progress`, eased by `curveDecelerateMid`.
+///
+/// Upstream's `Scale` atom animates `scale` from `outScale` to `inScale` (1),
+/// so the card grows into its final layout instead of appearing at it.
+pub fn enter_scale(progress: f32, ease: CubicBezier) -> f32 {
+    let share = ease.sample(progress.clamp(0.0, 1.0));
+    DIALOG_ENTER_SCALE + (1.0 - DIALOG_ENTER_SCALE) * share
+}
+
+/// The surface's opacity at `progress`, eased by `curveDecelerateMid`.
+///
+/// `Scale` animates `opacity` 0 → 1 alongside the scale unless
+/// `animateOpacity` is turned off; Fluent leaves it on.
+pub fn enter_opacity(progress: f32, ease: CubicBezier) -> f32 {
+    ease.sample(progress.clamp(0.0, 1.0))
+}
+
+/// The scrim at `opacity`, keeping its token colour.
+///
+/// The backdrop's `FadeRelaxed` rides `curveEasyEase`, a different curve from
+/// the surface, so the scrim and the card do not fade in lockstep.
+pub fn scrim_at(scrim: Hsla, opacity: f32) -> Hsla {
+    let mut rgba = scrim.to_rgb();
+    rgba.a *= opacity.clamp(0.0, 1.0);
+    rgba.into()
+}
 
 /// Resolved dialog surface.
 #[derive(Clone, Debug, PartialEq)]

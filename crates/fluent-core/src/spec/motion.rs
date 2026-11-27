@@ -27,6 +27,12 @@ pub const DURATION_NORMAL: Duration = Duration::from_millis(200);
 /// Longer transitions: sheets and dialogs sliding into place.
 pub const DURATION_SLOW: Duration = Duration::from_millis(300);
 
+/// Fluent's `motionTokens.durationGentle` (250 ms).
+///
+/// The rung between [`DURATION_NORMAL`] and [`DURATION_SLOW`]; upstream uses it
+/// for a dialog surface growing in and for its scrim fading in.
+pub const DURATION_GENTLE: Duration = Duration::from_millis(250);
+
 /// Fluent's `curveEasyEase`.
 pub fn curve_easy_ease() -> Easing {
     Easing::cubic_bezier(0.33, 0.0, 0.67, 1.0).expect("curveEasyEase is a valid bezier")

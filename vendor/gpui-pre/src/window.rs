@@ -4351,6 +4351,39 @@ impl Window {
             .replay_clipped(&captured, offset, copy);
     }
 
+    /// Paints a subtree scaled about `anchor`, clipped to the parent mask.
+    ///
+    /// The subtree keeps its final layout: only the painted geometry (quads,
+    /// shadows, paths, underlines, sprites and their masks) is scaled, so hit
+    /// boxes, tab stops and accessibility nodes stay where the layout put them.
+    /// Pair with [`Self::prepaint_with_copy`] so view caches do not retain ranges
+    /// into the temporary scene.
+    #[doc(hidden)]
+    pub fn paint_with_scale(
+        &mut self,
+        anchor: Point<Pixels>,
+        factor: f32,
+        paint: impl FnOnce(&mut Self),
+    ) {
+        self.invalidator.debug_assert_paint();
+        if !factor.is_finite() || factor <= 0.0 || (factor - 1.0).abs() <= f32::EPSILON {
+            paint(self);
+            return;
+        }
+
+        let clip = self.content_mask().bounds;
+        let scene = mem::take(&mut self.next_frame.scene);
+        paint(self);
+        let captured = mem::replace(&mut self.next_frame.scene, scene);
+
+        let clip = self.cover_bounds(clip);
+        let scale = self.scale_factor();
+        let anchor = anchor.map(|value| ScaledPixels(value.scale(scale).0));
+        self.next_frame
+            .scene
+            .replay_scaled(&captured, anchor, factor, clip);
+    }
+
     /// Updates the global element offset relative to the current offset. This is used to implement
     /// scrolling. This method should only be called during the prepaint phase of element drawing.
     pub fn with_element_offset<R>(

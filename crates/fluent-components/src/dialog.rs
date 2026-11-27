@@ -30,7 +30,9 @@ use fluent_core::gpui_compat::{
 use fluent_core::spec;
 use fluent_theme::FluentTheme;
 use gpui::prelude::FluentBuilder as _;
+use gpui::{Bounds, Element, GlobalElementId, InspectorElementId, LayoutId, Pixels};
 use gpui_base::{DialogBackdrop, DialogChangeReason, DialogPopup};
+use std::time::Instant;
 
 /// Called with the new open state and the reason whenever the dialog requests
 /// a change (confirm, cancel, escape, backdrop, or uncontrolled toggle).
@@ -42,6 +44,98 @@ type Decision = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) -> bool +
 
 /// Runs after a close was accepted.
 type Closed = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// When the open surface started growing in.
+#[derive(Clone, Copy, Debug)]
+struct DialogEnter {
+    started: Instant,
+}
+
+/// Paints its child at its final layout, scaled about the centre and faded.
+///
+/// GPUI has no transform on layout elements — `with_transformation` exists only
+/// for SVG — and Fluent's `DialogSurfaceMotion` is a `Scale` preset: the card
+/// grows from `outScale` 0.85 to 1 while fading in. The card must keep the
+/// layout, the hit boxes and the focus scope of its final size, so the scale is
+/// applied at paint time by `Window::paint_with_scale`, which replays the
+/// child's scene geometry scaled about `bounds.center()`.
+struct Scaled {
+    scale: f32,
+    child: AnyElement,
+}
+
+impl Scaled {
+    fn new(scale: f32, opacity: f32, child: impl IntoElement) -> Self {
+        Self {
+            scale,
+            // The fade rides the element's own opacity style: GPUI multiplies it
+            // into every primitive it paints, shadows and text included.
+            child: div().opacity(opacity).child(child).into_any_element(),
+        }
+    }
+}
+
+impl IntoElement for Scaled {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for Scaled {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        // The child paints into a temporary scene that this element replays
+        // scaled, so its view caches must not retain ranges into that scene.
+        window.prepaint_with_copy(|window| {
+            self.child.prepaint(window, cx);
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        window.paint_with_scale(bounds.center(), self.scale, |window| {
+            self.child.paint(window, cx);
+        });
+    }
+}
 
 /// Shared builder state for [`Dialog`] and [`AlertDialog`].
 struct DialogConfig {
@@ -332,7 +426,39 @@ fn render_dialog(
     );
     let is_open = config.open.unwrap_or_else(|| *store.read(cx));
     let controlled = config.open.is_some();
-    let surface = spec::dialog::dialog(&FluentTheme::global(cx));
+    let theme = FluentTheme::global(cx);
+    let surface = spec::dialog::dialog(&theme);
+
+    // Fluent's `DialogSurfaceMotion` (a `Scale` presence) and
+    // `DialogBackdropMotion` (`FadeRelaxed`) both run `durationGentle`: the card
+    // grows from 0.85 while fading in, the scrim fades in on `curveEasyEase`.
+    // The start is recorded once per opening so repaints keep the clock.
+    let now = cx.background_executor().now();
+    let enter = window.use_keyed_state(
+        SharedString::from(format!("dialog-enter-{id:?}")),
+        cx,
+        |_, _| None::<DialogEnter>,
+    );
+    let reduce_motion = cx.reduce_motion();
+    let enter = enter.update(cx, |slot, _| {
+        if !is_open {
+            *slot = None;
+        } else if slot.is_none() && !reduce_motion {
+            *slot = Some(DialogEnter { started: now });
+        }
+        *slot
+    });
+    let progress = match enter {
+        Some(enter) if is_open => {
+            spec::dialog::enter_progress(now.saturating_duration_since(enter.started))
+        }
+        _ => 1.0,
+    };
+    let curve = theme.tokens().curve.decelerate_mid;
+    let scale = spec::dialog::enter_scale(progress, curve);
+    let opacity = spec::dialog::enter_opacity(progress, curve);
+    let scrim_opacity = spec::dialog::enter_opacity(progress, theme.tokens().curve.easy_ease);
+    let animating = is_open && progress < 1.0;
     // An alert is always modal, whatever the builder recorded.
     let non_modal = config.non_modal && !alert;
     let modal = !non_modal;
@@ -590,6 +716,16 @@ fn render_dialog(
     } else {
         card.children(rows)
     };
+    // One frame at the start scale and zero alpha, then the layout's own size at
+    // full opacity. `paint_with_scale` makes the intermediate frames repaint.
+    let popup = if animating {
+        Scaled::new(scale, opacity, popup).into_any_element()
+    } else {
+        popup.into_any_element()
+    };
+    if animating {
+        window.request_animation_frame();
+    }
 
     // A non-modal dialog has no scrim and no outside-press dismissal: the page
     // behind stays interactive, so a press there must reach it instead of
@@ -598,7 +734,7 @@ fn render_dialog(
         DialogBackdrop::new()
             .absolute()
             .size_full()
-            .bg(surface.scrim)
+            .bg(spec::dialog::scrim_at(surface.scrim, scrim_opacity))
             .into_any_element()
     });
 
