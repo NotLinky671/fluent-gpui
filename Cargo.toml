@@ -44,11 +44,15 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 gpui-base = { path = "vendor/gpui-base" }
 gpui-pre = { path = "vendor/gpui-pre" }
 
-# GPUI's own profile guidance: these crates dominate frame time in debug
-# builds and are cheap to optimize.
+# GPUI's own profile guidance: optimize the rendering and layout hot paths
+# in development builds.
 [profile.dev.package]
 gpui-pre = { opt-level = 3 }
 gpui-pre-platform = { opt-level = 3 }
+# These packages build the Gallery's element tree on each animated frame.
+gpui-base = { opt-level = 2 }
+fluent-components = { opt-level = 2 }
+fluent-gallery = { opt-level = 2 }
 taffy = { opt-level = 3 }
 resvg = { opt-level = 3 }
 usvg = { opt-level = 3 }

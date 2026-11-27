@@ -231,89 +231,64 @@ impl Render for Gallery {
 
         let swatch = |c: Hsla| div().w(px(44.)).h(px(28.)).rounded(px(4.)).bg(c);
 
-        let matrix = self.matrix(cx, &theme);
-        let input_matrix = self.input_matrix(cx, &theme);
-        let textarea_matrix = self.textarea_matrix(cx, &theme);
-        let field_section = self.field_section();
         let header = self.header(cx, &theme);
-        let selection_section = self.selection_section(cx);
-        let combobox_section = self.combobox_section(cx);
-        let switch_section = self.switch_section(cx);
-        let misc_section = self.misc_section();
-        // Tabs: one horizontal strip with a disabled tab, one vertical strip. The
-        // selection is controlled so the demo exercises the caller-owned path.
-        let tabs_section = self.tabs_section(cx);
-        // Accordion: single, multiple and small, so the three open-item rules
-        // are visible side by side.
-        let accordion_section = self.accordion_section(cx);
-        let breadcrumb_section = self.breadcrumb_section(cx);
-        let card_section = self.card_section(cx, &theme);
-        let carousel_section = self.carousel_section(cx, &theme);
-        let feedback_section = self.feedback_section();
-        let dialog_section = self.dialog_section(cx, &theme);
-        let sheet_section = self.sheet_section(cx, &theme);
-        let context_menu_section = self.context_menu_section(cx, &theme);
-        let backdrop_section = self.backdrop_section(cx);
-        // `FLUENT_GALLERY_SECTION` narrows the gallery to one section; useful for
-        // screenshots and pixel baselines that would otherwise be below the fold.
-        let want = |name: &str| match std::env::var("FLUENT_GALLERY_SECTION") {
-            Ok(value) => value == name,
-            Err(_) => true,
-        };
-        let mut sections: Vec<AnyElement> = Vec::new();
+        // Only build the requested section in single-section mode.
+        let section = std::env::var("FLUENT_GALLERY_SECTION").ok();
+        let want = |name: &str| section.as_deref().is_none_or(|value| value == name);
+        let mut sections = Vec::new();
         if want("buttons") {
-            sections.push(matrix.into_any_element());
+            sections.push(self.matrix(cx, &theme));
         }
         if want("inputs") {
-            sections.push(input_matrix.into_any_element());
+            sections.push(self.input_matrix(cx, &theme));
         }
         if want("textareas") {
-            sections.push(textarea_matrix.into_any_element());
+            sections.push(self.textarea_matrix(cx, &theme));
         }
         if want("fields") {
-            sections.push(field_section.into_any_element());
+            sections.push(self.field_section());
         }
         if want("selection") {
-            sections.push(selection_section.into_any_element());
+            sections.push(self.selection_section(cx));
         }
         if want("combobox") {
-            sections.push(combobox_section.into_any_element());
+            sections.push(self.combobox_section(cx));
         }
         if want("switch") {
-            sections.push(switch_section.into_any_element());
+            sections.push(self.switch_section(cx));
         }
         if want("misc") {
-            sections.push(misc_section.into_any_element());
+            sections.push(self.misc_section());
         }
         if want("feedback") {
-            sections.push(feedback_section.into_any_element());
+            sections.push(self.feedback_section());
         }
         if want("tabs") {
-            sections.push(tabs_section.into_any_element());
+            sections.push(self.tabs_section(cx));
         }
         if want("accordion") {
-            sections.push(accordion_section.into_any_element());
+            sections.push(self.accordion_section(cx));
         }
         if want("breadcrumb") {
-            sections.push(breadcrumb_section.into_any_element());
+            sections.push(self.breadcrumb_section(cx));
         }
         if want("cards") {
-            sections.push(card_section.into_any_element());
+            sections.push(self.card_section(cx, &theme));
         }
         if want("carousel") {
-            sections.push(carousel_section.into_any_element());
+            sections.push(self.carousel_section(cx, &theme));
         }
         if want("dialog") {
-            sections.push(dialog_section.into_any_element());
+            sections.push(self.dialog_section(cx, &theme));
         }
         if want("sheet") {
-            sections.push(sheet_section.into_any_element());
+            sections.push(self.sheet_section(cx, &theme));
         }
         if want("context-menu") {
-            sections.push(context_menu_section.into_any_element());
+            sections.push(self.context_menu_section(cx, &theme));
         }
         if want("backdrop") {
-            sections.push(backdrop_section.into_any_element());
+            sections.push(self.backdrop_section(cx));
         }
         let mut root = FluentRoot::new().flex().flex_col();
         if let Some(backdrop) = self.backdrop {
