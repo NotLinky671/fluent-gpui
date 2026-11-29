@@ -6,7 +6,7 @@
 
 ## 同机实测
 
-基准 `e47dc45`。优化前后均含原有未提交的 Dialog 字形修复与 Paint FPS 徽标，并编入相同的临时 GPUI 计时。Windows x64 10.0.26200，rustc 1.98.0，light，150% DPI，165 Hz，窗口客户区 1350 × 960 px。每组点击打开 Dialog 6 次、按 Esc 关闭 6 次；每次统计输入后 250 ms 内的帧。各阶段取所有时间窗内的样本，帧间隔只计算同一次输入后的相邻帧。
+优化前以 `e47dc45` 为基准，优化后应用后来纳入 `73558072659ee4f14f374e6b11738cdf6890e32c` 的性能改动。两边均叠加当时工作区中的 Dialog 字形变换修复和 Paint FPS 徽标，并编入相同的临时 GPUI 计时。表中数值对应这组带计时的同机对照。Windows x64 10.0.26200，rustc 1.98.0，light，150% DPI，165 Hz，窗口客户区 1350 × 960 px。每组点击打开 Dialog 6 次、按 Esc 关闭 6 次；每次统计输入后 250 ms 内的帧。各阶段取所有时间窗内的样本，帧间隔只计算同一次输入后的相邻帧。
 
 | 指标 | 完整 Gallery 优化前 | 完整 Gallery 优化后 | 优化后仅 Dialog |
 | --- | ---: | ---: | ---: |
@@ -23,6 +23,8 @@
 本机的计时日志和每轮记录位于忽略目录 `target/gallery-phases-paired-{before,final,dialog}/`；计时、采样与汇总脚本分别为 `target/gallery-frame-trace.ps1`、`target/measure-gallery-paint.py` 和 `target/summarize-gallery-frame-trace.py`。采样后按字节还原临时修改的 GPUI 窗口源码，并重建默认调试可执行文件。
 
 ## 最终代码验证
+
+下表记录包含 Dialog 字形变换修复和 Paint FPS 徽标的最终工作区，验证时已移除临时 GPUI 计时。另在独立工作树审核提交 `73558072659ee4f14f374e6b11738cdf6890e32c`，通过格式检查、Cargo 元数据和 Git 差异检查，并单独完成 Gallery 全目标检查、2 项 Gallery 测试及 Windows/light 的 3 项截图基线测试。截图基线首次运行出现 Sheet 的 Cancel 悬停像素差异，父提交也曾出现，复跑通过。原生 Windows 下的完整和仅 Dialog 模式均验证了打开及 Esc 关闭。
 
 | 检查 | 结果 |
 | --- | --- |
