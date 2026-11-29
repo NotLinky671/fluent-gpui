@@ -53,10 +53,29 @@
 | Carousel 从第 1 页回绕到第 3 页，再返回第 1 页并用方向键前进到第 2 页 | 通过 | 在 Gallery 窗口的 UIA 子树内订阅 `NameProperty`，收到包含新页码、标题和描述的事件。记录见 `normal/uia-carousel-name-events.json` |
 | Gallery 减少动效与高对比度预览 | 通过 | 沿用前一节的像素和交互断言，在 `reduced-motion/` 与 `high-contrast/` 复跑 |
 | 系统动画与对比度主题 | 未运行 | 此桌面环境打开辅助功能设置时返回访问拒绝。以 `--system-settings` 复跑的两个模式均在启动 Gallery 前报告前置条件未满足。系统回读为动画开启、对比度主题关闭 |
-| Windows 讲述人播报 | 未运行 | 直接启动返回 Win32 错误 740（需要提升权限），键盘快捷键也未启动讲述人。UIA 快照和属性事件已单独核对，播报内容待在交互式桌面人工验证 |
+| Windows 讲述人播报 | 未运行 | 直接启动返回 Win32 错误 740（需要提升权限），键盘快捷键也未启动讲述人。UIA 快照和属性事件已单独核对。交互式桌面的讲述人实测见下节 |
+
+## 真实 Windows 辅助功能复验
+
+以 `fd75385105193951d199ba7b822e921d2b4259d8` 的 Gallery 和探针复验。Windows x64 10.0.26200，150% DPI，NSH 0.7.2。交互式桌面可以更改系统偏好后，在两个模式分别通过 `--system-settings` 启动 Gallery。证据在仓库根的 `target/nsh-live-system-settings/`。
+
+| 系统设置 | 结果 | 原生证据 |
+| --- | --- | --- |
+| 关闭 Windows 动画效果 | 通过 | Dialog 首次捕获的可见进出场画面已经到达最终位置、不透明度和缩放，焦点从 Cancel 归还触发器。Carousel 三次键盘换页的首个变化帧与最终帧一致。参见 `reduced-motion/` |
+| 启用 Windows 高对比黑色方案 | 通过 | Gallery 使用 Windows 的窗口、文本、高亮和高亮文本颜色。核对 Dialog 实色遮罩、TextInput 原生编辑，以及三个组件的边框、文字和键盘焦点。参见 `high-contrast/` |
+
+测试后动画恢复开启，对比度主题恢复关闭，Win32 高对比度标志恢复为 `126`。Windows 把原来返回空串的默认对比方案记为「高对比黑色」。关闭主题后用 Win32 API 传回空方案值，Windows 仍保留该名称。
+
+### Windows 讲述人
+
+在同一桌面运行 Windows 讲述人，以真实按键完成 Dialog 的打开、Tab 循环与 Escape 关闭，切换 TextInput 的遮罩，再用左方向键将 Carousel 从第 1 页回绕到第 3 页。用讲述人键 + Alt+X 打开「语音回顾」，保存只包含测试窗口播报的截图 `narrator/gallery-recap.png`。
+
+- **Dialog**：回顾中有触发器按钮、对话框标题和正文，以及 Publish 和 Cancel 的按钮播报。走查通过 UIA 同时核对 Cancel 初始焦点、Tab 循环和闭合后触发器焦点。独立走查确认 Escape 后焦点回到触发器。该次语音回顾没有捕获与关闭动作可对应的再次播报，因而仍未确认关闭后是否会再次念出触发器。
+- **TextInput**：要求讲述人读取当前项时，遮罩阶段读出字段名和「编辑」，未播报测试字符串。再次按 F2 取消遮罩后，读出同一字段及测试字符串 `VerifyQuartz42`。密码角色的 UIA `IsPassword` 在自动探针中单独确认。
+- **Carousel**：从 `Carousel, slide 1 of 3. Design` 左移后，在焦点仍处于轮播时，讲述人主动播报 `Carousel, slide 3 of 3. Validate` 及描述，无需再读当前项。
 
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。
 
-原型的 NSH 模态窗口在退出动画结束时卸载，期间仍隔离背景输入。Carousel 的 UIA `Group` 在 Windows 报告 `IsKeyboardFocusable=false`，其实际键盘焦点及方向键路径已通过原生探针验证。真实对比度主题的系统色、运行中切换动画偏好和真实屏幕阅读器播报仍待复验。深色、其他 DPI、粘贴、只读及禁用交互也没有进行原生验证。
+原型的 NSH 模态窗口在退出动画结束时卸载，期间仍隔离背景输入。Carousel 的 UIA `Group` 在 Windows 报告 `IsKeyboardFocusable=false`，其实际键盘焦点及方向键路径已通过原生探针验证。运行中切换动画偏好、使用其他系统对比度主题及其他屏幕阅读器尚待复验。深色、其他 DPI、粘贴、只读及禁用交互也没有进行原生验证。
