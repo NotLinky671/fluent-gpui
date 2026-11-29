@@ -1,0 +1,16 @@
+[package]
+name = "fluent-nsh"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-base = { version = "=0.7.2", default-features = false }
+nsh-core = "=0.7.2"
+
+[target.'cfg(windows)'.dependencies]
+nsh-platform-windows = { version = "=0.7.2", default-features = false }

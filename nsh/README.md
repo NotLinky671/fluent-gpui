@@ -1,0 +1,34 @@
+# Fluent on Native Shell
+
+这是一个独立的 Windows 原型，使用 crates.io 发布的 Native Shell 0.7.2。此目录有自己的 Cargo workspace 和锁文件。依赖解析无需本地 NSH checkout。
+
+## 运行
+
+在 fluent-gpui 仓库根目录使用 Windows 和 Rust 1.97 或更高版本：
+
+```powershell
+cargo run --manifest-path nsh/Cargo.toml --locked
+```
+
+Gallery 包含三个可独立复用的原型组件。
+
+- [Dialog](src/dialog.rs) 使用 NSH 原生模态容器、Fluent 的 250 ms 缩放/淡入淡出和应用内按键处理。关闭动画完成后恢复触发器焦点。
+- [TextInput](src/text_input.rs) 使用 Windows RichEdit，公开受控值、UTF-16 选区、提交、只读、禁用和遮罩。焦点位于文本框时用 F2 来回切换遮罩。
+- [Carousel](src/carousel.rs) 提供两侧预览、按钮和方向键、循环、反向重定向以及 reduced motion。UI Automation 通过分组名称获取当前页内容。
+
+## 验证
+
+Python 探针需要 Pillow 和 Windows PowerShell 的 UI Automation 程序集。它启动自己的 Gallery 进程，核对客户区信息，对启动的窗口发消息并保存截图及 UIA 树。
+
+```powershell
+cargo fmt --manifest-path nsh/Cargo.toml --all --check
+cargo clippy --manifest-path nsh/Cargo.toml --all-targets --locked -- -D warnings
+cargo test --manifest-path nsh/Cargo.toml --locked
+cargo doc --manifest-path nsh/Cargo.toml --no-deps --locked
+cargo build --manifest-path nsh/Cargo.toml --locked
+python nsh/smoke_windows.py
+```
+
+默认输出写入 `nsh/target/windows-smoke`。可通过 `--exe` 和 `--out` 指定构建产物与输出目录。详细结果及平台限制见[验证记录](validation-windows.md)。
+
+复核中文 IME 时，在前台 Gallery 聚焦 Display name，切换到已启用中文模式的微软拼音，键入 `hanzi`。确认原生候选窗和组字光标出现，按空格选择「汉字」，再按 Enter 提交并检查下方的提交文本。自动探针覆盖直接 Unicode 编辑路径。
