@@ -37,3 +37,9 @@
 | `cargo test -p fluent-gallery --features screenshot --test baselines --locked` | Windows/light，3 项通过，未更新基线 |
 
 没有添加跨硬件 FPS 门槛，性能变化以旧构建的同机对照验证。发布构建、其他平台及其他设备的帧率未测。完整检查日志留在本机 `target/gallery-performance-checks/`。
+
+## Paint FPS 徽标复验
+
+在 `d2315cbde5f33add483e4569c57582225f759635` 上叠加 Dialog 字形修复和本次 Paint FPS 改动，使用独立 Cargo 构建目录。Windows x64 10.0.26200、rustc 1.98.0、浅色、150% DPI、客户区 1350 × 960 px。普通 Gallery 在窗口绘制时采样最近八个帧间隔，500 ms 无绘制后下一次绘制清空采样，徽标不主动请求绘制。
+
+在完整 Gallery 和 Dialog 单分区分别点击 Open dialog，再按 Escape。各采集 15 张原生画面，确认动画中徽标持续可见且数字随绘制更新。GPUI 测试覆盖采样窗口和空闲后的重置。Windows/light 截图基线套件确认截图路径无徽标造成的像素变化。截图和检查日志位于本机 `target/nov29-main-verify/`。
