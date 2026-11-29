@@ -24,10 +24,16 @@ class GalleryAutomation(Automation):
             try:
                 return (super(GalleryAutomation, self).request(command),)
             except AssertionError as error:
-                if 'FindAll' not in str(error) or 'Unrecognized error' not in str(error):
+                message = str(error)
+                stale_tree = 'FindAll' in message and 'Unrecognized error' in message
+                stale_element = message.startswith((
+                    'Exception calling "FindAll"',
+                    'Exception calling "GetCurrentPropertyValue"',
+                )) and message.endswith(': ""')
+                if not (stale_tree or stale_element):
                     raise
-                # Mounting a modal or switching native editors can invalidate
-                # this UIA traversal before the next complete frame.
+                # Navigation and native editor changes can invalidate a UIA
+                # element between the tree walk and an individual property read.
                 return None
 
         return eventually(snapshot, 'UIA tree never stabilized')[0]

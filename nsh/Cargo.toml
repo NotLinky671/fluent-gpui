@@ -10,9 +10,10 @@ default-run = "fluent-nsh"
 [workspace]
 
 [dependencies]
+flate2 = "1"
 nsh-base = { version = "=0.7.2", default-features = false }
 nsh-core = "=0.7.2"
 
 [target.'cfg(windows)'.dependencies]
-nsh-platform-windows = { version = "=0.7.2", default-features = false }
+nsh-platform-windows = { version = "=0.7.2", default-features = false, features = ["svg"] }
 windows = { version = "0.62.2", features = ["Win32_Graphics_Gdi", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }

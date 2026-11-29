@@ -8,8 +8,10 @@ pub mod controls;
 mod dialog;
 pub mod form;
 mod form_demo;
+mod gallery_icons;
 mod gallery_navigation;
 mod gallery_samples;
+pub mod icons;
 mod text_input;
 
 use nsh_core::{element::desktop::window as app_window, prelude::*};

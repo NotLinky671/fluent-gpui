@@ -152,6 +152,28 @@ Overview 保留完整示例，选单项可直接进入组件页。标题栏承�
 
 初版导航证据保存在仓库根的 `target/nsh-navigation-check/`。此轮覆盖 Gallery 高对比度预览。系统高对比度主题的标题栏、深色、其他 DPI、讲述人实际播报和其他平台尚待复验。
 
+标题栏按钮顺序以 `330207a3115dfa1a376a3ff96574f4a13532bae9` 为基准。返回按钮使用 WinUI 的返回字形，放在导航开关左侧。没有上一页时移出布局与 UIA 树。测试在原二进制上报错 `'Go back' still in the UIA tree`。修复后，Windows 150% 浅色与 Gallery 高对比度预览导航探针均通过，核对了空历史、有历史和消耗最后一条历史三个状态，也验证了标题栏原生命中与窄窗键盘路径。浅色表单和统一 Gallery 探针通过。切页时 UIA 提供程序可能暂时使树遍历或属性读取失效，探针在既有超时内重取完整快照。离线锁定构建、fmt、Clippy、Rust 单测和文档构建通过。截图位于仓库根的 `target/nsh-titlebar-check/`。
+
+## Fluent System Icons
+
+基准为 `330207a3115dfa1a376a3ff96574f4a13532bae9` 加上未提交的标题栏按钮修复。本轮仅修改独立 NSH 原型；GPUI Gallery 和 Windows 任务栏图标未改。上游 [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons/tree/a3de63245b4fa49c30e20d9838593a105affe774) 快照归档 SHA-256：`64cd92577fd2a47a7dca08607d1450716b604624e3ee750c3a0bcd77cb256f4d`。生成器 `--check` 核对了四个生成物。
+
+Windows x64 10.0.26200、150% DPI、NSH 0.7.2、rustc 1.98.0。浅色和 Gallery 高对比度预览的[导航探针](smoke_navigation_windows.py)验证了打开 Icons、虚拟网格滚动、空结果、名称与尺寸及样式组合筛选、返回后保留筛选和窄窗可见性。对照原生截图，Apps 在宽窗显示、在窄窗随标题隐藏；单色图标随前景色渲染，Color 示例保留渐变。浅色表单和统一 Gallery 探针通过。
+
+独立 NSH workspace 的离线锁定构建、fmt、Clippy、6 项单测和文档构建通过。单测读出全部 20,957 个 SVG 变体，并核对复制表达式保留确切尺寸、样式及书写方向。未向系统剪贴板写入测试数据；未复验讲述人实际播报、深色和其他 DPI。证据位于仓库根 `target/nsh-icons-check/`。
+
+## 标题栏图标改用可移植 SVG
+
+在上一节未提交改动的基础上，把 Segoe MDL2 Assets 返回、菜单字形换成同一上游快照的 16 DIP Arrow Left / Navigation Regular SVG，与 Apps 共用主题着色。按钮大小、原生命中、Tab 和 UIA、返回历史与窄窗行为均不变，未接入 macOS 窗口后端。
+
+Windows 150% 浅色与 Gallery 高对比度预览的[导航探针](smoke_navigation_windows.py)均通过。探针验证两个按钮中心绘出了预期宽度的 SVG、菜单为三条分离笔画，同时继续覆盖标题栏命中、返回历史和窄窗键盘路径。替换前的原生二进制因菜单字形宽度为 16.0 DIP 而在 SVG 轮廓断言处失败。生成器核对六个生成物；离线锁定构建、fmt、Clippy、7 项单测和文档构建通过。截图在 `target/nsh-chrome-svg-check/`，未在 macOS 实测。
+
+## 侧栏页面图标
+
+在上一节未提交改动上为十个页面入口添加固定上游快照的 20 DIP Regular SVG，分组标签不变。SVG 与文字共用主题前景色，不增加 UIA 焦点站或可访问名称。资源单独嵌入，不要求打开完整图标目录。
+
+Windows 150% 浅色和 Gallery 高对比度预览导航探针通过，覆盖宽窗停靠、窄窗浮层、图标与文字间隔、两种高对比度选中状态、直接点击图标和原有 Tab 顺序。旧版原生二进制在 Overview 的图标文字间距断言处失败。16 个生成物校验、离线锁定构建、fmt、Clippy 和 7 项 Rust 单测通过。截图位于 `target/nsh-sidebar-icons-check/`；未复验系统对比度主题、深色和其他平台。
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。

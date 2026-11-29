@@ -1,12 +1,16 @@
 use nsh_core::{
     AccessibilityCurrent, PointerEvents,
     desktop::{Backdrop, TitleBarOptions, TitleBarStyle, WindowAttributes},
-    element::{KeyOptions, Memo, StyleRefinement, desktop::title_bar, input},
+    element::{ImageSrc, KeyOptions, Memo, StyleRefinement, desktop::title_bar, input, svg},
     keymap::When,
     prelude::*,
 };
 
-use crate::accessibility::Palette;
+use crate::{
+    accessibility::Palette,
+    gallery_icons::icon_browser,
+    icons::{CHROME_APPS_SVG, CHROME_BACK_SVG, CHROME_NAVIGATION_SVG},
+};
 
 const TITLE: &str = "Fluent NSH Gallery";
 const TITLE_BAR_HEIGHT: f32 = 48.0;
@@ -24,6 +28,7 @@ pub(super) enum Page {
     Feedback,
     Dialog,
     Carousel,
+    Icons,
 }
 
 impl Page {
@@ -38,6 +43,22 @@ impl Page {
             Self::Feedback => "Feedback form",
             Self::Dialog => "Dialog",
             Self::Carousel => "Carousel",
+            Self::Icons => "Icons",
+        }
+    }
+
+    fn sidebar_icon(self) -> &'static str {
+        match self {
+            Self::Overview => include_str!("../assets/home-20-regular.svg"),
+            Self::Button => include_str!("../assets/button-20-regular.svg"),
+            Self::Checkbox => include_str!("../assets/checkbox-checked-20-regular.svg"),
+            Self::RadioGroup => include_str!("../assets/radio-button-20-regular.svg"),
+            Self::Switch => include_str!("../assets/toggle-right-20-regular.svg"),
+            Self::TextInput => include_str!("../assets/textbox-20-regular.svg"),
+            Self::Feedback => include_str!("../assets/clipboard-task-20-regular.svg"),
+            Self::Dialog => include_str!("../assets/window-apps-20-regular.svg"),
+            Self::Carousel => include_str!("../assets/slide-multiple-20-regular.svg"),
+            Self::Icons => include_str!("../assets/apps-20-regular.svg"),
         }
     }
 
@@ -52,6 +73,7 @@ impl Page {
             Self::Feedback => "field label textarea text area combobox combo box form validation",
             Self::Dialog => "modal overlay",
             Self::Carousel => "slides animation",
+            Self::Icons => "fluent system symbols svg graphics",
         };
         let name = self.name().to_ascii_lowercase();
         query
@@ -68,7 +90,7 @@ const GROUPS: &[(&str, &[Page])] = &[
     ),
     ("Forms", &[Page::TextInput, Page::Feedback]),
     ("Overlays", &[Page::Dialog]),
-    ("Content", &[Page::Carousel]),
+    ("Content", &[Page::Carousel, Page::Icons]),
 ];
 
 pub(super) fn window_attributes(palette: Palette) -> WindowAttributes {
@@ -98,6 +120,7 @@ struct Navigation {
     search: ElementRef,
     toggle: ElementRef,
     heading: ElementRef,
+    icon_heading: ElementRef,
     content: ElementRef,
 }
 
@@ -147,8 +170,12 @@ impl Navigation {
         self.narrow_open.set(false);
         self.page.set(page);
         after_answer(move || {
-            self.content.scroll_to_offset(px(0.0), false);
-            self.heading.focus();
+            if page == Page::Icons {
+                self.icon_heading.focus();
+            } else {
+                self.content.scroll_to_offset(px(0.0), false);
+                self.heading.focus();
+            }
         });
     }
 
@@ -180,6 +207,7 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
         search: element_ref(),
         toggle: element_ref(),
         heading: element_ref(),
+        icon_heading: element_ref(),
         content: element_ref(),
     };
     let filter = computed(move || nav.query.with(|query| query.to_ascii_lowercase()));
@@ -217,8 +245,8 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
         },
     );
 
-    let content = scroll()
-        .element_ref(&nav.content)
+    let icons_active = move || nav.page.get() == Page::Icons;
+    let content = view()
         .size_full()
         .bg(rgb(p.canvas))
         .style_when(
@@ -236,29 +264,37 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
             |style| style.pointer_events(PointerEvents::None),
         )
         .accessibility_elements_hidden(move || nav.overlay())
+        .child(icon_browser(nav.icon_heading, icons_active, p))
         .child(
-            view()
-                .w_full()
-                .max_w(px(1040.0))
-                .self_center()
-                .p_6()
-                .gap_4()
+            scroll()
+                .element_ref(&nav.content)
+                .size_full()
+                .style_when(icons_active, |style| style.hidden())
+                .accessibility_elements_hidden(icons_active)
                 .child(
-                    view().gap_1().pb_2().child(
-                        text(move || match nav.page.get() {
-                            Page::Overview => TITLE,
-                            page => page.name(),
-                        })
-                        .element_ref(&nav.heading)
-                        .focusable(true)
-                        .role(AccessibilityRole::Header)
-                        .accessibility_level(1_u32)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(32.0))
-                        .text_color(rgb(p.ink)),
-                    ),
-                )
-                .child(samples(nav.page)),
+                    view()
+                        .w_full()
+                        .max_w(px(1040.0))
+                        .self_center()
+                        .p_6()
+                        .gap_4()
+                        .child(
+                            view().gap_1().pb_2().child(
+                                text(move || match nav.page.get() {
+                                    Page::Overview => TITLE,
+                                    page => page.name(),
+                                })
+                                .element_ref(&nav.heading)
+                                .focusable(true)
+                                .role(AccessibilityRole::Header)
+                                .accessibility_level(1_u32)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(32.0))
+                                .text_color(rgb(p.ink)),
+                            ),
+                        )
+                        .child(samples(nav.page)),
+                ),
         );
     view()
         .flex_1()
@@ -292,39 +328,54 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
 }
 
 fn gallery_title_bar(nav: Navigation, first_match: Memo<Option<Page>>, p: Palette) -> View {
-    let back_disabled = move || nav.history.with(Vec::is_empty) || nav.overlay();
+    let back_hidden = move || nav.history.with(Vec::is_empty);
     let title_hidden = || window().width < px(660.0);
     view()
         .flex_none()
         .h(move || title_bar().top.max(px(TITLE_BAR_HEIGHT)))
-        .pl(move || title_bar().left + px(8.0))
+        .pl(move || title_bar().left + px(2.0))
         .pr(move || title_bar().right + px(12.0))
         .gap_2()
         .items_center()
         .flex_row()
         .window_drag(true)
         .child(
-            chrome_button("≡", "Toggle navigation", p)
-                .element_ref(&nav.toggle)
-                .accessibility_state(move || AccessibilityState {
-                    expanded: Some(nav.open()),
-                    ..Default::default()
-                })
-                .on_press(move || nav.toggle()),
+            view()
+                .flex_none()
+                .flex_row()
+                .items_center()
+                .child(
+                    chrome_button(CHROME_BACK_SVG, "Go back", p)
+                        .style_when(back_hidden, |style| style.hidden())
+                        .accessibility_elements_hidden(back_hidden)
+                        .disabled(move || nav.overlay())
+                        .on_press(move || nav.back()),
+                )
+                .child(
+                    chrome_button(CHROME_NAVIGATION_SVG, "Toggle navigation", p)
+                        .element_ref(&nav.toggle)
+                        .accessibility_state(move || AccessibilityState {
+                            expanded: Some(nav.open()),
+                            ..Default::default()
+                        })
+                        .on_press(move || nav.toggle()),
+                ),
         )
         .child(
-            chrome_button("‹", "Go back", p)
-                .disabled(back_disabled)
-                .on_press(move || nav.back()),
-        )
-        .child(
-            text(TITLE)
+            view()
                 .style_when(title_hidden, |style| style.hidden())
                 .accessibility_elements_hidden(title_hidden)
                 .flex_none()
-                .text_size(px(13.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.ink)),
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(chrome_icon(CHROME_APPS_SVG, p))
+                .child(
+                    text(TITLE)
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(p.ink)),
+                ),
         )
         .child(
             view().flex_1().min_w(px(0.0)).items_center().child(
@@ -359,9 +410,11 @@ fn gallery_title_bar(nav: Navigation, first_match: Memo<Option<Page>>, p: Palett
         )
 }
 
-fn chrome_button(glyph: &'static str, label: &'static str, p: Palette) -> View {
+fn chrome_button(markup: &'static str, label: &'static str, p: Palette) -> View {
     view()
-        .size(px(34.0))
+        .w(px(40.0))
+        .h(px(TITLE_BAR_HEIGHT - 4.0))
+        .mx(px(2.0))
         .flex_none()
         .items_center()
         .justify_center()
@@ -371,7 +424,15 @@ fn chrome_button(glyph: &'static str, label: &'static str, p: Palette) -> View {
         .hover(move |style| style.bg(rgb(p.hover)))
         .focus_visible(move |style| focus_outline(style, p))
         .disabled_style(move |style| style.opacity(0.45))
-        .child(text(glyph).text_size(px(23.0)).text_color(rgb(p.ink)))
+        .child(chrome_icon(markup, p))
+}
+
+fn chrome_icon(markup: &'static str, p: Palette) -> impl IntoElement {
+    svg(ImageSrc::svg_markup(markup))
+        .size(px(16.0))
+        .flex_none()
+        .text_color(rgb(p.ink))
+        .accessibility_elements_hidden(true)
 }
 
 fn focus_outline(style: StyleRefinement, p: Palette) -> StyleRefinement {
@@ -455,6 +516,13 @@ fn sidebar(
 fn sidebar_entry(nav: Navigation, page: Page, filter: Memo<String>, p: Palette) -> View {
     let selected = move || nav.page.get() == page;
     let hidden = move || !filter.with(|query| page.matches(query));
+    let foreground = move || {
+        rgb(if p.high_contrast && selected() {
+            p.action_text
+        } else {
+            p.ink
+        })
+    };
     view()
         .label(format!("Show {} samples", page.name()))
         .role(AccessibilityRole::Button)
@@ -480,6 +548,7 @@ fn sidebar_entry(nav: Navigation, page: Page, filter: Memo<String>, p: Palette) 
             view()
                 .w(px(3.0))
                 .h(px(16.0))
+                .flex_none()
                 .rounded(px(2.0))
                 .style_when(selected, move |style| {
                     style.bg(rgb(if p.high_contrast {
@@ -489,11 +558,12 @@ fn sidebar_entry(nav: Navigation, page: Page, filter: Memo<String>, p: Palette) 
                     }))
                 }),
         )
-        .child(text(page.name()).text_size(px(14.0)).text_color(move || {
-            rgb(if p.high_contrast && selected() {
-                p.action_text
-            } else {
-                p.ink
-            })
-        }))
+        .child(
+            svg(ImageSrc::svg_markup(page.sidebar_icon()))
+                .size(px(20.0))
+                .flex_none()
+                .text_color(foreground)
+                .accessibility_elements_hidden(true),
+        )
+        .child(text(page.name()).text_size(px(14.0)).text_color(foreground))
 }

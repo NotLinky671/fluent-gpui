@@ -7,13 +7,15 @@ from pathlib import Path
 import subprocess
 
 from smoke_unified_windows import GalleryAutomation, client_point, click_node, find_gallery, save
-from smoke_windows import Probe, ROOT, capture, click, close_app, differs, eventually, has_focus, helpers, named, u
+from smoke_windows import Probe, ROOT, capture, click, close_app, differs, eventually, has_focus, helpers, named, post, u
 
 SEARCH = 'Search components'
 TOGGLE = 'Toggle navigation'
 BACK = 'Go back'
 PANE = 'Component navigation'
 EDITOR = 'Display name'
+NAV_PAGES = ('Overview', 'Button', 'Checkbox', 'RadioGroup', 'Switch', 'TextInput',
+             'Feedback form', 'Dialog', 'Carousel', 'Icons')
 
 
 def resize(probe, logical_width):
@@ -32,6 +34,58 @@ def caption_hit(probe, x, y):
     ox, oy = helpers['client_origin'](probe.hwnd)
     point = ((ox + x) & 0xffff) | (((oy + y) & 0xffff) << 16)
     return send_message(probe.hwnd, 0x0084, 0, point)  # WM_NCHITTEST
+
+
+def check_chrome_icon(probe, point, name, *, striped=False):
+    frame = capture(probe.hwnd, output_size=None)
+    x, y = point
+    radius = round(10 * probe.scale)
+    area = frame.crop((x - radius, y - radius, x + radius, y + radius))
+    background = area.getpixel((0, 0))
+    ink = [
+        (col, row)
+        for row in range(area.height)
+        for col in range(area.width)
+        if max(abs(a - b) for a, b in zip(area.getpixel((col, row)), background)) > 64
+    ]
+    assert ink, f'{name} did not render in the title bar'
+    cols, rows = zip(*ink)
+    width = (max(cols) - min(cols) + 1) / probe.scale
+    # The authored viewBox is 16 DIP, but the paths span only 12 DIP.
+    assert 10 <= width <= 14, f'{name} should be a 12 DIP SVG path, got {width:.1f} DIP'
+    if striped:
+        rows = set(rows)
+        assert sum(row - 1 not in rows for row in rows) == 3, 'Menu glyph does not have three separate strokes'
+
+
+def sidebar_icon_point(probe, page, nodes):
+    entries = named(nodes, f'Show {page} samples', 'Button')
+    assert len(entries) == 1, f'Expected one accessible navigation button for {page}'
+    left, top, _, height = entries[0]['bounds']
+    ox, oy = helpers['client_origin'](probe.hwnd)
+    return round(left - ox + 29 * probe.scale), round(top - oy + height / 2)
+
+
+def check_sidebar_icons(probe, nodes, selected, contrast_preview):
+    frame = capture(probe.hwnd, output_size=None)
+    icon_half = round(10 * probe.scale)
+    for page in NAV_PAGES:
+        x, y = sidebar_icon_point(probe, page, nodes)
+        icon = frame.crop((x - icon_half, y - icon_half, x + icon_half, y + icon_half))
+        gutter = frame.crop((x + round(11 * probe.scale), y - icon_half,
+                             x + round(17 * probe.scale), y + icon_half))
+        background = gutter.getpixel((0, 0))
+
+        def is_ink(pixel):
+            return max(abs(a - b) for a, b in zip(pixel, background)) > 64
+
+        ink = [pixel for pixel in icon.get_flattened_data() if is_ink(pixel)]
+        assert ink, f'{page} has no visible icon in the sidebar'
+        assert not any(map(is_ink, gutter.get_flattened_data())), f'{page} has no icon-to-label gap'
+        if contrast_preview:
+            # The selected high-contrast row uses dark-on-highlight; others are light-on-black.
+            assert any(max(pixel) < 48 if page == selected else min(pixel) > 207
+                       for pixel in ink), f'{page} icon does not follow the high-contrast foreground'
 
 
 def check_docked_content_edge(probe, contrast_preview):
@@ -101,7 +155,10 @@ def exercise(probe, contrast_preview):
 
     shown(PANE)
     shown('Primary')
-    assert not shown(BACK)[0]['enabled']
+    hidden(BACK)
+    home_toggle = client_point(probe, TOGGLE, 'Button')
+    home_toggle_x = home_toggle[0]
+    check_chrome_icon(probe, home_toggle, TOGGLE, striped=True)
     width, _ = helpers['client_size'](probe.hwnd)
     assert caption_hit(probe, round(width * 0.77), round(24 * probe.scale)) == 2, 'Missing drag region'
     assert caption_hit(probe, width - round(16 * probe.scale), round(24 * probe.scale)) == 20, 'Missing native close hit target'
@@ -117,7 +174,24 @@ def exercise(probe, contrast_preview):
             visible = any(min(pixel) > 96 for pixel in area.get_flattened_data())
             assert visible, f'Caption glyph at {offset} DIP is invisible in the contrast preview'
     check_docked_content_edge(probe, contrast_preview)
+    nodes = tree()
+    check_sidebar_icons(probe, nodes, 'Overview', contrast_preview)
     save(probe, 'docked')
+
+    click(probe.hwnd, *sidebar_icon_point(probe, 'Button', nodes))
+    focused('Button')
+    shown(BACK, 'Button')
+    back_point = client_point(probe, BACK, 'Button')
+    toggle_x, _ = client_point(probe, TOGGLE, 'Button')
+    assert abs(back_point[0] - home_toggle_x) <= 1, 'Back did not take the leading button slot'
+    assert back_point[0] < toggle_x, 'Back must precede the navigation toggle'
+    assert caption_hit(probe, *back_point) == 1, 'Drag region intercepts Back'
+    check_chrome_icon(probe, back_point, BACK)
+    save(probe, 'with-history')
+    click_node(probe, BACK, 'Button')
+    focused('Fluent NSH Gallery')
+    hidden(BACK)
+    assert client_point(probe, TOGGLE, 'Button')[0] == home_toggle_x, 'Empty Back slot still occupies space'
 
     select('Button')
     hidden('Select all channels')
@@ -164,14 +238,12 @@ def exercise(probe, contrast_preview):
     probe.key(0x09)  # Tab moves through title bar and sidebar only.
     focused(SEARCH)
     probe.key(0x09)
-    focused('Show Overview samples')
-    for page in ('Button', 'Checkbox', 'RadioGroup', 'Switch', 'TextInput',
-                 'Feedback form', 'Dialog', 'Carousel'):
-        probe.key(0x09)
+    for page in NAV_PAGES:
         focused(f'Show {page} samples')
-    probe.key(0x09)
+        probe.key(0x09)
     focused(TOGGLE)
     save(probe, 'overlay')
+    check_sidebar_icons(probe, tree(), 'TextInput', contrast_preview)
     overlay_frame = capture(probe.hwnd, output_size=None)
     right_of_pane = (round(230 * probe.scale), round(64 * probe.scale),
                      overlay_frame.width - round(20 * probe.scale), overlay_frame.height)
@@ -202,7 +274,49 @@ def exercise(probe, contrast_preview):
     shown(PANE)
     shown('Feedback category')
     save(probe, 'redocked')
-    print('Navigation: native hit targets, routing, search, state retention and narrow pane passed', flush=True)
+
+    select('Icons')
+    hidden('Feedback category')
+    shown('20957 variants')
+    save(probe, 'icons-catalog')
+    first_icon = 'Copy access time, 20 DIP · Filled'
+    point = eventually(lambda: client_point(probe, first_icon, 'Button'),
+                       'The first virtual icon tile is not visible')
+    assert sum(node['name'].startswith('Copy ') for node in tree() if node['name']) < 100
+    ox, oy = helpers['client_origin'](probe.hwnd)
+    x, y = point
+    wheel_point = ((ox + x) & 0xffff) | (((oy + y) & 0xffff) << 16)
+    post(probe.hwnd, 0x0200, 0, x | (y << 16))
+    for _ in range(10):
+        post(probe.hwnd, 0x020a, (-120 & 0xffff) << 16, wheel_point)
+    hidden(first_icon)
+    save(probe, 'icons-scrolled')
+    icon_search = 'Search icons'
+    click_node(probe, icon_search, 'Edit')
+    focused(icon_search)
+    probe.type_text('zzzzzz')
+    shown('No matching icons')
+    for _ in 'zzzzzz':
+        probe.key(0x08)  # Backspace through the native edit.
+    probe.type_text('add circle')
+    eventually(lambda: named(tree(), icon_search, 'Edit')[0]['value'] == 'add circle',
+               'The icon search did not retain the native input')
+    click_node(probe, '24 DIP', 'Button')
+    click_node(probe, 'Color', 'Button')
+    shown('1 variant')
+    shown('Copy add circle, 24 DIP · Color', 'Button')
+    save(probe, 'icons-filtered')
+    click_node(probe, BACK, 'Button')
+    focused('Feedback form')
+    hidden(icon_search)
+    select('Icons')
+    shown('Copy add circle, 24 DIP · Color', 'Button')
+    assert shown(icon_search, 'Edit')[0]['value'] == 'add circle'
+    resize(probe, 560)
+    eventually(lambda: client_point(probe, 'Copy add circle, 24 DIP · Color', 'Button'),
+               'The filtered icon tile is not visible at narrow width')
+    save(probe, 'icons-narrow')
+    print('Navigation: native hit targets, routing, state retention, narrow pane and icon filters passed', flush=True)
 
 
 def main():
