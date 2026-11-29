@@ -34,6 +34,29 @@ def caption_hit(probe, x, y):
     return send_message(probe.hwnd, 0x0084, 0, point)  # WM_NCHITTEST
 
 
+def check_docked_content_edge(probe, contrast_preview):
+    frame = capture(probe.hwnd, output_size=None)
+    x, y = (round(value * probe.scale) for value in (220, 48))
+    border = (255, 255, 255) if contrast_preview else (224, 224, 224)
+
+    def near_border(px, py, tolerance=8):
+        return max(abs(actual - expected) for actual, expected in
+                   zip(frame.getpixel((px, py)), border)) <= tolerance
+
+    inset = round(16 * probe.scale)
+    assert near_border(x + inset, y), 'Missing top edge after the rounded corner'
+    for row in (y + inset, frame.height - inset):
+        assert near_border(x, row), 'Missing vertical divider beside the docked navigation'
+    backdrop = frame.getpixel((x - 1, y))
+    corner = frame.getpixel((x, y))
+    assert max(abs(a - b) for a, b in zip(corner, backdrop)) <= 6, 'Corner did not expose the backdrop'
+    # Curved strokes blend more with the backdrop than the straight edges do.
+    arc_tolerance = 64 if contrast_preview else 8
+    arc_points = range(1, round(5 * probe.scale) + 1)
+    assert any(near_border(x + dx, y + dy, arc_tolerance)
+               for dx in arc_points for dy in arc_points), 'Border did not follow the corner'
+
+
 def exercise(probe, contrast_preview):
     def tree():
         return probe.automation.request('tree')
@@ -75,6 +98,7 @@ def exercise(probe, contrast_preview):
             area = frame.crop((x - 13, y - 13, x + 13, y + 13))
             visible = any(min(pixel) > 96 for pixel in area.get_flattened_data())
             assert visible, f'Caption glyph at {offset} DIP is invisible in the contrast preview'
+    check_docked_content_edge(probe, contrast_preview)
     save(probe, 'docked')
 
     select('Button')

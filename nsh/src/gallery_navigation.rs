@@ -115,6 +115,10 @@ impl Navigation {
             }
     }
 
+    fn pane_docked(self) -> bool {
+        self.docked.get() && self.open()
+    }
+
     fn overlay(self) -> bool {
         !self.docked.get() && self.open()
     }
@@ -217,6 +221,16 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
         .element_ref(&nav.content)
         .size_full()
         .bg(rgb(p.canvas))
+        .style_when(
+            move || nav.pane_docked(),
+            move |style| {
+                style
+                    .rounded_tl(px(8.0))
+                    .border_t_1()
+                    .border_l_1()
+                    .border_color(rgb(p.section_border))
+            },
+        )
         .style_when(move || nav.overlay(), |style| style.invisible())
         .accessibility_elements_hidden(move || nav.overlay())
         .child(
@@ -254,7 +268,7 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
                 .flex_1()
                 .min_h(px(0.0))
                 .pl(move || {
-                    if nav.docked.get() && nav.open() {
+                    if nav.pane_docked() {
                         px(PANE_WIDTH)
                     } else {
                         px(0.0)
