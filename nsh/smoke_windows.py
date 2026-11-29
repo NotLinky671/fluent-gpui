@@ -304,15 +304,166 @@ def carousel_smoke(probe, gallery):
     probe.wait_for_pixel('carousel-reversed', slide_point, second)
 
 
+def system_accessibility(mode):
+    spi = u.SystemParametersInfoW
+    spi.argtypes = (w.UINT, w.UINT, c.c_void_p, w.UINT)
+    spi.restype = w.BOOL
+    if mode == 'reduced-motion':
+        enabled = w.BOOL()
+        assert spi(0x1042, 0, c.byref(enabled), 0), 'Could not read Windows animation effects'
+        assert not enabled.value, 'Turn off Windows Accessibility > Visual effects > Animation effects'
+        return None
+
+    class HighContrast(c.Structure):
+        _fields_ = [('size', w.UINT), ('flags', w.DWORD), ('scheme', w.LPWSTR)]
+
+    state = HighContrast(c.sizeof(HighContrast))
+    assert spi(0x0042, state.size, c.byref(state), 0), 'Could not read Windows contrast settings'
+    assert state.flags & 1, 'Enable a Windows contrast theme first'
+    system_color = u.GetSysColor
+    system_color.argtypes, system_color.restype = [c.c_int], w.DWORD
+
+    def rgb(index):
+        value = system_color(index)
+        return tuple((value >> shift) & 255 for shift in (0, 8, 16))
+
+    return rgb(5), rgb(8), rgb(13), rgb(14)  # window, text, highlight, highlight text
+
+
+def wait_for_focus(probe, name):
+    eventually(lambda: has_focus(probe.automation.request('tree'), name),
+               f'{name} did not receive focus')
+
+
+def first_change(probe, name, before, region):
+    def check():
+        frame = capture(probe.hwnd)
+        return frame if differs(before, frame, region) else None
+
+    frame = eventually(check, f'{name}: no changed frame')
+    frame.save(probe.out / (name + '.png'))
+    return frame
+
+
+def reduced_motion_smoke(probe, gallery):
+    scrim = (30, 310)
+    scrim_region = (30, 310, 31, 311)
+    surface_region = (290, 535, 1140, 610)
+    probe.automation.request('focus Open dialog')
+    wait_for_focus(probe, 'Open dialog')
+    probe.key(0x0D)
+    opened = first_change(probe, 'reduced-dialog-first-open', gallery, scrim_region)
+    assert opened.getpixel(scrim) == (147, 147, 147), 'Dialog faded in under reduced motion'
+    settled = probe.wait_for_pixel('reduced-dialog-resting', scrim, (147, 147, 147))
+    assert not differs(opened, settled, surface_region), 'Dialog surface entered at an intermediate scale'
+    wait_for_focus(probe, 'Cancel')
+    probe.snapshot('reduced-dialog-open-uia')
+
+    probe.key(0x1B)
+    closed = first_change(probe, 'reduced-dialog-first-close', settled, scrim_region)
+    assert closed.getpixel(scrim) == (245, 245, 245), 'Dialog faded out under reduced motion'
+    assert not differs(gallery, closed, surface_region), 'Dialog surface remained visible on exit'
+    wait_for_focus(probe, 'Open dialog')
+    probe.snapshot('reduced-dialog-closed-uia')
+
+    probe.click(720, 710)
+    eventually(lambda: has_focus(probe.automation.request('tree'),
+                                 'Carousel, slide 1 of 3. Design. Build a clear visual hierarchy.'),
+               'Carousel did not receive focus')
+    slide_region = (63, 680, 1376, 899)
+    for name, keycode, color in (('wrap', 0x25, (244, 236, 250)),
+                                 ('return', 0x27, (230, 242, 251)),
+                                 ('next', 0x27, (232, 245, 236))):
+        before = capture(probe.hwnd)
+        probe.key(keycode)
+        changed = first_change(probe, 'reduced-carousel-first-' + name, before, slide_region)
+        resting = probe.wait_for_pixel('reduced-carousel-resting-' + name, (720, 710), color)
+        assert not differs(changed, resting, slide_region), f'Carousel animated during {name}'
+    probe.snapshot('reduced-carousel-uia')
+    print('Reduced motion: immediate Dialog and Carousel frames; focus restored', flush=True)
+
+
+def has_color(frame, region, color):
+    sample = frame.crop(region)
+    return any(pixel == color for _, pixel in sample.getcolors(sample.width * sample.height))
+
+
+def high_contrast_smoke(probe, gallery, colors):
+    surface, ink, focus, action_text = colors
+    assert gallery.getpixel((30, 310)) == surface, 'Gallery canvas ignored the contrast palette'
+    assert gallery.getpixel((720, 410)) == surface, 'Native editor background ignored the palette'
+    assert gallery.getpixel((720, 402)) == ink, 'TextInput border is missing'
+    assert gallery.getpixel((720, 710)) == surface, 'Carousel retained the decorative slide color'
+    assert has_color(gallery, (715, 676, 725, 683), ink), 'Carousel slide border is missing'
+    assert has_color(gallery, (59, 368, 210, 396), ink), 'TextInput label ignored the palette'
+    assert has_color(gallery, (525, 752, 825, 838), ink), 'Carousel text ignored the palette'
+    assert has_color(gallery, (70, 197, 215, 231), focus), 'Primary action fill ignored the palette'
+    assert has_color(gallery, (70, 197, 215, 231), action_text), 'Primary action text ignored the palette'
+
+    probe.automation.request('focus Open dialog')
+    wait_for_focus(probe, 'Open dialog')
+    frame = probe.capture('contrast-trigger-focused')
+    assert has_color(frame, (95, 185, 205, 193), focus), 'Primary button focus outline is missing'
+    probe.key(0x0D)
+    def complete_dialog():
+        frame = capture(probe.hwnd)
+        # The top-left gallery heading is fully covered by the modal backdrop.
+        return frame if not has_color(frame, (35, 40, 495, 85), ink) else None
+
+    eventually(complete_dialog, 'Underlying text remained visible behind the contrast dialog')
+    wait_for_focus(probe, 'Cancel')
+    eventually(lambda: has_color(capture(probe.hwnd), (680, 647, 955, 686), focus),
+               'Cancel focus outline did not render')
+    dialog = probe.capture('contrast-dialog-open')
+    assert has_color(dialog, (260, 524, 285, 675), ink), 'Dialog surface border is missing'
+    assert has_color(dialog, (298, 540, 735, 607), ink), 'Dialog title or body ignored the palette'
+    tree = probe.snapshot('contrast-dialog-uia')
+    assert any(node['dialog'] for node in named(tree, 'Publish changes?')), 'Missing contrast dialog role'
+    assert not named(tree, 'Open dialog'), 'Contrast dialog exposed its background'
+    probe.key(0x1B)
+    wait_for_focus(probe, 'Open dialog')
+
+    probe.click(145, 425)
+    wait_for_focus(probe, 'Display name')
+    probe.type_text('Fluent')
+    eventually(lambda: any(node['value'] == 'Fluent' for node in
+                           named(probe.automation.request('tree'), 'Display name', 'Edit')),
+               'Native contrast field did not receive text')
+    field = probe.capture('contrast-input-focused')
+    assert has_color(field, (86, 412, 170, 440), ink), 'Native editor text ignored the palette'
+    assert field.getpixel((720, 402)) == focus, 'TextInput focus border is missing'
+    probe.snapshot('contrast-input-uia')
+
+    probe.click(720, 710)
+    probe.key(0x27)
+    wait_for_focus(probe, 'Carousel, slide 2 of 3. Develop. Compose native controls and layouts.')
+    carousel_frame = probe.capture('contrast-carousel-focused')
+    assert carousel_frame.getpixel((720, 676)) == focus, 'Carousel focus border is missing'
+    probe.snapshot('contrast-carousel-uia')
+    print('High contrast: text, surfaces, borders and native keyboard focus verified', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, default=ROOT / 'target/debug/fluent-nsh.exe')
     parser.add_argument('--out', type=Path, default=ROOT / 'target/windows-smoke')
+    parser.add_argument('--mode', choices=('normal', 'reduced-motion', 'high-contrast'), default='normal')
+    parser.add_argument('--system-settings', action='store_true',
+                        help='require the chosen Windows setting instead of using a Gallery preview')
     args = parser.parse_args()
-    exe = args.exe.resolve(strict=True)
+    if args.system_settings and args.mode == 'normal':
+        parser.error('--system-settings requires an accessibility mode')
+    colors = ((0, 0, 0), (255, 255, 255), (255, 255, 0), (0, 0, 0))
+    launch = [str(args.exe.resolve(strict=True))]
+    if args.system_settings:
+        colors = system_accessibility(args.mode)
+    elif args.mode == 'reduced-motion':
+        launch.append('--reduced-motion')
+    elif args.mode == 'high-contrast':
+        launch.append('--high-contrast-preview')
     args.out.mkdir(parents=True, exist_ok=True)
     with (args.out / 'native.log').open('wb') as log:
-        app = subprocess.Popen([str(exe)], stdout=log, stderr=log)
+        app = subprocess.Popen(launch, stdout=log, stderr=log)
         hwnd = None
         automation = None
         try:
@@ -323,12 +474,23 @@ def main():
             expected = (round(960 * probe.scale), round(820 * probe.scale))
             assert size == expected, f'Expected {expected} client pixels at {probe.scale:.0%}, got {size}'
             print(f'Client {size}, DPI scale {probe.scale:.0%}', flush=True)
-            gallery = probe.wait_for_pixel('gallery', (30, 310), (245, 245, 245))
+            print(f'Mode {args.mode}, source: ' + ('Windows' if args.system_settings else 'Gallery'), flush=True)
+            expected_background = colors[0] if args.mode == 'high-contrast' else (245, 245, 245)
+            # The gallery heading distinguishes a complete black contrast frame from a blank surface.
+            if args.mode == 'high-contrast':
+                eventually(lambda: has_color(capture(hwnd), (35, 40, 495, 85), colors[1]),
+                           'Contrast gallery heading did not render')
+            gallery = probe.wait_for_pixel('gallery', (30, 310), expected_background)
             probe.snapshot('gallery-uia')
-            dialog_smoke(probe)
-            text_input_smoke(probe, gallery)
-            carousel_smoke(probe, gallery)
-            print('Dialog, TextInput and Carousel native smoke passed', flush=True)
+            if args.mode == 'reduced-motion':
+                reduced_motion_smoke(probe, gallery)
+            elif args.mode == 'high-contrast':
+                high_contrast_smoke(probe, gallery, colors)
+            else:
+                dialog_smoke(probe)
+                text_input_smoke(probe, gallery)
+                carousel_smoke(probe, gallery)
+                print('Dialog, TextInput and Carousel native smoke passed', flush=True)
         finally:
             try:
                 if automation is not None:

@@ -1,7 +1,7 @@
 use nsh_base::dialog;
 use nsh_core::prelude::*;
 
-use crate::{INK, WHITE, button};
+use crate::{Accessibility, button};
 
 const DURATION_MS: f32 = 250.0;
 const ENTER: Easing = Easing::Bezier(0.0, 0.0, 0.0, 1.0);
@@ -17,6 +17,8 @@ pub fn fluent_dialog(
     trigger: ElementRef,
     on_confirm: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
+    let accessibility = Accessibility::current();
+    let palette = accessibility.palette;
     let mounted = signal(false);
     let surface = animated_value(0.0);
     let scrim = animated_value(0.0);
@@ -31,7 +33,7 @@ pub fn fluent_dialog(
     };
     effect(move || {
         let show = open.get();
-        if untracked(reduce_motion) {
+        if accessibility.reduced_motion() {
             surface.set(f32::from(show));
             scrim.set(f32::from(show));
             if show {
@@ -76,8 +78,8 @@ pub fn fluent_dialog(
                 view()
                     .absolute()
                     .inset_0()
-                    .bg(hsla(0.0, 0.0, 0.0, 0.4))
-                    .bind_opacity(&scrim)
+                    .bg(palette.scrim())
+                    .when(!palette.high_contrast, |view| view.bind_opacity(&scrim))
                     .focusable(false)
                     .pointer_events(move || {
                         if open.get() {
@@ -104,17 +106,20 @@ pub fn fluent_dialog(
                             .gap_2()
                             .p_6()
                             .rounded(px(8.0))
-                            .bg(rgb(WHITE))
-                            .shadow_lg()
+                            .bg(rgb(palette.surface))
+                            .when(palette.high_contrast, |view| {
+                                view.border_1().border_color(rgb(palette.border))
+                            })
+                            .when(!palette.high_contrast, |view| view.shadow_lg())
                             .bind_scale(&scale)
                             .bind_opacity(&surface)
                             .child(
                                 text(title)
                                     .text_size(px(20.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(INK)),
+                                    .text_color(rgb(palette.ink)),
                             )
-                            .child(text(body).text_size(px(14.0)).text_color(rgb(INK)))
+                            .child(text(body).text_size(px(14.0)).text_color(rgb(palette.ink)))
                             .child(
                                 view()
                                     .flex_row()

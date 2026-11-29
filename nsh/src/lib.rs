@@ -1,20 +1,17 @@
 //! Fluent component prototype for Native Shell.
 
+mod accessibility;
 mod carousel;
 mod dialog;
 mod text_input;
 
 use nsh_core::{element::desktop::window as app_window, prelude::*};
 
+use accessibility::Accessibility;
+
 pub use carousel::{CarouselSlide, carousel};
 pub use dialog::fluent_dialog;
 pub use text_input::{TextInputOptions, text_input};
-
-const INK: u32 = 0x242424;
-const MUTED: u32 = 0x616161;
-const BORDER: u32 = 0xd1d1d1;
-const BRAND: u32 = 0x0f6cbd;
-const WHITE: u32 = 0xffffff;
 
 fn button(
     label: &'static str,
@@ -22,6 +19,7 @@ fn button(
     enabled: impl Into<Prop<bool>>,
     press: impl Fn() + 'static,
 ) -> nsh_core::element::View {
+    let palette = Accessibility::current().palette;
     let enabled = enabled.into();
     let focused = signal(false);
     view()
@@ -33,13 +31,34 @@ fn button(
         .border_1()
         .border_color(move || {
             rgb(if focused.get() || primary {
-                BRAND
+                palette.focus
             } else {
-                BORDER
+                palette.border
             })
         })
-        .bg(rgb(if primary { BRAND } else { WHITE }))
-        .hover(move |style| style.bg(rgb(if primary { 0x115ea3 } else { 0xf5f5f5 })))
+        .when(palette.high_contrast, |view| {
+            view.outline(px(2.0))
+                .outline_offset(px(2.0))
+                .outline_color(move || {
+                    if focused.get() {
+                        rgb(palette.focus).to_hsla()
+                    } else {
+                        hsla(0.0, 0.0, 0.0, 0.0)
+                    }
+                })
+        })
+        .bg(rgb(if primary {
+            palette.action
+        } else {
+            palette.surface
+        }))
+        .hover(move |style| {
+            if primary {
+                style.bg(rgb(palette.action_hover))
+            } else {
+                style.bg(rgb(palette.hover))
+            }
+        })
         .role(AccessibilityRole::Button)
         .label(label)
         .focusable(move || enabled.get())
@@ -61,23 +80,28 @@ fn button(
             text(label)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(14.0))
-                .text_color(rgb(if primary { WHITE } else { INK })),
+                .text_color(rgb(if primary {
+                    palette.action_text
+                } else {
+                    palette.ink
+                })),
         )
 }
 
 fn section(title: &'static str, child: impl IntoElement) -> impl IntoElement {
+    let palette = Accessibility::current().palette;
     view()
         .gap_3()
         .p_4()
         .rounded(px(8.0))
         .border_1()
-        .border_color(rgb(0xe0e0e0))
-        .bg(rgb(WHITE))
+        .border_color(rgb(palette.section_border))
+        .bg(rgb(palette.surface))
         .child(
             text(title)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(18.0))
-                .text_color(rgb(INK)),
+                .text_color(rgb(palette.ink)),
         )
         .child(child)
 }
@@ -89,6 +113,9 @@ pub fn Gallery() -> impl IntoElement {
         .id("main")
         .title("Fluent on Native Shell")
         .content(|| {
+            let accessibility = Accessibility::gallery();
+            provide_context(accessibility);
+            let palette = accessibility.palette;
             let open = signal(false);
             let dialog_trigger = element_ref();
             let name = signal(String::new());
@@ -105,12 +132,12 @@ pub fn Gallery() -> impl IntoElement {
                 .accessibility_elements_hidden(move || open.get())
                 .p_6()
                 .gap_4()
-                .bg(rgb(0xf5f5f5))
+                .bg(rgb(palette.canvas))
                 .child(
                     text("Fluent on Native Shell")
                         .text_size(px(28.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(INK)),
+                        .text_color(rgb(palette.ink)),
                 )
                 .child(section(
                     "Dialog",
@@ -148,7 +175,7 @@ pub fn Gallery() -> impl IntoElement {
                                         format!("Selection {start}–{end}")
                                     })
                                     .text_size(px(13.0))
-                                    .text_color(rgb(MUTED)),
+                                    .text_color(rgb(palette.muted)),
                                 ),
                         )
                         .child(
@@ -160,7 +187,7 @@ pub fn Gallery() -> impl IntoElement {
                                 }
                             })
                             .text_size(px(13.0))
-                            .text_color(rgb(MUTED)),
+                            .text_color(rgb(palette.muted)),
                         ),
                 ))
                 .child(section(

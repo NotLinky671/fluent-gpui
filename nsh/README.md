@@ -12,7 +12,7 @@ cargo run --manifest-path nsh/Cargo.toml --locked
 
 Gallery 包含三个可独立复用的原型组件。
 
-- [Dialog](src/dialog.rs) 使用 NSH 原生模态容器、Fluent 的 250 ms 缩放/淡入淡出和应用内按键处理。关闭动画完成后恢复触发器焦点。
+- [Dialog](src/dialog.rs) 使用 NSH 原生模态容器、Fluent 的 250 ms 缩放/淡入淡出和应用内按键处理。关闭后恢复触发器焦点，Windows 关闭动画效果时直接完成进出场。
 - [TextInput](src/text_input.rs) 使用 Windows RichEdit，公开受控值、UTF-16 选区、提交、只读、禁用和遮罩。焦点位于文本框时用 F2 来回切换遮罩。
 - [Carousel](src/carousel.rs) 提供两侧预览、按钮和方向键、循环、反向重定向以及 reduced motion。UI Automation 通过分组名称获取当前页内容。
 
@@ -27,8 +27,14 @@ cargo test --manifest-path nsh/Cargo.toml --locked
 cargo doc --manifest-path nsh/Cargo.toml --no-deps --locked
 cargo build --manifest-path nsh/Cargo.toml --locked
 python nsh/smoke_windows.py
+python nsh/smoke_windows.py --mode reduced-motion --out nsh/target/windows-smoke-reduced-motion
+python nsh/smoke_windows.py --mode high-contrast --out nsh/target/windows-smoke-high-contrast
 ```
 
 默认输出写入 `nsh/target/windows-smoke`。可通过 `--exe` 和 `--out` 指定构建产物与输出目录。详细结果及平台限制见[验证记录](validation-windows.md)。
+
+两个辅助功能模式默认通过 Gallery 启动参数预览，不写入 Windows 设置。Gallery 启动时读取所选 Windows 对比度主题的系统色，更换对比度主题后需重新启动 Gallery。
+
+在 Windows「辅助功能」中关闭「视觉效果 → 动画效果」或启用「对比度主题」，可向相应命令加上 `--system-settings`，要求探针核对系统状态并按系统配色或动画偏好运行。复核减少动效时保持对比度主题关闭，便于探针使用普通配色的像素断言。
 
 复核中文 IME 时，在前台 Gallery 聚焦 Display name，切换到已启用中文模式的微软拼音，键入 `hanzi`。确认原生候选窗和组字光标出现，按空格选择「汉字」，再按 Enter 提交并检查下方的提交文本。自动探针覆盖直接 Unicode 编辑路径。

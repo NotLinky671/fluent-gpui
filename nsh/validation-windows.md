@@ -10,7 +10,7 @@
 
 ## 验证记录
 
-验证对象为与本记录一同提交的 `nsh/` 内容，父提交为 `73558072659ee4f14f374e6b11738cdf6890e32c`。依赖来自锁文件中的 NSH 0.7.2 发布包，本机使用离线 registry 缓存。对照的 NSH 上游工作树为 `0c29b5e3351128f489fe53bfb167160801707191`，Git 工作树干净。
+下表初始验证对象为原型提交 `c5b7aea9e3be6b5f94dbc6c733a6db2df3bec265`，父提交为 `73558072659ee4f14f374e6b11738cdf6890e32c`。依赖来自锁文件中的 NSH 0.7.2 发布包，本机使用离线 registry 缓存。对照的 NSH 上游工作树为 `0c29b5e3351128f489fe53bfb167160801707191`，Git 工作树干净。
 
 环境为 Windows x64 10.0.26200，rustc 1.98.0，Python 3.14.7，Pillow 13.0.0。原生窗口使用 NSH 的 Windows 渲染器和默认系统字体，浅色原型，150% DPI，客户区 1440 × 1230 px。
 
@@ -27,8 +27,23 @@
 
 同一 `c5b7aea9e3be6b5f94dbc6c733a6db2df3bec265` 原型二进制上复验了中文 IME。首次仅确认 zh-CN 键盘布局，两种文本框都输入拉丁字母。复验先在原生对照窗口激活微软拼音配置并确认组字成功，再在原型窗口检查候选和提交。证据保留在本机验证目录的 `ime-candidate-desktop.png`、`ime-committed-uia.json` 和 `ime-submitted-uia.json`。
 
+## Windows 辅助功能复验
+
+复验对象为以 `38f3828ce721e43f923a82809d287382c8912473` 为基准、随本节一起提交的辅助功能改动。继续使用已发布的 NSH 0.7.2，原型通过现有 Windows 绑定只读查询对比度主题和系统色。首次构建 Gallery 时选定调色板，更换对比度主题后重新启动 Gallery。Dialog 和 Carousel 通过 NSH 环境读取动画偏好。测试环境与上表一致，原生窗口输出位于仓库根的 `target/nsh-accessibility-validation/`。
+
+| 命令或原生操作 | 结果 | 证据 |
+| --- | --- | --- |
+| 原型的 Cargo fmt、Clippy、test、doc、build 与 Git diff 检查 | 通过 | 独立 Cargo workspace 使用锁文件及离线缓存 |
+| `cargo deny` Windows x64 依赖图 | 通过，有警告 | 使用项目依赖策略和 2026-11-22 的 RustSec `d1fe6ac` 快照。镜像离线缓存无法核实 crates.io 撤回状态，完整输出见 `target/nsh-accessibility-validation/cargo-deny.log` |
+| 普通 Windows Gallery | 通过 | 复验 Dialog 模态与焦点、TextInput UTF-16 和遮罩，以及 Carousel 按键、循环和动画反向 |
+| Windows 原生窗口，Gallery 减少动效预览 | 通过 | 首个捕获的可见变化已达到 Dialog 完全打开或关闭状态，Cancel 和触发器分别取得焦点。Carousel 的向左循环、向右返回和前进三个操作首个捕获的轨道画面与最终画面一致 |
+| Windows 原生窗口，Gallery 高对比度预览 | 通过 | 探针核对三个组件的文字、边框和键盘焦点像素。Dialog 的实色遮罩盖住背景，输入框收到原生文本，Carousel 报告当前页和焦点。PNG 与 UIA JSON 保存在对应的模式目录 |
+| Windows 关闭动画效果和启用真实对比度主题 | 未完成 | 此桌面会话临时设置系统偏好时，`SPI_SETCLIENTAREAANIMATION` 和 `SPI_SETHIGHCONTRAST` 均返回 Win32 错误 5。动画设置的扩大权限请求超时。回读动画仍开启、对比度主题仍关闭。复跑时可按[原型说明](README.md)使用 `--system-settings` |
+
+负向对照使用同一原型二进制，去掉两个预览启动参数。减少动效探针检出 Dialog 的中间透明度，高对比度探针检出标题未使用指定前景色。
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。
 
-原型的 NSH 模态窗口在退出动画结束时卸载，期间仍隔离背景输入。Carousel 的 UIA `Group` 在 Windows 报告 `IsKeyboardFocusable=false`，其实际键盘焦点及方向键路径已通过原生探针验证。Windows 动画效果和高对比度未完成原生复验。当前会话尝试临时关闭动画效果时，`SPI_SETCLIENTAREAANIMATION` 返回 Win32 错误 5，扩大权限请求超时。回读确认动画仍开启，高对比度仍关闭。源码核对确认 Dialog 和 Carousel 读取 NSH 的 `reduce_motion()`，组件颜色当前使用固定浅色值。深色、其他 DPI、粘贴、只读及禁用交互也没有进行原生验证。
+原型的 NSH 模态窗口在退出动画结束时卸载，期间仍隔离背景输入。Carousel 的 UIA `Group` 在 Windows 报告 `IsKeyboardFocusable=false`，其实际键盘焦点及方向键路径已通过原生探针验证。真实对比度主题的系统色、运行中切换动画偏好和真实屏幕阅读器播报仍待复验。深色、其他 DPI、粘贴、只读及禁用交互也没有进行原生验证。

@@ -1,6 +1,6 @@
 use nsh_core::{element::input, prelude::*};
 
-use crate::{BORDER, BRAND, INK, MUTED, WHITE};
+use crate::Accessibility;
 
 /// State modifiers for a native text input.
 #[derive(Default)]
@@ -22,6 +22,7 @@ pub fn text_input(
     on_select: impl Fn((u32, u32)) + 'static,
     on_submit: impl Fn(&str) + 'static,
 ) -> impl IntoElement {
+    let palette = Accessibility::current().palette;
     let TextInputOptions {
         masked,
         readonly,
@@ -106,20 +107,32 @@ pub fn text_input(
                     .border_1()
                     .border_color(move || {
                         rgb(if focused.get() == Some(is_secure) {
-                            BRAND
+                            palette.focus
                         } else {
-                            BORDER
+                            palette.border
                         })
                     })
-                    .bg(move || rgb(if disabled.get() { 0xf0f0f0 } else { WHITE }))
+                    .bg(move || {
+                        rgb(if disabled.get() {
+                            palette.disabled_surface
+                        } else {
+                            palette.surface
+                        })
+                    })
                     .text_size(px(14.0))
-                    .text_color(move || rgb(if disabled.get() { MUTED } else { INK }))
-                    .placeholder_color(rgb(MUTED)),
+                    .text_color(move || {
+                        rgb(if disabled.get() {
+                            palette.disabled_text
+                        } else {
+                            palette.ink
+                        })
+                    })
+                    .placeholder_color(rgb(palette.muted)),
             )
     };
     view()
         .gap_1()
-        .child(text(label).text_size(px(14.0)).text_color(rgb(INK)))
+        .child(text(label).text_size(px(14.0)).text_color(rgb(palette.ink)))
         .child(
             view()
                 .relative()

@@ -1,6 +1,6 @@
 use nsh_core::prelude::*;
 
-use crate::{BRAND, INK, MUTED, button};
+use crate::{Accessibility, accessibility::Palette, button};
 
 const MAX_VIEWPORT_WIDTH: f32 = 960.0;
 const SLIDE_WIDTH: f32 = 292.0;
@@ -28,7 +28,7 @@ impl CarouselSlide {
     }
 }
 
-fn slide_view(slide: &CarouselSlide) -> impl IntoElement {
+fn slide_view(slide: &CarouselSlide, palette: Palette) -> impl IntoElement {
     view()
         .flex_none()
         .w(px(SLIDE_WIDTH))
@@ -37,17 +37,24 @@ fn slide_view(slide: &CarouselSlide) -> impl IntoElement {
         .gap_2()
         .p_5()
         .rounded(px(8.0))
-        .bg(rgb(slide.background))
+        .bg(rgb(if palette.high_contrast {
+            palette.surface
+        } else {
+            slide.background
+        }))
+        .when(palette.high_contrast, |view| {
+            view.border_1().border_color(rgb(palette.border))
+        })
         .child(
             text(slide.title)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(22.0))
-                .text_color(rgb(INK)),
+                .text_color(rgb(palette.ink)),
         )
         .child(
             text(slide.description)
                 .text_size(px(14.0))
-                .text_color(rgb(MUTED)),
+                .text_color(rgb(palette.muted)),
         )
 }
 
@@ -68,6 +75,8 @@ fn trip_frames(from: f32, to: f32) -> [Keyframe; STEPS + 1] {
 
 /// A centered, keyboard-operable carousel with passive wraparound previews.
 pub fn carousel(slides: Vec<CarouselSlide>) -> impl IntoElement {
+    let accessibility = Accessibility::current();
+    let palette = accessibility.palette;
     let slides = std::rc::Rc::from(slides.into_boxed_slice()) as std::rc::Rc<[CarouselSlide]>;
     let count = slides.len();
     let selected = signal(0_usize);
@@ -77,6 +86,14 @@ pub fn carousel(slides: Vec<CarouselSlide>) -> impl IntoElement {
     let position = animated_value(0.0);
     let center = animated_value(0.0);
     let displayed = selected;
+    effect(move || {
+        if accessibility.reduced_motion() {
+            let target = untracked(|| selected.get()) as f32;
+            generation.update(|id| *id = id.wrapping_add(1));
+            destination.set(target);
+            position.set(target);
+        }
+    });
     let move_by = move |delta: i32| {
         if count < 2 {
             return;
@@ -87,7 +104,7 @@ pub fn carousel(slides: Vec<CarouselSlide>) -> impl IntoElement {
         selected.set(target as usize);
         generation.update(|id| *id = id.wrapping_add(1));
         let id = generation.get();
-        if reduce_motion() {
+        if accessibility.reduced_motion() {
             destination.set(target);
             position.set(target);
             return;
@@ -130,7 +147,7 @@ pub fn carousel(slides: Vec<CarouselSlide>) -> impl IntoElement {
         .bind_translate_x(&track_offset)
         .accessibility_elements_hidden(true);
     for slide in slides.iter().cycle().take(track_items) {
-        track = track.child(slide_view(slide));
+        track = track.child(slide_view(slide, palette));
     }
     let label_slides = slides.clone();
     let focus_surface = view()
@@ -141,7 +158,7 @@ pub fn carousel(slides: Vec<CarouselSlide>) -> impl IntoElement {
         .border_1()
         .border_color(move || {
             if focused.get() {
-                rgb(BRAND).to_hsla()
+                rgb(palette.focus).to_hsla()
             } else {
                 hsla(0.0, 0.0, 0.0, 0.0)
             }
@@ -193,7 +210,7 @@ pub fn carousel(slides: Vec<CarouselSlide>) -> impl IntoElement {
                     .child(
                         text(move || format!("{} / {count}", selected.get() + 1))
                             .text_size(px(14.0))
-                            .text_color(rgb(INK)),
+                            .text_color(rgb(palette.ink)),
                     )
                     .child(button("Next", false, true, move || move_by(1)))
             },
