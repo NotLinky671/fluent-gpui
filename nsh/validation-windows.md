@@ -70,9 +70,18 @@
 
 在同一桌面运行 Windows 讲述人，以真实按键完成 Dialog 的打开、Tab 循环与 Escape 关闭，切换 TextInput 的遮罩，再用左方向键将 Carousel 从第 1 页回绕到第 3 页。用讲述人键 + Alt+X 打开「语音回顾」，保存只包含测试窗口播报的截图 `narrator/gallery-recap.png`。
 
-- **Dialog**：回顾中有触发器按钮、对话框标题和正文，以及 Publish 和 Cancel 的按钮播报。走查通过 UIA 同时核对 Cancel 初始焦点、Tab 循环和闭合后触发器焦点。独立走查确认 Escape 后焦点回到触发器。该次语音回顾没有捕获与关闭动作可对应的再次播报，因而仍未确认关闭后是否会再次念出触发器。
+- **Dialog**：回顾中有触发器按钮、对话框标题和正文，以及 Publish 和 Cancel 的按钮播报。走查通过 UIA 同时核对 Cancel 初始焦点、Tab 循环和闭合后触发器焦点。早期独立走查确认 Escape 后焦点回到触发器，但未听到触发器被再次播报。关闭播报的单项回归见下节。
 - **TextInput**：要求讲述人读取当前项时，遮罩阶段读出字段名和「编辑」，未播报测试字符串。再次按 F2 取消遮罩后，读出同一字段及测试字符串 `VerifyQuartz42`。密码角色的 UIA `IsPassword` 在自动探针中单独确认。
 - **Carousel**：从 `Carousel, slide 1 of 3. Design` 左移后，在焦点仍处于轮播时，讲述人主动播报 `Carousel, slide 3 of 3. Validate` 及描述，无需再读当前项。
+
+### Dialog 关闭后的播报回归
+
+Windows x64 10.0.26200，150% DPI，系统动画开启，NSH 0.7.2。以 `9d98eaa` 为基准，使用真实键盘在同一 Gallery 连续执行两轮 Enter 打开、Tab 至 Publish、Escape 关闭。每轮都用 UIA 核对焦点回到 `Open dialog`。不用讲述人命令重读当前项，不在关闭后用 Tab 或鼠标重新聚焦，最后一次性打开语音回顾。
+
+- **基准未通过播报验收**：两轮均归还焦点，转录均只读出对话框内容，关闭后未再读 `Open dialog`。单独同步无障碍焦点或发应用级播报也未通过。
+- **修复后通过**：Gallery 将返回状态发布到主窗口内非交互的 `Polite` 实时区域。模态卸载并归还焦点后才更新区域，触发器角色和键盘焦点行为不变。两次 Escape 后转录均新增一行 `Open dialog`，没有要求重读。公开 `fluent_dialog` API 和上游 NSH 均未改动。
+
+语音回顾对照保留在仓库根目录的 `target/nsh-dialog-return-final/before/recap.png` 和 `target/nsh-dialog-return-final/live-region/recap.png`。测试结束后确认讲述人开关恢复关闭。
 
 ## 回归证据和限制
 

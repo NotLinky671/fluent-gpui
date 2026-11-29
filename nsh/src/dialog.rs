@@ -17,6 +17,18 @@ pub fn fluent_dialog(
     trigger: ElementRef,
     on_confirm: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
+    fluent_dialog_with_focus_return(open, title, body, primary, trigger, on_confirm, || {})
+}
+
+pub(crate) fn fluent_dialog_with_focus_return(
+    open: Signal<bool>,
+    title: &'static str,
+    body: &'static str,
+    primary: &'static str,
+    trigger: ElementRef,
+    on_confirm: impl Fn() + Clone + 'static,
+    on_focus_return: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
     let accessibility = Accessibility::current();
     let palette = accessibility.palette;
     let mounted = signal(false);
@@ -25,9 +37,11 @@ pub fn fluent_dialog(
     let scale = surface.interpolate(&[0.0, 1.0], &[0.85, 1.0]);
     let unmount = move || {
         mounted.set(false);
+        let on_focus_return = on_focus_return.clone();
         after_answer(move || {
             if !untracked(|| open.get()) {
                 trigger.focus();
+                on_focus_return();
             }
         });
     };
@@ -48,6 +62,7 @@ pub fn fluent_dialog(
         } else if untracked(|| mounted.get()) {
             let end = surface.timing(0.0, DURATION_MS, EXIT);
             scrim.timing(0.0, DURATION_MS, SCRIM);
+            let unmount = unmount.clone();
             spawn(async move {
                 if end.await && !open.get() {
                     unmount();

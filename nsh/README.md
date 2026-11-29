@@ -43,7 +43,7 @@ python nsh/smoke_windows.py --mode high-contrast --out nsh/target/windows-smoke-
 
 在交互式 Windows 桌面开启讲述人（`Win+Ctrl+Enter`），启动 Gallery 后按 Tab 导航。轮播接收方向键时可关闭讲述人的扫描模式（讲述人键 + Space）。用讲述人键 + Tab 读取当前项。完成操作后，用讲述人键 + Alt+X 打开「语音回顾」，核对播报的内容和顺序。
 
-- 聚焦 Open dialog 后用 Enter 打开。确认播报对话框与 Cancel，Tab 只在 Cancel 和 Publish 间移动。按 Escape，确认触发器重新聚焦并被读出。
+- 聚焦 Open dialog 后用 Enter 打开。确认播报对话框与 Cancel，Tab 只在 Cancel 和 Publish 间移动。按 Escape 后不再移动焦点，也不调用「读取当前项」；确认触发器重新聚焦，并在语音回顾里看到对话框播报之后新增一行 `Open dialog`。
 - 聚焦 Display name，输入测试字符串，再按 F2。确认输入框被识别为密码字段，使用讲述人读取当前字段时不会听到测试字符串。再按 F2，确认焦点仍在输入框且可读取原值。
 - 聚焦轮播，按左右方向键，经首尾接缝换页。确认焦点停在轮播上，检查讲述人是否播报新页的位置和标题。
 

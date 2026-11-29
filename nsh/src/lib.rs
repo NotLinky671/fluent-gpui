@@ -117,7 +117,9 @@ pub fn Gallery() -> impl IntoElement {
             provide_context(accessibility);
             let palette = accessibility.palette;
             let open = signal(false);
+            const DIALOG_TRIGGER_LABEL: &str = "Open dialog";
             let dialog_trigger = element_ref();
+            let dialog_returned = signal(false);
             let name = signal(String::new());
             let submitted = signal(String::new());
             let selection = signal((0, 0));
@@ -142,8 +144,11 @@ pub fn Gallery() -> impl IntoElement {
                 .child(section(
                     "Dialog",
                     view().items_start().child(
-                        button("Open dialog", true, true, move || open.set(true))
-                            .element_ref(&dialog_trigger),
+                        button(DIALOG_TRIGGER_LABEL, true, true, move || {
+                            dialog_returned.set(false);
+                            open.set(true);
+                        })
+                        .element_ref(&dialog_trigger),
                     ),
                 ))
                 .child(section(
@@ -206,13 +211,40 @@ pub fn Gallery() -> impl IntoElement {
                         ),
                     ]),
                 ));
-            view().flex_1().child(gallery).child(fluent_dialog(
-                open,
-                "Publish changes?",
-                "Your changes will be visible to everyone with access.",
-                "Publish",
-                dialog_trigger,
-                move || open.set(false),
-            ))
+            view()
+                .flex_1()
+                .child(gallery)
+                .when(cfg!(windows), |root| {
+                    // Keep the live region on the Gallery's native window so
+                    // Narrator receives it after the modal is gone.
+                    root.child(
+                        view()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size(px(1.0))
+                            .opacity(0.0)
+                            .pointer_events(PointerEvents::None)
+                            .accessibility_elements_hidden(move || open.get())
+                            .role(AccessibilityRole::Summary)
+                            .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                            .label(move || {
+                                if dialog_returned.get() {
+                                    DIALOG_TRIGGER_LABEL
+                                } else {
+                                    ""
+                                }
+                            }),
+                    )
+                })
+                .child(dialog::fluent_dialog_with_focus_return(
+                    open,
+                    "Publish changes?",
+                    "Your changes will be visible to everyone with access.",
+                    "Publish",
+                    dialog_trigger,
+                    move || open.set(false),
+                    move || dialog_returned.set(true),
+                ))
         })
 }
