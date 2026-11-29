@@ -1,4 +1,4 @@
-//! A dedicated preview of the first group of migrated controls.
+//! A dedicated preview of the migrated Native Shell controls.
 
 use nsh_core::{element::desktop::window as app_window, prelude::*};
 
@@ -8,6 +8,7 @@ use crate::{
         ButtonAppearance, CheckboxState, fluent_button, fluent_checkbox, fluent_radio,
         fluent_radio_group, fluent_switch,
     },
+    gallery_samples::{carousel_demo, text_input_demo, with_dialog_demo},
 };
 
 /// Entry point of the dedicated NSH component gallery.
@@ -18,7 +19,7 @@ pub fn ComponentGallery() -> impl IntoElement {
         provide_context(accessibility);
         let p = accessibility.palette;
 
-        scroll().size_full().bg(rgb(p.canvas)).child(
+        with_dialog_demo(move |trigger| scroll().size_full().bg(rgb(p.canvas)).child(
             view().w_full().max_w(px(1040.0)).self_center().p_6().gap_4()
                 .child(view().gap_2().pb_2()
                     .child(caption("FLUENT 2 / COMPONENT LIBRARY", p, p.action))
@@ -31,8 +32,13 @@ pub fn ComponentGallery() -> impl IntoElement {
                 .child(view().flex_row().flex_wrap().gap_4().items_stretch()
                     .child(demo("03", "RadioGroup", "One choice in a set", p, radios(p)))
                     .child(demo("04", "Switch", "Settings that take effect immediately", p, switches(p))))
-                .child(description("Keyboard: Tab to move · Space to activate · Arrow keys within a radio group", p)),
-        )
+                .child(view().flex_row().flex_wrap().gap_4().items_stretch()
+                    .child(demo("05", "Dialog", "Modal focus and keyboard dismissal", p, trigger))
+                    .child(demo("06", "TextInput", "Native editing and password masking (F2)", p, text_input_demo())))
+                .child(view().flex_row()
+                    .child(demo("07", "Carousel", "Wrap between slides with the arrow keys", p, carousel_demo())))
+                .child(description("Keyboard: Tab to move · Space to activate · Arrow keys within a radio group or carousel", p)),
+        ))
     })
 }
 

@@ -22,6 +22,26 @@ pub fn text_input(
     on_select: impl Fn((u32, u32)) + 'static,
     on_submit: impl Fn(&str) + 'static,
 ) -> impl IntoElement {
+    text_input_with_focus(
+        label,
+        placeholder,
+        value,
+        options,
+        signal(None),
+        on_select,
+        on_submit,
+    )
+}
+
+pub(crate) fn text_input_with_focus(
+    label: &'static str,
+    placeholder: &'static str,
+    value: Signal<String>,
+    options: TextInputOptions,
+    focused: Signal<Option<bool>>,
+    on_select: impl Fn((u32, u32)) + 'static,
+    on_submit: impl Fn(&str) + 'static,
+) -> impl IntoElement {
     let palette = Accessibility::current().palette;
     let TextInputOptions {
         masked,
@@ -30,7 +50,6 @@ pub fn text_input(
     } = options;
     let plain = element_ref();
     let secure = element_ref();
-    let focused = signal(None);
     let selection = signal((0, 0));
     let on_select = std::rc::Rc::new(on_select);
     let on_submit = std::rc::Rc::new(on_submit);
