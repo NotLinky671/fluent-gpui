@@ -4,13 +4,21 @@
 
 ## 运行
 
-在 fluent-gpui 仓库根目录使用 Windows 和 Rust 1.97 或更高版本：
+在本分支工作树根目录使用 Windows 和 Rust 1.97 或更高版本：
+
+```powershell
+cargo run --manifest-path nsh/Cargo.toml --bin fluent-nsh-gallery --locked
+```
+
+[Fluent NSH Gallery](src/component_gallery.rs) 是独立的新窗口，首批迁移默认（Medium）尺寸的 [Button、Checkbox、RadioGroup 和 Switch](src/controls.rs)。按钮提供五种外观和禁用样例；复选框展示受控混合态，单选组展示单一 Tab 停点和方向键换项，两个开关可独立切换。Fluent 层负责样式及受控值接口，NSH 负责基础事件与无障碍语义。交互结果直接显示在样例下方。
+
+本轮不替换或改动 GPUI Gallery，不要求安装本地 NSH 源码。原有 Dialog、TextInput、Carousel 原型仍可独立启动，默认命令不变：
 
 ```powershell
 cargo run --manifest-path nsh/Cargo.toml --locked
 ```
 
-Gallery 包含三个可独立复用的原型组件。
+原型包含三个可独立复用的组件。
 
 - [Dialog](src/dialog.rs) 使用 NSH 原生模态容器、Fluent 的 250 ms 缩放/淡入淡出和应用内按键处理。关闭后恢复触发器焦点，Windows 关闭动画效果时直接完成进出场。
 - [TextInput](src/text_input.rs) 使用 Windows RichEdit，公开受控值、UTF-16 选区、提交、只读、禁用和遮罩。焦点位于文本框时用 F2 来回切换遮罩。
@@ -29,9 +37,11 @@ cargo build --manifest-path nsh/Cargo.toml --locked
 python nsh/smoke_windows.py
 python nsh/smoke_windows.py --mode reduced-motion --out nsh/target/windows-smoke-reduced-motion
 python nsh/smoke_windows.py --mode high-contrast --out nsh/target/windows-smoke-high-contrast
+python nsh/smoke_controls_windows.py
+python nsh/smoke_controls_windows.py --contrast-preview --out nsh/target/windows-controls-contrast
 ```
 
-默认输出写入 `nsh/target/windows-smoke`。可通过 `--exe` 和 `--out` 指定构建产物与输出目录。详细结果及平台限制见[验证记录](validation-windows.md)。
+原型探针默认写入 `nsh/target/windows-smoke`，新图库探针默认写入 `nsh/target/windows-controls-smoke`。可通过 `--exe` 和 `--out` 指定构建产物与输出目录。详细结果及平台限制见[验证记录](validation-windows.md)。
 
 两个辅助功能模式默认通过 Gallery 启动参数预览，不写入 Windows 设置。Gallery 启动时读取所选 Windows 对比度主题的系统色，更换对比度主题后需重新启动 Gallery。
 

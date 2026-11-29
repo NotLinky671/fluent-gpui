@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
 publish = false
+default-run = "fluent-nsh"
 
 [workspace]
 

@@ -142,7 +142,7 @@ class Probe:
         for i in range(0, len(encoded), 2):
             post(self.hwnd, 0x0102, int.from_bytes(encoded[i:i + 2], 'little'), 1)
 
-def capture(hwnd):
+def capture(hwnd, output_size=(1440, 1230)):
     width, height = helpers['client_size'](hwnd)
     dc = u.GetWindowDC(hwnd)
     memory = g.CreateCompatibleDC(dc)
@@ -153,8 +153,8 @@ def capture(hwnd):
     try:
         assert u.PrintWindow(hwnd, memory, 3), 'PrintWindow failed'
         image = Image.frombytes('RGB', (width, height), c.string_at(bits, 4 * width * height), 'raw', 'BGRX')
-        if (width, height) != (1440, 1230):
-            image = image.resize((1440, 1230), Image.Resampling.NEAREST)
+        if output_size is not None and (width, height) != output_size:
+            image = image.resize(output_size, Image.Resampling.NEAREST)
         return image
     finally:
         g.SelectObject(memory, previous)

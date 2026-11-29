@@ -2,6 +2,8 @@
 
 mod accessibility;
 mod carousel;
+pub mod component_gallery;
+pub mod controls;
 mod dialog;
 mod text_input;
 

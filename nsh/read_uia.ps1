@@ -77,7 +77,20 @@ function Read-Element($element) {
             $value = $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
         }
     }
+    $toggle = $null
+    $selectionItem = $null
+    $toggleState = if ($element.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) {
+        $toggle.Current.ToggleState.ToString()
+    }
+    $selected = if ($element.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selectionItem)) {
+        $selectionItem.Current.IsSelected
+    }
+    $rect = $current.BoundingRectangle
     return @{
+        enabled = $current.IsEnabled
+        toggle = $toggleState
+        selected = $selected
+        bounds = @($rect.X, $rect.Y, $rect.Width, $rect.Height)
         value = $value
         name = $current.Name
         role = $current.ControlType.ProgrammaticName

@@ -83,6 +83,20 @@ Windows x64 10.0.26200，150% DPI，系统动画开启，NSH 0.7.2。以 `9d98ea
 
 语音回顾对照保留在仓库根目录的 `target/nsh-dialog-return-final/before/recap.png` 和 `target/nsh-dialog-return-final/live-region/recap.png`。测试结束后确认讲述人开关恢复关闭。
 
+## 新图库：首批基础控件
+
+以原型分支 `9d98eaa` 及本工作树的 Dialog 播报修复为基准，新增独立 `fluent-nsh-gallery`。Windows x64 10.0.26200、Rust 1.98.0、NSH 0.7.2，客户区 1560 × 1035、150% DPI。普通浅色和图库高对比度预览分别运行 [原生控件探针](smoke_controls_windows.py)。本轮不改系统主题。
+
+| 控件 | 已核对的原生行为 |
+| --- | --- |
+| Button | 鼠标、Space、Enter 各激活一次，焦点仍在按钮；移出释放取消；禁用按钮不可激活 |
+| Checkbox | 子项独立控制，汇总项在不选、混合与全选之间更新；UI Automation 的 TogglePattern 值与状态一致，禁用项不改变 |
+| RadioGroup | 全组只占一个 Tab 停点，方向键跳过禁用项并循环，UI Automation 的 SelectionItemPattern 与选择一致 |
+| Switch | 开关独立切换，TogglePattern 与显示状态一致，禁用项不改变 |
+| Gallery | 窗口缩至约 560 DIP 宽后首行卡片改为纵向排列；新入口独立，旧原型正常冒烟通过 |
+
+格式、Clippy、Rust 测试、文档和两个入口的锁定构建通过；探针与截图存于仓库根 `target/nsh-controls-gallery-check/`。迁移仅覆盖默认尺寸和 Gallery 展示的状态，不承诺现有 GPUI API 或全部视觉像素兼容。本轮未覆盖原生深色、其他 DPI / 平台或讲述人的实际播报；高对比度是应用预览，不是系统主题专项复验。
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。
