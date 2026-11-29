@@ -14,7 +14,7 @@ cargo run --manifest-path nsh/Cargo.toml --bin fluent-nsh-gallery --locked
 
 向下滚动可继续操作 Dialog、TextInput 和 Carousel。两个入口共用这三组示例的组件和状态接线。F2 只在编辑框持有焦点时切换遮罩；轮播方向键只在轮播获得焦点时换页。
 
-下方的 **Feedback form** 将 [Field、Label、Textarea](src/form.rs) 与已有的 TextInput、Button 组合起来。点击标签可聚焦编辑器；提交空表单会显示错误并聚焦第一个无效字段。Textarea 在 Windows 中用 Enter 换行、Tab 移至下一控件，横向 Reference 字段为只读。提交仅更新本窗口的确认信息，不写磁盘、不联网。
+下方的 **Feedback form** 将 [Field、Label、Textarea](src/form.rs) 与已有的 TextInput、Button 组合起来。点击标签可聚焦编辑器；提交空表单会显示错误并聚焦第一个无效字段。Textarea 在 Windows 中用 Enter 换行、Tab 移至下一控件，横向 Reference 字段为只读。提交仅更新本窗口的确认信息，不写磁盘、不联网。可选的 **Feedback category** 是[可搜索单选 Combobox](src/combobox.rs)：方向键跳过禁用项，Enter 确认，Escape 收起下拉框并保留编辑焦点。当前不支持多选或自由输入。
 
 GPUI Gallery 保持不变，不要求安装本地 NSH 源码。原有三组件原型仍可独立启动，默认命令不变：
 
@@ -63,9 +63,12 @@ python nsh/smoke_form_windows.py --contrast-preview --out nsh/target/windows-for
 - 聚焦 Open dialog 后用 Enter 打开。确认播报对话框与 Cancel，Tab 只在 Cancel 和 Publish 间移动。按 Escape 后不再移动焦点，也不调用「读取当前项」；确认触发器重新聚焦，并在语音回顾里看到对话框播报之后新增一行 `Open dialog`。
 - 聚焦 Display name，输入测试字符串，再按 F2。确认输入框被识别为密码字段，使用讲述人读取当前字段时不会听到测试字符串。再按 F2，确认焦点仍在输入框且可读取原值。
 - 聚焦轮播，按左右方向键，经首尾接缝换页。确认焦点停在轮播上，检查讲述人是否播报新页的位置和标题。
+- 在反馈表单聚焦 Feedback category，确认讲述人播报组合框及展开状态。按 Escape 收起，再输入 `Bug`，按 ↓、Enter；不主动重读，确认语音回顾包含 `Selected: Bug report`。
 
 参见 [Microsoft 的讲述人测试指南](https://learn.microsoft.com/windows/apps/design/accessibility/accessibility-testing#accessibility-testing-procedures)。
 
 ### 中文 IME 复验
 
 复核中文 IME 时，在前台 Gallery 聚焦 Display name，切换到已启用中文模式的微软拼音，键入 `hanzi`。确认原生候选窗和组字光标出现，按空格选择「汉字」，再按 Enter 提交并检查下方的提交文本。自动探针覆盖直接 Unicode 编辑路径。
+
+复核反馈类别时，清空 Feedback category 后用微软拼音键入 `zhongwen`。先确认显示组字和候选，按空格提交「中文」；此时下拉框仍展开、焦点仍在输入框，且尚未选中类别。再按 ↓、Enter 选中「中文支持」。

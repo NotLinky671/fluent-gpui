@@ -10,6 +10,7 @@ from smoke_windows import Probe, ROOT, click, close_app, eventually, helpers, na
 NAME = 'Your name'
 NOTES = 'Your feedback'
 REFERENCE = 'Reference'
+CATEGORY = 'Feedback category'
 SUBMIT = 'Submit feedback'
 
 
@@ -17,18 +18,23 @@ def show_form(probe, status):
     hwnd = probe.hwnd
     width, height = helpers['client_size'](hwnd)
     ox, oy = helpers['client_origin'](hwnd)
-    x, y = width - 35, height // 2  # Don't scroll inside the textarea.
+    x, y = 12, height // 2  # Keep the wheel outside editors and the scrollbar.
     post(hwnd, 0x0200, 0, x | (y << 16))
     where = ((ox + x) & 0xffff) | (((oy + y) & 0xffff) << 16)
 
     def visible():
         if all(client_point(probe, name, role) for name, role in
-               [(NAME, 'Edit'), (NOTES, 'Edit'), (SUBMIT, 'Button'), (status, None)]):
+               [(NAME, 'Edit'), (CATEGORY, 'ComboBox'), (NOTES, 'Edit'),
+                (SUBMIT, 'Button'), (status, None)]):
             return True
-        post(hwnd, 0x020a, (-120 & 0xffff) << 16, where)
+        post(hwnd, 0x020a, (-600 & 0xffff) << 16, where)
         return False
 
-    eventually(visible, 'Feedback form did not scroll into view')
+    try:
+        eventually(visible, 'Feedback form did not scroll into view')
+    except AssertionError:
+        probe.snapshot('scroll-failure')
+        raise
 
 
 def exercise(probe):
@@ -112,7 +118,62 @@ def exercise(probe):
     see('Feedback received for Morgan (2 lines).')
     show_form(probe, 'Feedback received for Morgan (2 lines).')
     save(probe, 'submitted')
-    print('Form: label focus, error descriptions, warning, multiline editing, Tab, read-only and submission passed', flush=True)
+    exercise_category(probe)
+    print('Form: fields, validation, native editing, searchable category and submission passed', flush=True)
+
+
+def category_node(probe):
+    nodes = named(probe.automation.request('tree'), CATEGORY, 'ComboBox')
+    assert len(nodes) == 1, f'Expected one accessible category ComboBox, got {nodes}'
+    return nodes[0]
+
+
+def exercise_category(probe):
+    def nodes(name):
+        return named(probe.automation.request('tree'), name)
+
+    def state(expanded, value=None):
+        def matches():
+            node = category_node(probe)
+            return (node['focused'] and node['expanded'] == expanded
+                    and (value is None or node['value'] == value))
+        eventually(matches, f'Category did not keep focus with {expanded=} and {value=}')
+
+    click_node(probe, CATEGORY, 'ComboBox')
+    probe.key(0x28)  # Down opens the list.
+    state('Expanded')
+    unavailable = eventually(lambda: nodes('Billing (unavailable)'), 'Disabled category did not render')
+    assert not unavailable[0]['enabled']
+    save(probe, 'category-expanded')
+    probe.key(0x1b)
+    state('Collapsed', '')
+    probe.key(0x28)
+    state('Expanded')
+    probe.key(0x28)  # Skip the disabled Billing option after Bug report.
+    probe.key(0x0d)
+    state('Collapsed', 'Feature request')
+    probe.type_text('zzzzz')
+    state('Expanded', 'zzzzz')
+    eventually(lambda: nodes('No matching options'), 'Missing empty search state')
+    probe.key(0x1b)
+    state('Collapsed', 'Feature request')
+    probe.type_text('Bug')
+    state('Expanded', 'Bug')
+    eventually(lambda: nodes('Bug report'), 'Matching category did not render')
+    assert not nodes('Feature request'), 'Unmatched category remains visible in filtered list'
+    save(probe, 'category-filtered')
+    probe.key(0x28)
+    probe.key(0x0d)
+    state('Collapsed', 'Bug report')
+    eventually(lambda: nodes('Selected: Bug report'), 'Missing accepted selection announcement')
+    probe.key(0x09)
+    eventually(lambda: any(n['focused'] for n in named(probe.automation.request('tree'), NOTES, 'Edit')),
+               'Tab from selected category did not reach feedback editor')
+    click_node(probe, SUBMIT, 'Button')
+    summary = 'Feedback received for Morgan (2 lines, Bug report).'
+    eventually(lambda: nodes(summary), 'Selected category was not used in submission')
+    show_form(probe, summary)
+    save(probe, 'category-submitted')
 
 
 def main():

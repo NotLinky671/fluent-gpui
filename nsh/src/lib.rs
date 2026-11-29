@@ -2,6 +2,7 @@
 
 mod accessibility;
 mod carousel;
+pub mod combobox;
 pub mod component_gallery;
 pub mod controls;
 mod dialog;

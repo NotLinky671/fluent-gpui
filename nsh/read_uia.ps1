@@ -62,7 +62,15 @@ function Read-Element($element) {
     $protected = $null
     $readonly = $null
     $help = $null
-    if ($current.ControlType -eq [Windows.Automation.ControlType]::Edit) {
+    $valuePattern = $null
+    $expanded = $null
+    $expansion = $null
+    if ($current.ControlType -eq [Windows.Automation.ControlType]::ComboBox -and
+        $element.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expansion)) {
+        $expanded = $expansion.Current.ExpandCollapseState.ToString()
+    }
+    if ($current.ControlType -eq [Windows.Automation.ControlType]::Edit -or
+        $current.ControlType -eq [Windows.Automation.ControlType]::ComboBox) {
         if ($current.IsPassword) {
             # Keep actual password values out of both JSON and diagnostics.
             $valuePattern = $null
@@ -75,8 +83,8 @@ function Read-Element($element) {
                 text_pattern = $hasText
                 text_empty = !$hasText -or [string]::IsNullOrEmpty($textPattern.DocumentRange.GetText(-1))
             }
-        } else {
-            $valueState = $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current
+        } elseif ($element.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$valuePattern)) {
+            $valueState = $valuePattern.Current
             $value = $valueState.Value
             $readonly = $valueState.IsReadOnly
             $help = $current.HelpText
@@ -94,6 +102,7 @@ function Read-Element($element) {
     return @{
         enabled = $current.IsEnabled
         toggle = $toggleState
+        expanded = $expanded
         selected = $selected
         bounds = @($rect.X, $rect.Y, $rect.Width, $rect.Height)
         value = $value
