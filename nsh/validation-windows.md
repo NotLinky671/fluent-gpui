@@ -107,6 +107,16 @@ Windows x64 10.0.26200，150% DPI，系统动画开启，NSH 0.7.2。以 `9d98ea
 
 旧原型普通冒烟、统一窗口基础控件的浅色和高对比度预览、缩窄布局，以及格式、Clippy、Rust 测试、文档和锁定构建通过。统一窗口的讲述人专项只复验 Dialog，合并后的系统主题切换和其他平台未复验。
 
+## 统一图库：反馈表单
+
+基准 `0a5b66c`，叠加本轮 Field、Label、Textarea 和反馈表单差异。Windows x64 10.0.26200、Rust 1.98.0、已发布 NSH 0.7.2、150% DPI，客户区 1560 × 1035。独立 NSH 工作树修改，不改 GPUI 或上游 NSH。
+
+[原生表单探针](smoke_form_windows.py) 分别在浅色与图库高对比度预览通过。它点击名称与反馈标签验证原生编辑器收到焦点，提交空表单核对必填错误、首个无效字段焦点和 UIA HelpText；补填后核对错误消失及短评只警告、不阻止提交。测试用 Unicode 输入 `短评`，再用 Enter 换行、用 Tab 移至只读 Reference 与提交按钮，确认 Reference 不可编辑，最终用 Enter 提交两行内容。表单只更新窗口确认信息，不联网、不持久化。
+
+回归对照：横向标签列曾误写 `percentage(33.0)`，把只读编辑器挤出可用布局；改用表示 33% 的 `percentage(0.33)` 后可显示并导航。仅绑定 `accessibility_description` 时，Windows 探针无法在 HelpText 读到必填提示；改用 NSH 的 `hint` 后，提示与实时校验描述均可读。
+
+格式、Clippy、Rust 测试、文档、两入口锁定构建和既有基础控件、统一图库、旧原型的普通冒烟均通过。表单初始、报错及提交证据位于仓库根 `target/nsh-form-check/`。新表单尚未执行真实系统高对比度、讲述人、中文 IME 组字或非 Windows 平台测试；探针没有单独读取 `IsDataValidForForm`，不把 HelpText 通过等同于该属性已验证。
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。

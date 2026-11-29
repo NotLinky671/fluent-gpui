@@ -14,6 +14,8 @@ cargo run --manifest-path nsh/Cargo.toml --bin fluent-nsh-gallery --locked
 
 向下滚动可继续操作 Dialog、TextInput 和 Carousel。两个入口共用这三组示例的组件和状态接线。F2 只在编辑框持有焦点时切换遮罩；轮播方向键只在轮播获得焦点时换页。
 
+下方的 **Feedback form** 将 [Field、Label、Textarea](src/form.rs) 与已有的 TextInput、Button 组合起来。点击标签可聚焦编辑器；提交空表单会显示错误并聚焦第一个无效字段。Textarea 在 Windows 中用 Enter 换行、Tab 移至下一控件，横向 Reference 字段为只读。提交仅更新本窗口的确认信息，不写磁盘、不联网。
+
 GPUI Gallery 保持不变，不要求安装本地 NSH 源码。原有三组件原型仍可独立启动，默认命令不变：
 
 ```powershell
@@ -42,9 +44,11 @@ python nsh/smoke_windows.py --mode high-contrast --out nsh/target/windows-smoke-
 python nsh/smoke_controls_windows.py
 python nsh/smoke_controls_windows.py --contrast-preview --out nsh/target/windows-controls-contrast
 python nsh/smoke_unified_windows.py
+python nsh/smoke_form_windows.py
+python nsh/smoke_form_windows.py --contrast-preview --out nsh/target/windows-form-contrast
 ```
 
-原型、基础控件和统一图库探针分别写入 `nsh/target/windows-smoke`、`nsh/target/windows-controls-smoke` 和 `nsh/target/windows-unified-smoke`。可通过 `--exe` 和 `--out` 指定构建产物与输出目录。详细结果及平台限制见[验证记录](validation-windows.md)。
+原型、基础控件、统一图库和表单探针分别写入 `nsh/target/windows-smoke`、`nsh/target/windows-controls-smoke`、`nsh/target/windows-unified-smoke` 和 `nsh/target/windows-form-smoke`。可通过 `--exe` 和 `--out` 指定构建产物与输出目录。详细结果及平台限制见[验证记录](validation-windows.md)。
 
 两个辅助功能模式默认通过 Gallery 启动参数预览，不写入 Windows 设置。Gallery 启动时读取所选 Windows 对比度主题的系统色，更换对比度主题后需重新启动 Gallery。
 

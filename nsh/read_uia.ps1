@@ -60,6 +60,8 @@ function Read-Element($element) {
     $current = $element.Current
     $value = $null
     $protected = $null
+    $readonly = $null
+    $help = $null
     if ($current.ControlType -eq [Windows.Automation.ControlType]::Edit) {
         if ($current.IsPassword) {
             # Keep actual password values out of both JSON and diagnostics.
@@ -74,7 +76,10 @@ function Read-Element($element) {
                 text_empty = !$hasText -or [string]::IsNullOrEmpty($textPattern.DocumentRange.GetText(-1))
             }
         } else {
-            $value = $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+            $valueState = $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current
+            $value = $valueState.Value
+            $readonly = $valueState.IsReadOnly
+            $help = $current.HelpText
         }
     }
     $toggle = $null
@@ -92,6 +97,8 @@ function Read-Element($element) {
         selected = $selected
         bounds = @($rect.X, $rect.Y, $rect.Width, $rect.Height)
         value = $value
+        readonly = $readonly
+        help = $help
         name = $current.Name
         role = $current.ControlType.ProgrammaticName
         focused = $current.HasKeyboardFocus

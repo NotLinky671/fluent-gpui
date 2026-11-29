@@ -5,6 +5,8 @@ mod carousel;
 pub mod component_gallery;
 pub mod controls;
 mod dialog;
+pub mod form;
+mod form_demo;
 mod gallery_samples;
 mod text_input;
 
@@ -14,7 +16,7 @@ use accessibility::Accessibility;
 
 pub use carousel::{CarouselSlide, carousel};
 pub use dialog::fluent_dialog;
-pub use text_input::{TextInputOptions, text_input};
+pub use text_input::{TextInputOptions, text_input, text_input_in_field};
 
 fn button(
     label: &'static str,

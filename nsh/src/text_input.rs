@@ -1,6 +1,9 @@
 use nsh_core::{element::input, prelude::*};
 
-use crate::Accessibility;
+use crate::{
+    Accessibility,
+    form::{FieldControl, editor_border},
+};
 
 /// State modifiers for a native text input.
 #[derive(Default)]
@@ -42,6 +45,46 @@ pub(crate) fn text_input_with_focus(
     on_select: impl Fn((u32, u32)) + 'static,
     on_submit: impl Fn(&str) + 'static,
 ) -> impl IntoElement {
+    text_input_impl(
+        Some(label),
+        None,
+        placeholder,
+        value,
+        options,
+        focused,
+        (on_select, on_submit),
+    )
+}
+
+/// Uses the field's visible label, validation and help with the native editor.
+pub fn text_input_in_field(
+    field: FieldControl,
+    placeholder: &'static str,
+    value: Signal<String>,
+    options: TextInputOptions,
+    on_select: impl Fn((u32, u32)) + 'static,
+    on_submit: impl Fn(&str) + 'static,
+) -> impl IntoElement {
+    text_input_impl(
+        None,
+        Some(field),
+        placeholder,
+        value,
+        options,
+        signal(None),
+        (on_select, on_submit),
+    )
+}
+
+fn text_input_impl(
+    label: Option<&'static str>,
+    field: Option<FieldControl>,
+    placeholder: &'static str,
+    value: Signal<String>,
+    options: TextInputOptions,
+    focused: Signal<Option<bool>>,
+    (on_select, on_submit): (impl Fn((u32, u32)) + 'static, impl Fn(&str) + 'static),
+) -> impl IntoElement {
     let palette = Accessibility::current().palette;
     let TextInputOptions {
         masked,
@@ -50,18 +93,20 @@ pub(crate) fn text_input_with_focus(
     } = options;
     let plain = element_ref();
     let secure = element_ref();
+    let is_disabled = move || disabled.get() || field.is_some_and(FieldControl::disabled);
     let selection = signal((0, 0));
     let on_select = std::rc::Rc::new(on_select);
     let on_submit = std::rc::Rc::new(on_submit);
 
     effect(move || {
         let is_masked = masked.get();
+        let next = if is_masked { secure } else { plain };
+        if let Some(field) = field {
+            field.set_editor(next);
+        }
         let previous_focus = untracked(|| focused.get());
-        if previous_focus.is_some_and(|previous| previous != is_masked)
-            && !untracked(|| disabled.get())
-        {
+        if previous_focus.is_some_and(|previous| previous != is_masked) && !untracked(is_disabled) {
             let (start, end) = untracked(|| selection.get());
-            let next = if is_masked { secure } else { plain };
             after_answer(move || {
                 next.set_selection(start, end);
                 next.focus();
@@ -73,6 +118,12 @@ pub(crate) fn text_input_with_focus(
         let active = move || masked.get() == is_secure;
         let on_select = on_select.clone();
         let on_submit = on_submit.clone();
+        let editor = input().element_ref(&handle);
+        let editor = if let Some(field) = field {
+            field.describe_input(editor)
+        } else {
+            editor.label(label.unwrap_or_default())
+        };
         // Keep both RichEdit hosts mounted. Replacing a live host can release
         // its COM object during native paint and reenter NSH's window procedure.
         view()
@@ -88,15 +139,13 @@ pub(crate) fn text_input_with_focus(
                 }
             })
             .child(
-                input()
-                    .element_ref(&handle)
-                    .label(label)
+                editor
                     .value(move || if active() { value.get() } else { String::new() })
                     .placeholder(placeholder)
                     .masked(is_secure)
                     .readonly(readonly)
-                    .disabled(move || disabled.get() || !active())
-                    .focusable(move || active() && !disabled.get())
+                    .disabled(move || is_disabled() || !active())
+                    .focusable(move || active() && !is_disabled())
                     .on_change(move |text: &str| {
                         if active() {
                             value.set(text.to_owned());
@@ -125,14 +174,24 @@ pub(crate) fn text_input_with_focus(
                     .rounded(px(4.0))
                     .border_1()
                     .border_color(move || {
+                        if let Some(field) = field {
+                            return editor_border(
+                                palette,
+                                focused.get() == Some(is_secure),
+                                field.invalid(),
+                                is_disabled(),
+                                true,
+                            );
+                        }
                         rgb(if focused.get() == Some(is_secure) {
                             palette.focus
                         } else {
                             palette.border
                         })
+                        .to_hsla()
                     })
                     .bg(move || {
-                        rgb(if disabled.get() {
+                        rgb(if is_disabled() {
                             palette.disabled_surface
                         } else {
                             palette.surface
@@ -140,7 +199,7 @@ pub(crate) fn text_input_with_focus(
                     })
                     .text_size(px(14.0))
                     .text_color(move || {
-                        rgb(if disabled.get() {
+                        rgb(if is_disabled() {
                             palette.disabled_text
                         } else {
                             palette.ink
@@ -151,7 +210,7 @@ pub(crate) fn text_input_with_focus(
     };
     view()
         .gap_1()
-        .child(text(label).text_size(px(14.0)).text_color(rgb(palette.ink)))
+        .children(label.map(|label| text(label).text_size(px(14.0)).text_color(rgb(palette.ink))))
         .child(
             view()
                 .relative()

@@ -8,6 +8,7 @@ use crate::{
         ButtonAppearance, CheckboxState, fluent_button, fluent_checkbox, fluent_radio,
         fluent_radio_group, fluent_switch,
     },
+    form_demo::feedback_form,
     gallery_samples::{carousel_demo, text_input_demo, with_dialog_demo},
 };
 
@@ -37,6 +38,8 @@ pub fn ComponentGallery() -> impl IntoElement {
                     .child(demo("06", "TextInput", "Native editing and password masking (F2)", p, text_input_demo())))
                 .child(view().flex_row()
                     .child(demo("07", "Carousel", "Wrap between slides with the arrow keys", p, carousel_demo())))
+                .child(view().flex_row()
+                    .child(demo("08", "Feedback form", "Field, Label and native Textarea", p, feedback_form(p))))
                 .child(description("Keyboard: Tab to move · Space to activate · Arrow keys within a radio group or carousel", p)),
         ))
     })
