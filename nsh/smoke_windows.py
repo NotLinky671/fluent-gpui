@@ -91,6 +91,19 @@ class Probe:
         self.out = out
         self.automation = automation
         self.scale = helpers['scale_of'](hwnd)
+        self.events = []
+
+    def expect_carousel_name(self, name):
+        def observed():
+            batch = self.automation.request('events')
+            self.events.extend(batch)
+            return name in batch
+
+        try:
+            eventually(observed, f'UI Automation did not report the new Carousel name: {name}')
+        finally:
+            (self.out / 'uia-carousel-name-events.json').write_text(
+                json.dumps(self.events, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
     def capture(self, name):
         frame = capture(self.hwnd)
@@ -207,6 +220,11 @@ def assert_input(probe, name, masked, selection):
     fields = named(tree, 'Display name', 'Edit')
     assert len(fields) == 1, 'The inactive native editor leaked into UI Automation'
     assert fields[0]['focused'] and fields[0]['password'] == masked, fields[0]
+    if masked:
+        protected = fields[0]['protected']
+        assert protected['value_empty'] and protected['text_empty'], protected
+    else:
+        assert fields[0]['value'] == 'Fluent 文字', 'Plain editor did not expose the fixture through UIA'
     assert named(tree, f'Selection {selection}'), f'Wrong selection: {tree}'
 
 
@@ -283,13 +301,17 @@ def carousel_smoke(probe, gallery):
     assert gallery.getpixel(slide_point) == first, 'Wrong initial slide'
     probe.automation.request('invoke Previous')
     probe.wait_for_pixel('carousel-wrapped', slide_point, last)
+    probe.expect_carousel_name('Carousel, slide 3 of 3. Validate. Check interaction and accessibility.')
     probe.click(800, 950)
     probe.wait_for_pixel('carousel-first', slide_point, first)
+    probe.expect_carousel_name('Carousel, slide 1 of 3. Design. Build a clear visual hierarchy.')
     probe.click(720, 710)
     probe.key(0x27)
     probe.wait_for_pixel('carousel-next', slide_point, second)
     tree = probe.snapshot('carousel-next-uia')
-    group = named(tree, 'Carousel, slide 2 of 3. Develop. Compose native controls and layouts.', 'Group')
+    current_slide = 'Carousel, slide 2 of 3. Develop. Compose native controls and layouts.'
+    group = named(tree, current_slide, 'Group')
+    probe.expect_carousel_name(current_slide)
     assert len(group) == 1 and group[0]['focused'], 'Focused carousel did not expose its selected slide'
     assert not any(named(tree, title) for title in ('Design', 'Develop', 'Validate')), 'Peeks leaked into UI Automation'
     initial = probe.capture('carousel-before-reversal')
@@ -487,6 +509,7 @@ def main():
             elif args.mode == 'high-contrast':
                 high_contrast_smoke(probe, gallery, colors)
             else:
+                automation.request('watch')
                 dialog_smoke(probe)
                 text_input_smoke(probe, gallery)
                 carousel_smoke(probe, gallery)

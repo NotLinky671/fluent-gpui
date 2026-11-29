@@ -37,4 +37,18 @@ python nsh/smoke_windows.py --mode high-contrast --out nsh/target/windows-smoke-
 
 在 Windows「辅助功能」中关闭「视觉效果 → 动画效果」或启用「对比度主题」，可向相应命令加上 `--system-settings`，要求探针核对系统状态并按系统配色或动画偏好运行。复核减少动效时保持对比度主题关闭，便于探针使用普通配色的像素断言。
 
+普通模式还会检查遮罩编辑器的 UIA 值保护，并将窗口内轮播换页的 UIA 名称变更事件写到 `uia-carousel-name-events.json`。
+
+### 讲述人复验
+
+在交互式 Windows 桌面开启讲述人（`Win+Ctrl+Enter`），启动 Gallery 后按 Tab 导航。轮播接收方向键时可关闭讲述人的扫描模式（讲述人键 + Space）。记录实际播报的内容和顺序。
+
+- 聚焦 Open dialog 后用 Enter 打开。确认播报对话框与 Cancel，Tab 只在 Cancel 和 Publish 间移动。按 Escape，确认触发器重新聚焦并被读出。
+- 聚焦 Display name，输入测试字符串，再按 F2。确认输入框被识别为密码字段，使用讲述人读取当前字段时不会听到测试字符串。再按 F2，确认焦点仍在输入框且可读取原值。
+- 聚焦轮播，按左右方向键，经首尾接缝换页。确认焦点停在轮播上，检查讲述人是否播报新页的位置和标题。
+
+参见 [Microsoft 的讲述人测试指南](https://learn.microsoft.com/windows/apps/design/accessibility/accessibility-testing#accessibility-testing-procedures)。
+
+### 中文 IME 复验
+
 复核中文 IME 时，在前台 Gallery 聚焦 Display name，切换到已启用中文模式的微软拼音，键入 `hanzi`。确认原生候选窗和组字光标出现，按空格选择「汉字」，再按 Enter 提交并检查下方的提交文本。自动探针覆盖直接 Unicode 编辑路径。

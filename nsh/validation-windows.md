@@ -42,6 +42,19 @@
 
 负向对照使用同一原型二进制，去掉两个预览启动参数。减少动效探针检出 Dialog 的中间透明度，高对比度探针检出标题未使用指定前景色。
 
+## Windows UI Automation 复验
+
+以 `d50a4cb01791a5ed561c31ef87783224e7aca070` 构建 Gallery，使用随本节提交的自动化探针。Windows x64 10.0.26200，150% DPI，NSH 0.7.2。证据目录为仓库根的 `target/nsh-system-followup/`。
+
+| 操作 | 结果 | 证据 |
+| --- | --- | --- |
+| Dialog 的打开、Tab 循环和退出 | 通过 | UIA 快照确认初始焦点落在 Cancel，焦点在 Cancel 与 Publish 间循环，Escape、主按钮和遮罩三条退出路径均将焦点归还触发器 |
+| TextInput 的密码模式 | 通过 | 明文模式下 `ValuePattern` 读到测试字符串。遮罩模式下只有一个可见的 `Edit`，`IsPassword` 为真，`ValuePattern` 返回空串，`TextPattern` 不可用。`normal/input-masked-uia.json` 中的遮罩检查仅保存布尔结果 |
+| Carousel 从第 1 页回绕到第 3 页，再返回第 1 页并用方向键前进到第 2 页 | 通过 | 在 Gallery 窗口的 UIA 子树内订阅 `NameProperty`，收到包含新页码、标题和描述的事件。记录见 `normal/uia-carousel-name-events.json` |
+| Gallery 减少动效与高对比度预览 | 通过 | 沿用前一节的像素和交互断言，在 `reduced-motion/` 与 `high-contrast/` 复跑 |
+| 系统动画与对比度主题 | 未运行 | 此桌面环境打开辅助功能设置时返回访问拒绝。以 `--system-settings` 复跑的两个模式均在启动 Gallery 前报告前置条件未满足。系统回读为动画开启、对比度主题关闭 |
+| Windows 讲述人播报 | 未运行 | 直接启动返回 Win32 错误 740（需要提升权限），键盘快捷键也未启动讲述人。UIA 快照和属性事件已单独核对，播报内容待在交互式桌面人工验证 |
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。
