@@ -104,7 +104,9 @@ A missing or wrong-checksum archive fails explicitly. Run cargo fetch --locked o
   factor, paint)` replays the subtree the closure painted through
   `Scene::replay_scaled`, and `Primitive::scaled_and_clipped` scales bounds,
   corner radii, border widths, blur radii, path vertices, underline thickness
-  and sprite transforms about the anchor. Fluent's dialog entrance needs it
+  and sprite bounds about the anchor. The replay expresses each sprite matrix
+  in the scaled coordinate space so glyphs and their backgrounds scale together.
+  Fluent's dialog presence needs it
   because GPUI layout elements have no transform and only SVG elements accept
   `Transformation`; paint order, hitboxes and the a11y tree are untouched
   because only the recorded primitives are replayed.
