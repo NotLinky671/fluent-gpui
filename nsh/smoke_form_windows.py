@@ -18,7 +18,8 @@ def show_form(probe, status):
     hwnd = probe.hwnd
     width, height = helpers['client_size'](hwnd)
     ox, oy = helpers['client_origin'](hwnd)
-    x, y = 12, height // 2  # Keep the wheel outside editors and the scrollbar.
+    inset = round(16 * probe.scale)
+    x, y = width - inset, height // 2  # Wheel over the content margin, clear of the navigation pane.
     post(hwnd, 0x0200, 0, x | (y << 16))
     where = ((ox + x) & 0xffff) | (((oy + y) & 0xffff) << 16)
 
@@ -59,6 +60,9 @@ def exercise(probe):
     def see(text):
         eventually(lambda: named(tree(), text), f'Missing status: {text}')
 
+    if not client_point(probe, 'Show Feedback form samples', 'Button'):
+        click_node(probe, 'Toggle navigation', 'Button')
+    click_node(probe, 'Show Feedback form samples', 'Button')
     show_form(probe, 'No feedback submitted yet.')
     assert 'Required.' in field(NAME)['help']
     assert 'Enter starts a new line.' in field(NOTES)['help']

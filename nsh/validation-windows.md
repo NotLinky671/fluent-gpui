@@ -129,6 +129,23 @@ Windows x64 10.0.26200，150% DPI，系统动画开启，NSH 0.7.2。以 `9d98ea
 
 格式、Clippy、单测、文档、锁定构建，以及基础控件、统一图库和旧原型普通冒烟通过。证据存于仓库根 `target/nsh-combobox-check/`（包括 `ime/ime-candidate-desktop.png` 和 `narrator-fixed/recap.png`）。原生深色、其他系统对比主题、其他读屏器和平台不在本轮覆盖范围；讲述人验证的是标签、展开/折叠和确认选中项，不声称逐项方向键浏览播报已验证。
 
+## Gallery 标题栏、导航与搜索
+
+基准是 `280a332408cce4a393e0c9e9e7a88a8893afecdd`，验证范围是本节对应的 NSH Gallery 导航改动。环境为 Windows x64 10.0.26200、NSH 0.7.2、rustc 1.98.0，150% DPI，浅色和 Gallery 高对比度预览。宽窗客户区为 1560 × 1035 px。
+
+Overview 保留完整示例，选单项可直接进入组件页。标题栏承载返回、搜索和系统窗口按钮。宽窗侧栏停靠，窄窗打开侧栏时暂时隐藏页面绘制，并通过 UI Automation 属性隐藏背景子树。页面切换沿用同一批已挂载的组件和原生输入控件，避免重建 RichEdit。
+
+| 命令或原生操作 | 结果 | 证据 |
+|---|---|---|
+| 独立 NSH workspace 的 fmt、Clippy、test、doc、锁定构建 | 通过 | Clippy 使用 `-D warnings`，两项 Rust 单测通过。依赖来自 NSH 发布包的原有离线缓存 |
+| [导航探针](smoke_navigation_windows.py)，浅色和高对比度预览 | 通过 | `WM_NCHITTEST` 检查拖动、关闭、按钮与搜索输入；核对搜索、无结果、Enter、Escape、路由、返回和输入值保留。窄窗验证 Tab 循环、背景 UIA 隔离、外侧点击关闭和恢复宽窗。高对比度预览检查三个 caption 字形可见 |
+| [基础控件探针](smoke_controls_windows.py)、[表单探针](smoke_form_windows.py)，浅色和高对比度预览 | 通过 | 既有按钮、选择控件、表单校验、原生编辑、Combobox 及提交 |
+| [统一 Gallery 探针](smoke_unified_windows.py)及[旧原型探针](smoke_windows.py)，浅色 | 通过 | 复验 Dialog 与背景隔离、焦点归还、输入遮罩及 Carousel 键盘和循环 |
+
+回归对照中，只有布局隐藏时，Button 页仍会在 UIA 树中暴露 Checkbox 的 `Select all channels`。窄窗仅禁用背景指针事件时，从搜索框按 Tab 也无法直接到侧栏。最终探针要求背景退出 UIA，且 Tab 按顺序经过侧栏条目后回到导航开关。
+
+证据保存在仓库根的 `target/nsh-navigation-check/`。此轮覆盖 Gallery 高对比度预览。系统高对比度主题的标题栏、深色、其他 DPI、讲述人实际播报和其他平台尚待复验。
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。

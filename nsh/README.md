@@ -12,9 +12,11 @@ cargo run --manifest-path nsh/Cargo.toml --bin fluent-nsh-gallery --locked
 
 [Fluent NSH Gallery](src/component_gallery.rs) 是独立的新窗口，首批迁移默认（Medium）尺寸的 [Button、Checkbox、RadioGroup 和 Switch](src/controls.rs)。按钮提供五种外观和禁用样例；复选框展示受控混合态，单选组展示单一 Tab 停点和方向键换项，两个开关可独立切换。Fluent 层负责样式及受控值接口，NSH 负责基础事件与无障碍语义。交互结果直接显示在样例下方。
 
-向下滚动可继续操作 Dialog、TextInput 和 Carousel。两个入口共用这三组示例的组件和状态接线。F2 只在编辑框持有焦点时切换遮罩；轮播方向键只在轮播获得焦点时换页。
+[Gallery 导航](src/gallery_navigation.rs)集成在 Windows 标题栏中，保留系统的最小化、最大化和关闭按钮。侧栏按组件分组，Overview 显示全部示例。选择条目进入对应页面，用标题栏返回按钮回到上一页。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。窗口宽度达到 960 个逻辑像素时可停靠侧栏，窄窗使用遮罩，点击侧栏外侧也可关闭。切换页面保留当前进程中的示例状态。
 
-下方的 **Feedback form** 将 [Field、Label、Textarea](src/form.rs) 与已有的 TextInput、Button 组合起来。点击标签可聚焦编辑器；提交空表单会显示错误并聚焦第一个无效字段。Textarea 在 Windows 中用 Enter 换行、Tab 移至下一控件，横向 Reference 字段为只读。提交仅更新本窗口的确认信息，不写磁盘、不联网。可选的 **Feedback category** 是[可搜索单选 Combobox](src/combobox.rs)：方向键跳过禁用项，Enter 确认，Escape 收起下拉框并保留编辑焦点。当前不支持多选或自由输入。
+Dialog、TextInput 和 Carousel 可通过侧栏访问。两个入口共用这三组示例的组件和状态接线。F2 只在编辑框持有焦点时切换遮罩。轮播获得焦点时可用方向键换页。
+
+侧栏的 **Feedback form** 将 [Field、Label、Textarea](src/form.rs) 与已有的 TextInput、Button 组合起来。点击标签可聚焦编辑器；提交空表单会显示错误并聚焦第一个无效字段。Textarea 在 Windows 中用 Enter 换行、Tab 移至下一控件，横向 Reference 字段为只读。提交仅更新本窗口的确认信息，不写磁盘、不联网。可选的 **Feedback category** 是[可搜索单选 Combobox](src/combobox.rs)：方向键跳过禁用项，Enter 确认，Escape 收起下拉框并保留编辑焦点。当前不支持多选或自由输入。
 
 GPUI Gallery 保持不变，不要求安装本地 NSH 源码。原有三组件原型仍可独立启动，默认命令不变：
 
@@ -46,9 +48,11 @@ python nsh/smoke_controls_windows.py --contrast-preview --out nsh/target/windows
 python nsh/smoke_unified_windows.py
 python nsh/smoke_form_windows.py
 python nsh/smoke_form_windows.py --contrast-preview --out nsh/target/windows-form-contrast
+python nsh/smoke_navigation_windows.py
+python nsh/smoke_navigation_windows.py --contrast-preview --out nsh/target/windows-navigation-contrast
 ```
 
-原型、基础控件、统一图库和表单探针分别写入 `nsh/target/windows-smoke`、`nsh/target/windows-controls-smoke`、`nsh/target/windows-unified-smoke` 和 `nsh/target/windows-form-smoke`。可通过 `--exe` 和 `--out` 指定构建产物与输出目录。详细结果及平台限制见[验证记录](validation-windows.md)。
+原型、基础控件、统一图库、表单和导航探针分别写入 `nsh/target/windows-smoke`、`nsh/target/windows-controls-smoke`、`nsh/target/windows-unified-smoke`、`nsh/target/windows-form-smoke` 和 `nsh/target/windows-navigation-smoke`。可通过 `--exe` 和 `--out` 指定构建产物与输出目录。详细结果及平台限制见[验证记录](validation-windows.md)。
 
 两个辅助功能模式默认通过 Gallery 启动参数预览，不写入 Windows 设置。Gallery 启动时读取所选 Windows 对比度主题的系统色，更换对比度主题后需重新启动 Gallery。
 

@@ -1,0 +1,472 @@
+use nsh_core::{
+    AccessibilityCurrent,
+    desktop::{Backdrop, TitleBarOptions, TitleBarStyle, WindowAttributes},
+    element::{KeyOptions, Memo, StyleRefinement, desktop::title_bar, input},
+    keymap::When,
+    prelude::*,
+};
+
+use crate::accessibility::Palette;
+
+const TITLE: &str = "Fluent NSH Gallery";
+const TITLE_BAR_HEIGHT: f32 = 48.0;
+const PANE_WIDTH: f32 = 220.0;
+const DOCKED_WIDTH: f32 = 960.0;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Page {
+    Overview,
+    Button,
+    Checkbox,
+    RadioGroup,
+    Switch,
+    TextInput,
+    Feedback,
+    Dialog,
+    Carousel,
+}
+
+impl Page {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Overview => "Overview",
+            Self::Button => "Button",
+            Self::Checkbox => "Checkbox",
+            Self::RadioGroup => "RadioGroup",
+            Self::Switch => "Switch",
+            Self::TextInput => "TextInput",
+            Self::Feedback => "Feedback form",
+            Self::Dialog => "Dialog",
+            Self::Carousel => "Carousel",
+        }
+    }
+
+    fn matches(self, query: &str) -> bool {
+        let keywords = match self {
+            Self::Overview => "home all samples",
+            Self::Button => "action appearance",
+            Self::Checkbox => "check box mixed selection",
+            Self::RadioGroup => "radio group radio button selection",
+            Self::Switch => "toggle setting",
+            Self::TextInput => "text input editor password",
+            Self::Feedback => "field label textarea text area combobox combo box form validation",
+            Self::Dialog => "modal overlay",
+            Self::Carousel => "slides animation",
+        };
+        let name = self.name().to_ascii_lowercase();
+        query
+            .split_whitespace()
+            .all(|word| name.contains(word) || keywords.contains(word))
+    }
+}
+
+const GROUPS: &[(&str, &[Page])] = &[
+    ("", &[Page::Overview]),
+    (
+        "Controls",
+        &[Page::Button, Page::Checkbox, Page::RadioGroup, Page::Switch],
+    ),
+    ("Forms", &[Page::TextInput, Page::Feedback]),
+    ("Overlays", &[Page::Dialog]),
+    ("Content", &[Page::Carousel]),
+];
+
+pub(super) fn window_attributes(palette: Palette) -> WindowAttributes {
+    let mut title_bar = TitleBarOptions::default();
+    title_bar.style = TitleBarStyle::Hidden;
+    title_bar.height = Some(px(TITLE_BAR_HEIGHT));
+
+    let mut attributes = WindowAttributes::default();
+    attributes.title_bar = Some(title_bar);
+    attributes.min_size = Some(Some(size(px(424.0), px(440.0))));
+    attributes.backdrop = Some(if palette.high_contrast {
+        Backdrop::None
+    } else {
+        Backdrop::Window
+    });
+    attributes
+}
+
+#[derive(Clone, Copy)]
+struct Navigation {
+    page: Signal<Page>,
+    history: Signal<Vec<Page>>,
+    query: Signal<String>,
+    docked: Memo<bool>,
+    wide_open: Signal<bool>,
+    narrow_open: Signal<bool>,
+    search: ElementRef,
+    toggle: ElementRef,
+    heading: ElementRef,
+    content: ElementRef,
+}
+
+impl Navigation {
+    fn filtering(self) -> bool {
+        self.query.with(|query| !query.trim().is_empty())
+    }
+
+    fn open(self) -> bool {
+        self.filtering()
+            || if self.docked.get() {
+                self.wide_open.get()
+            } else {
+                self.narrow_open.get()
+            }
+    }
+
+    fn overlay(self) -> bool {
+        !self.docked.get() && self.open()
+    }
+
+    fn toggle(self) {
+        let open = !self.open();
+        self.query.set(String::new());
+        if self.docked.get() {
+            self.wide_open.set(open);
+        } else {
+            self.narrow_open.set(open);
+        }
+        if !open {
+            self.toggle.focus();
+        }
+    }
+
+    fn dismiss(self) {
+        self.query.set(String::new());
+        self.narrow_open.set(false);
+        self.toggle.focus();
+    }
+
+    fn show(self, page: Page) {
+        self.query.set(String::new());
+        self.narrow_open.set(false);
+        self.page.set(page);
+        after_answer(move || {
+            self.content.scroll_to_offset(px(0.0), false);
+            self.heading.focus();
+        });
+    }
+
+    fn select(self, page: Page) {
+        let current = self.page.get();
+        if current != page {
+            self.history.update(|history| history.push(current));
+        }
+        self.show(page);
+    }
+
+    fn back(self) {
+        let mut previous = None;
+        self.history.update(|history| previous = history.pop());
+        if let Some(page) = previous {
+            self.show(page);
+        }
+    }
+}
+
+pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> View) -> View {
+    let nav = Navigation {
+        page: signal(Page::Overview),
+        history: signal(Vec::new()),
+        query: signal(String::new()),
+        docked: computed(|| window().width >= px(DOCKED_WIDTH)),
+        wide_open: signal(true),
+        narrow_open: signal(false),
+        search: element_ref(),
+        toggle: element_ref(),
+        heading: element_ref(),
+        content: element_ref(),
+    };
+    let filter = computed(move || nav.query.with(|query| query.to_ascii_lowercase()));
+    let first_match = computed(move || {
+        let query = filter.get();
+        GROUPS
+            .iter()
+            .flat_map(|(_, pages)| pages.iter().copied())
+            .find(|page| page.matches(&query))
+    });
+    effect(move || {
+        if nav.docked.get() {
+            nav.narrow_open.set(false);
+        }
+    });
+    on_key_with(
+        "mod+k",
+        KeyOptions {
+            when: When::Always,
+            ..Default::default()
+        },
+        move |_| nav.search.focus(),
+    );
+    on_key_with(
+        "escape",
+        KeyOptions {
+            when: When::Always,
+            pass_through: true,
+            ..Default::default()
+        },
+        move |_| {
+            if nav.overlay() || nav.filtering() {
+                nav.dismiss();
+            }
+        },
+    );
+
+    let content = scroll()
+        .element_ref(&nav.content)
+        .size_full()
+        .bg(rgb(p.canvas))
+        .style_when(move || nav.overlay(), |style| style.invisible())
+        .accessibility_elements_hidden(move || nav.overlay())
+        .child(
+            view()
+                .w_full()
+                .max_w(px(1040.0))
+                .self_center()
+                .p_6()
+                .gap_4()
+                .child(
+                    view().gap_1().pb_2().child(
+                        text(move || match nav.page.get() {
+                            Page::Overview => TITLE,
+                            page => page.name(),
+                        })
+                        .element_ref(&nav.heading)
+                        .focusable(true)
+                        .role(AccessibilityRole::Header)
+                        .accessibility_level(1_u32)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(32.0))
+                        .text_color(rgb(p.ink)),
+                    ),
+                )
+                .child(samples(nav.page)),
+        );
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .when(p.high_contrast, |root| root.bg(rgb(p.canvas)))
+        .child(gallery_title_bar(nav, first_match, p))
+        .child(
+            view()
+                .relative()
+                .flex_1()
+                .min_h(px(0.0))
+                .pl(move || {
+                    if nav.docked.get() && nav.open() {
+                        px(PANE_WIDTH)
+                    } else {
+                        px(0.0)
+                    }
+                })
+                .child(content)
+                .child(
+                    view()
+                        .absolute()
+                        .inset_0()
+                        .bg(p.scrim())
+                        .focusable(false)
+                        .accessibility_elements_hidden(true)
+                        .style_when(move || !nav.overlay(), |style| style.hidden())
+                        .on_press(move || nav.dismiss()),
+                )
+                .child(sidebar(nav, filter, first_match, p)),
+        )
+}
+
+fn gallery_title_bar(nav: Navigation, first_match: Memo<Option<Page>>, p: Palette) -> View {
+    let back_disabled = move || nav.history.with(Vec::is_empty) || nav.overlay();
+    let title_hidden = || window().width < px(660.0);
+    view()
+        .flex_none()
+        .h(move || title_bar().top.max(px(TITLE_BAR_HEIGHT)))
+        .pl(move || title_bar().left + px(8.0))
+        .pr(move || title_bar().right + px(12.0))
+        .gap_2()
+        .items_center()
+        .flex_row()
+        .window_drag(true)
+        .child(
+            chrome_button("≡", "Toggle navigation", p)
+                .element_ref(&nav.toggle)
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(nav.open()),
+                    ..Default::default()
+                })
+                .on_press(move || nav.toggle()),
+        )
+        .child(
+            chrome_button("‹", "Go back", p)
+                .disabled(back_disabled)
+                .on_press(move || nav.back()),
+        )
+        .child(
+            text(TITLE)
+                .style_when(title_hidden, |style| style.hidden())
+                .accessibility_elements_hidden(title_hidden)
+                .flex_none()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(p.ink)),
+        )
+        .child(
+            view().flex_1().min_w(px(0.0)).items_center().child(
+                input()
+                    .element_ref(&nav.search)
+                    .label("Search components")
+                    .role(AccessibilityRole::Search)
+                    .placeholder("Search components")
+                    .value(nav.query)
+                    .on_change(move |value: &str| nav.query.set(value.to_owned()))
+                    .submit_behavior(SubmitBehavior::Submit)
+                    .on_submit(move |value: &str| {
+                        if !value.trim().is_empty()
+                            && let Some(page) = first_match.get()
+                        {
+                            nav.select(page);
+                        }
+                    })
+                    .w_full()
+                    .max_w(px(300.0))
+                    .h(px(32.0))
+                    .px_3()
+                    .border_1()
+                    .rounded(px(4.0))
+                    .border_color(rgb(p.border))
+                    .focus(|style| style.border_color(rgb(p.focus)))
+                    .bg(rgb(p.surface))
+                    .text_color(rgb(p.ink))
+                    .placeholder_color(rgb(p.muted))
+                    .text_size(px(14.0)),
+            ),
+        )
+}
+
+fn chrome_button(glyph: &'static str, label: &'static str, p: Palette) -> View {
+    view()
+        .size(px(34.0))
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.0))
+        .label(label)
+        .role(AccessibilityRole::Button)
+        .hover(move |style| style.bg(rgb(p.hover)))
+        .focus_visible(move |style| focus_outline(style, p))
+        .disabled_style(move |style| style.opacity(0.45))
+        .child(text(glyph).text_size(px(23.0)).text_color(rgb(p.ink)))
+}
+
+fn focus_outline(style: StyleRefinement, p: Palette) -> StyleRefinement {
+    style
+        .outline(px(2.0))
+        .outline_offset(px(-2.0))
+        .outline_color(rgb(p.focus))
+}
+
+fn sidebar(
+    nav: Navigation,
+    filter: Memo<String>,
+    first_match: Memo<Option<Page>>,
+    p: Palette,
+) -> View {
+    let hidden = move || !nav.open();
+    let has_matches = move || first_match.get().is_some();
+    let entries = GROUPS.iter().map(|&(group, pages)| {
+        let group_hidden =
+            move || !filter.with(|query| pages.iter().any(|page| page.matches(query)));
+        view()
+            .gap_1()
+            .style_when(group_hidden, |style| style.hidden())
+            .accessibility_elements_hidden(group_hidden)
+            .children((!group.is_empty()).then(|| {
+                text(group)
+                    .role(AccessibilityRole::Header)
+                    .accessibility_level(2_u32)
+                    .px_2()
+                    .pt_2()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(12.0))
+                    .text_color(rgb(p.muted))
+            }))
+            .children(
+                pages
+                    .iter()
+                    .map(|&page| sidebar_entry(nav, page, filter, p)),
+            )
+    });
+    view()
+        .absolute()
+        .left_0()
+        .top_0()
+        .bottom_0()
+        .w(px(PANE_WIDTH))
+        .style_when(hidden, |style| style.hidden())
+        .accessibility_elements_hidden(hidden)
+        .style_when(
+            move || nav.overlay() || p.high_contrast,
+            move |style| style.bg(rgb(p.canvas)),
+        )
+        .role(AccessibilityRole::Navigation)
+        .label("Component navigation")
+        .child(
+            scroll().size_full().child(
+                view().p_2().gap_2().children(entries).child(
+                    text("No matching components")
+                        .style_when(has_matches, |style| style.hidden())
+                        .accessibility_elements_hidden(has_matches)
+                        .px_2()
+                        .py_2()
+                        .text_size(px(14.0))
+                        .text_color(rgb(p.muted)),
+                ),
+            ),
+        )
+}
+
+fn sidebar_entry(nav: Navigation, page: Page, filter: Memo<String>, p: Palette) -> View {
+    let selected = move || nav.page.get() == page;
+    let hidden = move || !filter.with(|query| page.matches(query));
+    view()
+        .label(format!("Show {} samples", page.name()))
+        .role(AccessibilityRole::Button)
+        .accessibility_state(move || AccessibilityState {
+            current: selected().then_some(AccessibilityCurrent::Page),
+            ..Default::default()
+        })
+        .style_when(hidden, |style| style.hidden())
+        .accessibility_elements_hidden(hidden)
+        .flex_row()
+        .min_h(px(34.0))
+        .gap_2()
+        .px_2()
+        .items_center()
+        .rounded(px(4.0))
+        .style_when(selected, move |style| {
+            style.bg(rgb(if p.high_contrast { p.action } else { p.surface }))
+        })
+        .hover(move |style| style.inset_ring(px(1.0)).inset_ring_color(rgb(p.border)))
+        .focus_visible(move |style| focus_outline(style, p))
+        .on_press(move || nav.select(page))
+        .child(
+            view()
+                .w(px(3.0))
+                .h(px(16.0))
+                .rounded(px(2.0))
+                .style_when(selected, move |style| {
+                    style.bg(rgb(if p.high_contrast {
+                        p.action_text
+                    } else {
+                        p.action
+                    }))
+                }),
+        )
+        .child(text(page.name()).text_size(px(14.0)).text_color(move || {
+            rgb(if p.high_contrast && selected() {
+                p.action_text
+            } else {
+                p.ink
+            })
+        }))
+}
