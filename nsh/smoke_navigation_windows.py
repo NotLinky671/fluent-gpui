@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 
 from smoke_unified_windows import GalleryAutomation, client_point, click_node, find_gallery, save
-from smoke_windows import Probe, ROOT, capture, click, close_app, eventually, has_focus, helpers, named, u
+from smoke_windows import Probe, ROOT, capture, click, close_app, differs, eventually, has_focus, helpers, named, u
 
 SEARCH = 'Search components'
 TOGGLE = 'Toggle navigation'
@@ -55,6 +55,24 @@ def check_docked_content_edge(probe, contrast_preview):
     arc_points = range(1, round(5 * probe.scale) + 1)
     assert any(near_border(x + dx, y + dy, arc_tolerance)
                for dx in arc_points for dy in arc_points), 'Border did not follow the corner'
+
+
+def check_overlay_corners(closed, overlay, scale, contrast_preview):
+    right = round(220 * scale) - 1
+    inset = round(16 * scale)
+    arc = range(1, round(6 * scale) + 1)
+    border = 255 if contrast_preview else 224
+    arc_tolerance = 64 if contrast_preview else 8
+
+    def near_border(x, y, tolerance=8):
+        return max(abs(channel - border) for channel in overlay.getpixel((x, y))) <= tolerance
+
+    for name, y, inward in (('top', round(48 * scale), 1), ('bottom', overlay.height - 1, -1)):
+        assert overlay.getpixel((right, y)) == closed.getpixel((right, y)), f'{name} corner covered the page'
+        assert near_border(right - inset, y), f'Missing {name} edge beside the corner'
+        assert near_border(right, y + inward * inset), f'Missing right edge beside the {name} corner'
+        assert any(near_border(right - dx, y + inward * dy, arc_tolerance)
+                   for dx in arc for dy in arc), f'Missing {name} curved border'
 
 
 def exercise(probe, contrast_preview):
@@ -135,6 +153,9 @@ def exercise(probe, contrast_preview):
     hidden(PANE)
     shown(EDITOR)
     resize(probe, 560)
+    editor_point = eventually(lambda: client_point(probe, EDITOR, 'Edit'), 'Background editor not visible')
+    save(probe, 'narrow-closed')
+    closed_frame = capture(probe.hwnd, output_size=None)
     click_node(probe, TOGGLE, 'Button')
     shown(PANE)
     hidden(EDITOR)
@@ -151,6 +172,11 @@ def exercise(probe, contrast_preview):
     probe.key(0x09)
     focused(TOGGLE)
     save(probe, 'overlay')
+    overlay_frame = capture(probe.hwnd, output_size=None)
+    right_of_pane = (round(230 * probe.scale), round(64 * probe.scale),
+                     overlay_frame.width - round(20 * probe.scale), overlay_frame.height)
+    assert not differs(closed_frame, overlay_frame, right_of_pane), 'The pane changed the exposed page'
+    check_overlay_corners(closed_frame, overlay_frame, probe.scale, contrast_preview)
     probe.key(0x1b)
     hidden(PANE)
     focused(TOGGLE)
@@ -158,11 +184,11 @@ def exercise(probe, contrast_preview):
 
     click_node(probe, TOGGLE, 'Button')
     shown(PANE)
-    width, height = helpers['client_size'](probe.hwnd)
-    click(probe.hwnd, width - round(48 * probe.scale), height // 2)
+    assert editor_point[0] > round(220 * probe.scale), 'Editor is under the pane'
+    click(probe.hwnd, *editor_point)
     hidden(PANE)
     focused(TOGGLE)
-    shown(EDITOR)
+    assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
 
     search('combobox')
     shown(PANE)

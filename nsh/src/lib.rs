@@ -69,13 +69,10 @@ fn button(
         .role(AccessibilityRole::Button)
         .label(label)
         .focusable(move || enabled.get())
-        .pointer_events(move || {
-            if enabled.get() {
-                PointerEvents::Auto
-            } else {
-                PointerEvents::None
-            }
-        })
+        .style_when(
+            move || !enabled.get(),
+            |style| style.pointer_events(PointerEvents::None),
+        )
         .on_focus(move || focused.set(true))
         .on_blur(move || focused.set(false))
         .on_press(move || {

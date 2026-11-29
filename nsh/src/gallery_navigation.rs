@@ -1,5 +1,5 @@
 use nsh_core::{
-    AccessibilityCurrent,
+    AccessibilityCurrent, PointerEvents,
     desktop::{Backdrop, TitleBarOptions, TitleBarStyle, WindowAttributes},
     element::{KeyOptions, Memo, StyleRefinement, desktop::title_bar, input},
     keymap::When,
@@ -231,7 +231,10 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
                     .border_color(rgb(p.section_border))
             },
         )
-        .style_when(move || nav.overlay(), |style| style.invisible())
+        .style_when(
+            move || nav.overlay(),
+            |style| style.pointer_events(PointerEvents::None),
+        )
         .accessibility_elements_hidden(move || nav.overlay())
         .child(
             view()
@@ -279,7 +282,6 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
                     view()
                         .absolute()
                         .inset_0()
-                        .bg(p.scrim())
                         .focusable(false)
                         .accessibility_elements_hidden(true)
                         .style_when(move || !nav.overlay(), |style| style.hidden())
@@ -421,6 +423,17 @@ fn sidebar(
         .style_when(
             move || nav.overlay() || p.high_contrast,
             move |style| style.bg(rgb(p.canvas)),
+        )
+        .style_when(
+            move || nav.overlay(),
+            move |style| {
+                style
+                    .rounded_r(px(8.0))
+                    .border_t_1()
+                    .border_r_1()
+                    .border_b_1()
+                    .border_color(rgb(p.section_border))
+            },
         )
         .role(AccessibilityRole::Navigation)
         .label("Component navigation")

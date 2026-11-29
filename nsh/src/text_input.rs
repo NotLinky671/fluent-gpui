@@ -131,13 +131,10 @@ fn text_input_impl(
             .inset_0()
             .opacity(move || f32::from(active()))
             .accessibility_elements_hidden(move || !active())
-            .pointer_events(move || {
-                if active() {
-                    PointerEvents::Auto
-                } else {
-                    PointerEvents::None
-                }
-            })
+            .style_when(
+                move || !active(),
+                |style| style.pointer_events(PointerEvents::None),
+            )
             .child(
                 editor
                     .value(move || if active() { value.get() } else { String::new() })
