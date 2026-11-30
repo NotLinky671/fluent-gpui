@@ -19,6 +19,12 @@ const TITLE_BAR_HEIGHT: f32 = 48.0;
 const PANE_WIDTH: f32 = 220.0;
 const DOCKED_WIDTH: f32 = 960.0;
 
+// WinUI SubtleFillColorSecondary.
+const NAVIGATION_HOVER_FILL: AdaptiveColor = AdaptiveColor {
+    light: rgba(0x00000009).to_hsla(),
+    dark: rgba(0xffffff0f).to_hsla(),
+};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Page {
     Overview,
@@ -379,12 +385,12 @@ fn gallery_title_bar(nav: Navigation, first_match: Memo<Option<Page>>, p: Palett
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(chrome_icon(CHROME_APPS_SVG, p))
+                .text_color(p.ink)
+                .child(chrome_icon(CHROME_APPS_SVG))
                 .child(
                     text(TITLE)
                         .text_size(px(13.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.ink),
+                        .font_weight(FontWeight::SEMIBOLD),
                 ),
         )
         .child(
@@ -421,6 +427,11 @@ fn gallery_title_bar(nav: Navigation, first_match: Memo<Option<Page>>, p: Palett
 }
 
 fn chrome_button(markup: &'static str, label: &'static str, p: Palette) -> View {
+    let (hover_fill, hover_ink) = if p.high_contrast {
+        (p.action, p.action_text)
+    } else {
+        (NAVIGATION_HOVER_FILL, p.ink)
+    };
     view()
         .w(px(40.0))
         .h(px(TITLE_BAR_HEIGHT - 4.0))
@@ -431,17 +442,17 @@ fn chrome_button(markup: &'static str, label: &'static str, p: Palette) -> View 
         .rounded(px(4.0))
         .label(label)
         .role(AccessibilityRole::Button)
-        .hover(move |style| style.bg(p.hover))
+        .text_color(p.ink)
+        .hover(move |style| style.bg(hover_fill).text_color(hover_ink))
         .focus_visible(move |style| focus_outline(style, p))
         .disabled_style(move |style| style.opacity(0.45))
-        .child(chrome_icon(markup, p))
+        .child(chrome_icon(markup))
 }
 
-fn chrome_icon(markup: &'static str, p: Palette) -> impl IntoElement {
+fn chrome_icon(markup: &'static str) -> impl IntoElement {
     svg(ImageSrc::svg_markup(markup))
         .size(px(16.0))
         .flex_none()
-        .text_color(p.ink)
         .accessibility_elements_hidden(true)
 }
 
@@ -534,14 +545,12 @@ fn sidebar(
 
 fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
     let selected = move || nav.page.get() == page;
-    // WinUI NavigationView uses SubtleFillColorSecondary for selection and hover,
-    // and SubtleFillColorTertiary when the selected item is hovered.
-    let secondary_fill = AdaptiveColor::new(rgba(0x00000009), rgba(0xffffff0f));
+    // Hovering a selected NavigationView item uses SubtleFillColorTertiary.
     let tertiary_fill = AdaptiveColor::new(rgba(0x00000006), rgba(0xffffff0a));
     let (selection_fill, selection_ink) = if p.high_contrast {
         (p.action, p.action_text)
     } else {
-        (secondary_fill, p.ink)
+        (NAVIGATION_HOVER_FILL, p.ink)
     };
     view()
         .label(if page == Page::Settings {
@@ -572,7 +581,7 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
                     if selected() {
                         tertiary_fill
                     } else {
-                        secondary_fill
+                        NAVIGATION_HOVER_FILL
                     }
                 })
             }

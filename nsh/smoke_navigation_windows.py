@@ -1,6 +1,7 @@
 """Exercise NSH Gallery navigation, search and Windows title-bar hit testing."""
 
 import argparse
+from contextlib import contextmanager
 import ctypes as c
 from ctypes import wintypes as w
 from pathlib import Path
@@ -123,11 +124,8 @@ def check_sidebar_fill(probe, entry, theme, *, selected=True, hovered=False):
                         f'(selected={selected}, hovered={hovered})')
 
 
-def check_sidebar_hover(probe, entry, theme, stage, *, selected):
-    left, top, width, height = entry['bounds']
-    y = round(top + height / 2)
-    inside = (round(left + width - 16 * probe.scale), y)
-    outside = (round(left + width + 3 * probe.scale), y)
+@contextmanager
+def desktop_hover(probe, inside, outside):
     window_at = u.WindowFromPoint
     window_at.argtypes, window_at.restype = [w.POINT], w.HWND
     cursor_position = u.GetCursorPos
@@ -143,6 +141,57 @@ def check_sidebar_hover(probe, entry, theme, stage, *, selected):
 
     try:
         # NSH checks the desktop cursor when Windows sends a mouse-leave message.
+        move_to(outside)
+        yield move_to
+    finally:
+        current = w.POINT()
+        if cursor_position(c.byref(current)) and (current.x, current.y) in (inside, outside):
+            move_cursor(previous.x, previous.y)
+
+
+def check_chrome_hover(probe, entry, theme):
+    left, top, width, height = entry['bounds']
+    x, y = round(left + width / 2), round(top + height / 2)
+    inside = (x, y)
+    outside = (round(left + width + 2 * probe.scale), y)
+    ox, oy = helpers['client_origin'](probe.hwnd)
+    samples = [round(edge - ox) for edge in (left + 6 * probe.scale, left + width - 6 * probe.scale)]
+    name = entry['name']
+
+    def matches(hovered):
+        frame = capture(probe.hwnd, output_size=None)
+        backdrop = frame.getpixel((outside[0] - ox, y - oy))
+        if not hovered or not entry['enabled']:
+            expected = backdrop
+        elif theme == 'contrast':
+            expected = (255, 255, 0)
+        else:
+            overlay, alpha = (255, 15) if theme == 'dark' else (0, 9)
+            expected = tuple(round((channel * (255 - alpha) + overlay * alpha) / 255)
+                             for channel in backdrop)
+        return all(abs(a - b) <= 2 for col in samples
+                   for a, b in zip(frame.getpixel((col, y - oy)), expected))
+
+    with desktop_hover(probe, inside, outside) as move_to:
+        eventually(lambda: matches(False), f'{name} does not clear its {theme} hover fill')
+        move_to(inside)
+        eventually(lambda: matches(True), f'{name} has an incorrect {theme} hover fill')
+        if theme == 'contrast' and entry['enabled']:
+            frame = capture(probe.hwnd, output_size=None)
+            radius = round(7 * probe.scale)
+            glyph = frame.crop((x - ox - radius, y - oy - radius, x - ox + radius, y - oy + radius))
+            assert any(max(pixel) < 48 for pixel in glyph.get_flattened_data()), (
+                f'{name} needs a dark icon over its high-contrast highlight')
+        move_to(outside)
+        eventually(lambda: matches(False), f'{name} does not clear its {theme} hover fill')
+
+
+def check_sidebar_hover(probe, entry, theme, stage, *, selected):
+    left, top, width, height = entry['bounds']
+    y = round(top + height / 2)
+    inside = (round(left + width - 16 * probe.scale), y)
+    outside = (round(left + width + 3 * probe.scale), y)
+    with desktop_hover(probe, inside, outside) as move_to:
         move_to(inside)
         check_sidebar_fill(probe, entry, theme, selected=selected, hovered=True)
         if theme == 'contrast':
@@ -157,10 +206,6 @@ def check_sidebar_hover(probe, entry, theme, stage, *, selected):
         save(probe, stage)
         move_to(outside)
         check_sidebar_fill(probe, entry, theme, selected=selected)
-    finally:
-        current = w.POINT()
-        if cursor_position(c.byref(current)) and (current.x, current.y) in (inside, outside):
-            move_cursor(previous.x, previous.y)
 
 
 def check_docked_content_edge(probe, contrast_preview):
@@ -280,6 +325,8 @@ def exercise(probe, contrast_preview):
     assert caption_hit(probe, *back_point) == 1, 'Drag region intercepts Back'
     check_chrome_icon(probe, back_point, BACK)
     save(probe, 'with-history')
+    for button in (BACK, TOGGLE):
+        check_chrome_hover(probe, shown(button, 'Button')[0], theme)
     click_node(probe, BACK, 'Button')
     focused('Fluent NSH Gallery')
     hidden(BACK)
@@ -326,7 +373,9 @@ def exercise(probe, contrast_preview):
     click_node(probe, TOGGLE, 'Button')
     shown(PANE)
     hidden(EDITOR)
-    assert not shown(BACK)[0]['enabled']
+    disabled_back = shown(BACK, 'Button')[0]
+    assert not disabled_back['enabled']
+    check_chrome_hover(probe, disabled_back, theme)
     focused(TOGGLE)
     probe.key(0x09)  # Tab moves through title bar and sidebar only.
     focused(SEARCH)
@@ -488,6 +537,8 @@ def exercise(probe, contrast_preview):
         canvas_is(31)
         assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
         save(probe, 'text-input-dark')
+        for button in (BACK, TOGGLE):
+            check_chrome_hover(probe, shown(button, 'Button')[0], 'dark')
         click_node(probe, BACK, 'Button')
         focused(SETTINGS)
         click_node(probe, THEME_DARK, 'ComboBox')
