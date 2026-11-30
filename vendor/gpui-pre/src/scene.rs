@@ -347,22 +347,31 @@ impl Primitive {
     ///
     /// The counterpart of [`Self::translated_and_clipped`] for
     /// [`Scene::replay_scaled`]: geometry is scaled, stroke widths and corner
-    /// radii scale with it, and sprite transformation matrices are composed so
-    /// rasterised glyphs shrink with the surface instead of staying at their
-    /// final size.
+    /// radii scale with it. Sprite matrices are expressed in the new coordinate
+    /// space so the renderer applies the surface scale exactly once.
     fn scaled_and_clipped(
         mut self,
         anchor: Point<ScaledPixels>,
         factor: f32,
         clip: Bounds<ScaledPixels>,
     ) -> Self {
-        let about = TransformationMatrix::unit()
-            .translate(anchor)
-            .scale(Size {
-                width: factor,
-                height: factor,
-            })
-            .translate(Point::default() - anchor);
+        let scale_about = |factor: f32| {
+            TransformationMatrix::unit()
+                .translate(anchor)
+                .scale(Size {
+                    width: factor,
+                    height: factor,
+                })
+                .translate(Point::default() - anchor)
+        };
+        let scale_sprite_transform = |transform| {
+            // The shader applies this matrix to the rescaled bounds below.
+            // Undo their scale on input, apply the sprite's own transform,
+            // then scale the resulting position along with the rest of the scene.
+            scale_about(factor)
+                .compose(transform)
+                .compose(scale_about(factor.recip()))
+        };
         let (bounds, mask) = match &mut self {
             Primitive::Shadow(shadow) => {
                 shadow.element_bounds = scale_bounds(shadow.element_bounds, anchor, factor);
@@ -387,11 +396,11 @@ impl Primitive {
                 (&mut underline.bounds, &mut underline.content_mask)
             }
             Primitive::MonochromeSprite(sprite) => {
-                sprite.transformation = about.compose(sprite.transformation);
+                sprite.transformation = scale_sprite_transform(sprite.transformation);
                 (&mut sprite.bounds, &mut sprite.content_mask)
             }
             Primitive::SubpixelSprite(sprite) => {
-                sprite.transformation = about.compose(sprite.transformation);
+                sprite.transformation = scale_sprite_transform(sprite.transformation);
                 (&mut sprite.bounds, &mut sprite.content_mask)
             }
             Primitive::PolychromeSprite(sprite) => {

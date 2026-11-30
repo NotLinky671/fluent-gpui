@@ -2732,6 +2732,81 @@ fn the_surface_grows_in_from_the_fluent_out_scale(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_transformed_footer_sprite_scales_with_its_button(cx: &mut TestAppContext) {
+    struct FooterView;
+
+    impl Render for FooterView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            crate::root::FluentRoot::new().child(
+                Dialog::new("footer-motion")
+                    .title("Edit details")
+                    .default_open(true)
+                    .footer_child(
+                        Button::new("save")
+                            .bg(gpui::rgb(0x2468ac))
+                            .child(crate::Icon::new(crate::FluentIcon::ArrowRight).rotation(0.4)),
+                    ),
+            )
+        }
+    }
+
+    cx.update(fluent_core::gpui_compat::init_base);
+    let window = cx.open_window(size(px(800.), px(600.)), |_, _| FooterView);
+    let frame = |cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let button_color: gpui::Hsla = gpui::rgb(0x2468ac).into();
+            let button = window
+                .painted_quads()
+                .into_iter()
+                .find(|quad| {
+                    quad.background.as_solid().is_some_and(|color| {
+                        (color.h - button_color.h).abs() < 0.001 && color.s > 0.5
+                    })
+                })
+                .expect("footer button is painted");
+            let icon = window
+                .painted_monochrome_sprites()
+                .into_iter()
+                .find(|sprite| button.bounds.contains(&sprite.bounds.center()))
+                .expect("footer icon is painted");
+            (button.bounds, icon)
+        })
+        .unwrap()
+    };
+
+    settle(cx, window);
+    advance(cx, 32);
+    let (moving_button, moving_icon) = frame(cx);
+    advance(cx, 250);
+    let (settled_button, settled_icon) = frame(cx);
+    let scale = moving_button.size.width.0 / settled_button.size.width.0;
+    assert!((0.85..0.99).contains(&scale), "sampled at scale {scale}");
+
+    // The test platform rasterizes SVGs, but not text. The same shader applies
+    // the sprite matrix to the already-scaled bounds of either kind of glyph.
+    let offset_in_button = |button: gpui::Bounds<gpui::ScaledPixels>,
+                            icon: gpui::MonochromeSprite| {
+        // A corner also exercises the icon's own rotation around its centre.
+        let corner = icon.bounds.origin;
+        let painted = icon
+            .transformation
+            .apply(point(px(corner.x.0), px(corner.y.0)));
+        point(
+            painted.x.as_f32() - button.origin.x.0,
+            painted.y.as_f32() - button.origin.y.0,
+        )
+    };
+    let moving = offset_in_button(moving_button, moving_icon);
+    let settled = offset_in_button(settled_button, settled_icon);
+    assert!(
+        (moving.x - settled.x * scale).abs() < 0.1 && (moving.y - settled.y * scale).abs() < 0.1,
+        "glyph offset {moving:?} should equal {settled:?} scaled by {scale}"
+    );
+}
+
+#[gpui::test]
 fn the_scrim_rides_its_own_curve_not_the_surface_one(cx: &mut TestAppContext) {
     let (window, _log, _handles) = open_view(cx, Kind::Dialog, Some(true), true);
     let spec = fluent_core::spec::dialog::dialog(&FluentTheme::web_light());

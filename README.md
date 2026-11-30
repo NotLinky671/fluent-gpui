@@ -208,6 +208,8 @@ cargo run -p fluent-gallery
 cargo test -p fluent-gallery --features screenshot --test baselines --locked
 ```
 
+The Gallery shows **Paint FPS** in its lower-right corner. It updates as the window repaints and shows the rate over the latest eight paint intervals. The display keeps its last reading between repaints, and the first repaint after an idle gap shows a dash. Fixture and screenshot runs omit the display.
+
 Pixel comparisons need the `screenshot` feature and a usable GPU surface; they currently run locally, not in CI. The 24 baselines cover Windows / light only, including a selection geometry fixture with large Radio and small Switch controls, selected disabled examples, and an open Popover that records its trigger gap and panel surface. Dark/high-contrast and full hover/focus/pressed/disabled coverage remain pending. Directories currently distinguish OS only; DPI, fonts and rendering environment must also match. Set `FLUENT_BASELINE_UPDATE=1` only to accept an intentional visual change, review the image diff, then rerun with update mode unset. Do not re-record baselines instead of investigating a regression.
 
 ## License

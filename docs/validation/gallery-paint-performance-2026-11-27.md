@@ -6,7 +6,7 @@
 
 ## 同机实测
 
-基准 `e47dc45`。优化前后均含原有未提交的 Dialog 字形修复与 Paint FPS 徽标，并编入相同的临时 GPUI 计时。Windows x64 10.0.26200，rustc 1.98.0，light，150% DPI，165 Hz，窗口客户区 1350 × 960 px。每组点击打开 Dialog 6 次、按 Esc 关闭 6 次；每次统计输入后 250 ms 内的帧。各阶段取所有时间窗内的样本，帧间隔只计算同一次输入后的相邻帧。
+优化前以 `e47dc45` 为基准，优化后应用后来纳入 `73558072659ee4f14f374e6b11738cdf6890e32c` 的性能改动。两边均叠加当时工作区中的 Dialog 字形变换修复和 Paint FPS 徽标，并编入相同的临时 GPUI 计时。表中数值对应这组带计时的同机对照。Windows x64 10.0.26200，rustc 1.98.0，light，150% DPI，165 Hz，窗口客户区 1350 × 960 px。每组点击打开 Dialog 6 次、按 Esc 关闭 6 次；每次统计输入后 250 ms 内的帧。各阶段取所有时间窗内的样本，帧间隔只计算同一次输入后的相邻帧。
 
 | 指标 | 完整 Gallery 优化前 | 完整 Gallery 优化后 | 优化后仅 Dialog |
 | --- | ---: | ---: | ---: |
@@ -24,6 +24,8 @@
 
 ## 最终代码验证
 
+下表记录包含 Dialog 字形变换修复和 Paint FPS 徽标的最终工作区，验证时已移除临时 GPUI 计时。另在独立工作树审核提交 `73558072659ee4f14f374e6b11738cdf6890e32c`，通过格式检查、Cargo 元数据和 Git 差异检查，并单独完成 Gallery 全目标检查、2 项 Gallery 测试及 Windows/light 的 3 项截图基线测试。截图基线首次运行出现 Sheet 的 Cancel 悬停像素差异，父提交也曾出现，复跑通过。原生 Windows 下的完整和仅 Dialog 模式均验证了打开及 Esc 关闭。
+
 | 检查 | 结果 |
 | --- | --- |
 | `cargo fmt --all --check`、`git diff --check` | 通过 |
@@ -35,3 +37,9 @@
 | `cargo test -p fluent-gallery --features screenshot --test baselines --locked` | Windows/light，3 项通过，未更新基线 |
 
 没有添加跨硬件 FPS 门槛，性能变化以旧构建的同机对照验证。发布构建、其他平台及其他设备的帧率未测。完整检查日志留在本机 `target/gallery-performance-checks/`。
+
+## Paint FPS 徽标复验
+
+在 `d2315cbde5f33add483e4569c57582225f759635` 上叠加 Dialog 字形修复和本次 Paint FPS 改动，使用独立 Cargo 构建目录。Windows x64 10.0.26200、rustc 1.98.0、浅色、150% DPI、客户区 1350 × 960 px。普通 Gallery 在窗口绘制时采样最近八个帧间隔，500 ms 无绘制后下一次绘制清空采样，徽标不主动请求绘制。
+
+在完整 Gallery 和 Dialog 单分区分别点击 Open dialog，再按 Escape。各采集 15 张原生画面，确认动画中徽标持续可见且数字随绘制更新。GPUI 测试覆盖采样窗口和空闲后的重置。Windows/light 截图基线套件确认截图路径无徽标造成的像素变化。截图和检查日志位于本机 `target/nov29-main-verify/`。

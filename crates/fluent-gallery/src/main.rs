@@ -5,10 +5,13 @@
 //!   PNG after consecutive rendered frames agree (bounded by frames and time).
 
 mod fixtures;
+mod frame_rate;
 #[cfg(feature = "screenshot")]
 mod screenshot;
 mod sections;
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use fluent_ui::gpui::{
@@ -63,6 +66,7 @@ fn size_name(size: ControlSize) -> &'static str {
 /// Root view: theme switcher, font mode, and the button matrix.
 struct Gallery {
     appearance: Appearance,
+    frame_rate: Option<Rc<RefCell<frame_rate::FrameRate>>>,
     /// Set by `FLUENT_GALLERY_FIXTURE`: render one component on a fixed canvas.
     fixture: Option<String>,
     /// Set by `FLUENT_GALLERY_BACKDROP`: ask the compositor for a material.
@@ -158,6 +162,9 @@ impl Gallery {
 
         Self {
             appearance: FluentTheme::global(cx).appearance(),
+            frame_rate: std::env::var_os("FLUENT_GALLERY_SCREENSHOT")
+                .is_none()
+                .then(Rc::default),
             clicks: 0,
             format: [true, false, false],
             card_selected: [false, true],
@@ -316,6 +323,13 @@ impl Render for Gallery {
                             .child(swatch(t.color.stroke_focus_2)),
                     ),
             )
+            .children(self.frame_rate.as_ref().map(|frame_rate| {
+                frame_rate::badge(
+                    frame_rate.clone(),
+                    t.color.neutral_background_3,
+                    t.color.neutral_foreground_1,
+                )
+            }))
             .into_any_element()
     }
 }

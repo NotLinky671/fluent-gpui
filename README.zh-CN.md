@@ -207,6 +207,8 @@ cargo run -p fluent-gallery
 cargo test -p fluent-gallery --features screenshot --test baselines --locked
 ```
 
+图库右下角显示 **Paint FPS**，按最近 8 个绘制间隔在重绘时更新。两次重绘之间保留上一次读数，长时间无重绘后第一帧显示短横线。夹具和截图运行时隐藏读数。
+
 像素比对需要 `screenshot` feature 和可用 GPU surface，目前仅在本地运行，未接入 CI。已有 24 张 Windows / light 基线，包含大号 Radio、小号 Switch 与部分禁用选中态的选择控件几何夹具，以及一张记录触发器间隙与面板表面的打开态 Popover；dark/high-contrast 和完整 hover/focus/pressed/disabled 覆盖仍待补。当前目录只按 OS 区分，DPI、字体及渲染环境也需一致。只有有意接受视觉变化时才设置 `FLUENT_BASELINE_UPDATE=1`，审查图片差异后取消更新模式重跑；不要以重录基线代替排查回归。
 
 ## 许可
