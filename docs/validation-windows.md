@@ -200,6 +200,14 @@ macOS Apple Silicon 目标通过 Clippy（包含所有目标，macOS 14.5 SDK �
 
 [审计规则](../deny.toml)为 NSH 0.7.2 的传递依赖 chrono 和 ttf-parser 保留两个未维护公告例外（RUSTSEC-2026-0543、RUSTSEC-2026-0192）。在线拉取公告后另外发现 [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620)：NSH 的更新器通过 `ed25519-dalek` 锁定 `curve25519-dalek` 4.x，无法仅更新锁文件到修复版 5.1。锁定的 4.1.3 只有在 nightly 才会编译有问题的 AVX-512 后端；仓库和 CI 固定稳定 Rust 1.98.0，按该公告的稳定工具链规避方案记录单条例外，不关闭其他漏洞公告。维护者在更新 NSH、相关依赖或工具链时复核这三条。最终 `cargo deny --locked check` 使用在线更新后的 RustSec 数据库 `05e4504`（2026-11-29）通过公告、包限制、许可证及来源检查。
 
+## Gallery 响应式侧栏
+
+以 `8b74eda` 为基准。侧栏从 220 DIP 和单一 960 DIP 断点改为 WinUI NavigationView 的三档。客户区从 1008 DIP 起使用 320 DIP 停靠侧栏，手动收起为 48 DIP 图标栏。641 至不足 1008 DIP 默认显示图标栏，可展开为 320 DIP 浮层。低于 641 DIP 时关闭的侧栏完全隐藏。[WinUI 尺寸定义](https://github.com/microsoft/microsoft-ui-xaml/blob/main/controls/dev/NavigationView/NavigationView.idl#L174-L200)
+
+Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[导航探针](../scripts/windows/smoke_navigation_windows.py)普通模式和 Gallery 高对比度预览通过。UIA 核对 640/641 和 1007/1008 DIP 两侧的布局、图标栏命名、键盘激活、浮层关闭后的焦点及固定 Settings。跨断点保留页面历史、按钮计数和 RichEdit 原值。现有深色、选中及悬停、主题和材质断言通过。旧版原生二进制在 320 DIP 宽度断言失败。控件、表单和统一 Gallery 探针通过。截图及 UIA 快照保存在本地 `target/nsh-pane-check/`。
+
+两个启动器构建、fmt、Clippy、7 项 Rust 单测、文档和 `cargo deny --locked check` 通过。审计数据库为 `05e4504`（2026-11-29）。本机 MSVC 构建使用 `CARGO_PROFILE_DEV_DEBUG=0` 规避 D8050。未复验 macOS 桌面、Windows 实际高对比度主题或其他 DPI。
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。

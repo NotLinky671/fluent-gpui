@@ -16,7 +16,7 @@ cargo run --locked
 
 [Fluent NSH Gallery](src/component_gallery.rs) 展示默认（Medium）尺寸的 [Button、Checkbox、RadioGroup 和 Switch](src/controls.rs)。按钮提供五种外观和禁用样例；复选框展示受控混合态，单选组展示单一 Tab 停点和方向键换项，两个开关可独立切换。Fluent 层负责样式及受控值接口，NSH 负责基础事件与无障碍语义。交互结果直接显示在样例下方。
 
-[Gallery 导航](src/gallery_navigation.rs)集成在自定义标题栏中，保留原生窗口按钮。侧栏按组件分组，每个页面入口在名称左侧显示随主题着色的 20 DIP Fluent SVG；分组标题仍为纯文字。Overview 显示全部示例。选择条目进入对应页面。有上一页时，返回箭头出现在标题栏导航开关左侧；返回历史用尽时，箭头和占位一同消失。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。窗口宽度达到 960 个逻辑像素时可停靠侧栏，窄窗使用遮罩，点击侧栏外侧也可关闭。切换页面保留当前进程中的示例状态。
+[Gallery 导航](src/gallery_navigation.rs)集成在自定义标题栏中，保留原生窗口按钮。侧栏按组件分组，每个页面入口在名称左侧显示随主题着色的 20 DIP Fluent SVG；分组标题仍为纯文字。Overview 显示全部示例。选择条目进入对应页面。有上一页时，返回箭头出现在标题栏导航开关左侧；返回历史用尽时，箭头和占位一同消失。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。客户区宽度达到 1008 DIP 时，320 DIP 侧栏停靠，收起后保留 48 DIP 图标栏。宽度在 641 到不足 1008 DIP 时，保留图标栏，展开的侧栏覆盖页面。低于 641 DIP 时，侧栏收起后完全隐藏。点击侧栏外侧也可关闭浮层。切换页面保留当前进程中的示例状态。
 
 标题栏的返回、导航开关和 **Apps** 使用随应用打包、随主题着色的 16 DIP Fluent SVG，不依赖 Segoe 字体。Apps 位于导航开关后，窄窗中与标题一起隐藏；系统窗口按钮与 Windows 任务栏图标不变。侧栏 **Content → Icons** 可浏览 [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)：按名称、原生尺寸和 Regular / Filled / Light / Color 筛选。点击变体复制 Rust 查找表达式。网格仅挂载可见区域附近的图块；[图标 API](src/icons.rs)只返回精确匹配的变体，不替换尺寸、样式或方向。
 

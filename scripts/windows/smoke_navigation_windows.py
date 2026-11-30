@@ -20,6 +20,8 @@ SETTINGS = 'Settings'
 THEME_LIGHT = 'App theme, Light'
 THEME_DARK = 'App theme, Dark'
 BACKDROP = 'Window backdrop, '
+PANE_WIDTH = 320
+RAIL_WIDTH = 48
 DWM_BACKDROPS = {'Solid': 1, 'Mica': 2, 'Acrylic': 3, 'Mica Alt': 4}
 
 
@@ -41,11 +43,17 @@ def resize(probe, logical_width, logical_height=None):
     resize_window = u.SetWindowPos
     resize_window.argtypes = [w.HWND, w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.UINT]
     resize_window.restype = w.BOOL
-    _, height = helpers.client_size(probe.hwnd)
+    get_window_rect = u.GetWindowRect
+    get_window_rect.argtypes, get_window_rect.restype = [w.HWND, c.POINTER(w.RECT)], w.BOOL
+    outer = w.RECT()
+    assert get_window_rect(probe.hwnd, c.byref(outer))
+    client_width, client_height = helpers.client_size(probe.hwnd)
+    width = round(logical_width * probe.scale) + outer.right - outer.left - client_width
+    height = outer.bottom - outer.top
     if logical_height is not None:
-        height = round(logical_height * probe.scale)
+        height += round(logical_height * probe.scale) - client_height
     flags = 0x0002 | 0x0004 | 0x0010  # NOMOVE | NOZORDER | NOACTIVATE
-    assert resize_window(probe.hwnd, None, 0, 0, round(logical_width * probe.scale), height, flags)
+    assert resize_window(probe.hwnd, None, 0, 0, width, height, flags)
 
 
 def caption_hit(probe, x, y):
@@ -225,7 +233,7 @@ def check_sidebar_hover(probe, entry, theme, stage, *, selected):
 
 def check_docked_content_edge(probe, contrast_preview):
     frame = capture(probe.hwnd, output_size=None)
-    x, y = (round(value * probe.scale) for value in (220, 48))
+    x, y = (round(value * probe.scale) for value in (PANE_WIDTH, 48))
     border = (255, 255, 255) if contrast_preview else (224, 224, 224)
 
     def near_border(px, py, tolerance=8):
@@ -247,7 +255,7 @@ def check_docked_content_edge(probe, contrast_preview):
 
 
 def check_overlay_corners(closed, overlay, scale, contrast_preview):
-    right = round(220 * scale) - 1
+    right = round(PANE_WIDTH * scale) - 1
     inset = round(16 * scale)
     arc = range(1, round(6 * scale) + 1)
     border = 255 if contrast_preview else 224
@@ -297,7 +305,24 @@ def exercise(probe, contrast_preview):
         eventually(lambda: named(tree(), SEARCH, 'Edit')[0]['value'] == query,
                    f'The native search field did not receive {query!r}')
 
-    shown(PANE)
+    def pane_width(expected):
+        def matches():
+            panes = named(tree(), PANE)
+            return len(panes) == 1 and abs(panes[0]['bounds'][2] - expected * probe.scale) <= 1
+
+        eventually(matches, f'Expected a {expected} DIP navigation pane')
+
+    def client_width(expected):
+        eventually(lambda: abs(helpers.client_size(probe.hwnd)[0] - expected * probe.scale) <= 1,
+                   f'Expected a {expected} DIP client area')
+
+    def rail():
+        pane_width(RAIL_WIDTH)
+        hidden('Controls')
+        shown('Show Button samples', 'Button')
+        footer_position()
+
+    pane_width(PANE_WIDTH)
     footer_position()
     hidden(THEME_LIGHT)
     shown('Primary')
@@ -378,10 +403,53 @@ def exercise(probe, contrast_preview):
     hidden('No matching components')
     assert shown(SEARCH)[0]['value'] == ''
 
+    for width in (1007, 641):
+        resize(probe, width)
+        client_width(width)
+        rail()
+        assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
+    save(probe, 'compact-rail')
     click_node(probe, TOGGLE, 'Button')
+    pane_width(PANE_WIDTH)
+    shown('Controls')
+    hidden(EDITOR)
+    save(probe, 'compact-overlay')
+    probe.key(0x1b)
+    rail()
+    focused(TOGGLE)
+    probe.key(0x09)
+    focused(SEARCH)
+    def focused_name():
+        return next((node['name'] for node in tree() if node['focused']), None)
+
+    current = SEARCH
+    for _ in range(16):
+        if current == 'Show Button samples':
+            break
+        probe.key(0x09)
+        current = eventually(lambda: (name := focused_name()) and name != current and name,
+                             f'Tab did not move focus from {current!r}')
+    focused('Show Button samples')
+    probe.key(0x0d)
+    focused('Button')
+    shown('Activations: 1 · Primary')
+    rail()
+    click_node(probe, BACK, 'Button')
+    focused('TextInput')
+    assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
+
+    resize(probe, 640)
+    client_width(640)
     hidden(PANE)
+    resize(probe, 1008)
+    client_width(1008)
+    pane_width(PANE_WIDTH)
+    click_node(probe, TOGGLE, 'Button')
+    rail()
     shown(EDITOR)
     resize(probe, 560)
+    client_width(560)
+    hidden(PANE)
     editor_point = eventually(lambda: client_point(probe, EDITOR, 'Edit'), 'Background editor not visible')
     save(probe, 'narrow-closed')
     closed_frame = capture(probe.hwnd, output_size=None)
@@ -406,7 +474,7 @@ def exercise(probe, contrast_preview):
     check_sidebar_fill(probe, shown('Show TextInput samples', 'Button')[0],
                        'contrast' if contrast_preview else 'light')
     overlay_frame = capture(probe.hwnd, output_size=None)
-    right_of_pane = (round(230 * probe.scale), round(64 * probe.scale),
+    right_of_pane = (round((PANE_WIDTH + 10) * probe.scale), round(64 * probe.scale),
                      overlay_frame.width - round(20 * probe.scale), overlay_frame.height)
     assert not differs(closed_frame, overlay_frame, right_of_pane), 'The pane changed the exposed page'
     check_overlay_corners(closed_frame, overlay_frame, probe.scale, contrast_preview)
@@ -417,8 +485,7 @@ def exercise(probe, contrast_preview):
 
     click_node(probe, TOGGLE, 'Button')
     shown(PANE)
-    assert editor_point[0] > round(220 * probe.scale), 'Editor is under the pane'
-    click(probe.hwnd, *editor_point)
+    click(probe.hwnd, round((PANE_WIDTH + 24) * probe.scale), editor_point[1])
     hidden(PANE)
     focused(TOGGLE)
     assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
@@ -430,9 +497,9 @@ def exercise(probe, contrast_preview):
     hidden(PANE)
     shown('Feedback category')
     resize(probe, 1040)
-    hidden(PANE)  # The previously closed docked pane stays closed.
+    rail()  # The previously collapsed docked pane stays compact.
     click_node(probe, TOGGLE, 'Button')
-    shown(PANE)
+    pane_width(PANE_WIDTH)
     shown('Feedback category')
     save(probe, 'redocked')
 
@@ -519,8 +586,7 @@ def exercise(probe, contrast_preview):
         probe.key(0x09)
         select_state('Collapsed', THEME_LIGHT)
     resize(probe, 1040)
-    if not named(tree(), PANE):
-        click_node(probe, TOGGLE, 'Button')
+    pane_width(PANE_WIDTH)
     footer_position()
     settings_entry = shown(SETTINGS, 'Button')[0]
     check_sidebar_fill(probe, settings_entry, theme)

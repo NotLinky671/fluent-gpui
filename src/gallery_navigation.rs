@@ -1,3 +1,4 @@
+use nsh_base::tooltip;
 use nsh_core::{
     AccessibilityCurrent, PointerEvents,
     color::rgba,
@@ -17,8 +18,18 @@ use crate::{
 
 const TITLE: &str = "Fluent NSH Gallery";
 const TITLE_BAR_HEIGHT: f32 = 48.0;
-const PANE_WIDTH: f32 = 220.0;
-const DOCKED_WIDTH: f32 = 960.0;
+// WinUI NavigationView defaults, in logical pixels.
+const PANE_WIDTH: f32 = 320.0;
+const RAIL_WIDTH: f32 = 48.0;
+const COMPACT_THRESHOLD: f32 = 641.0;
+const EXPANDED_THRESHOLD: f32 = 1008.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PaneMode {
+    Minimal,
+    Compact,
+    Expanded,
+}
 
 // WinUI SubtleFillColorSecondary.
 const NAVIGATION_HOVER_FILL: AdaptiveColor = AdaptiveColor {
@@ -123,7 +134,7 @@ struct Navigation {
     page: Signal<Page>,
     history: Signal<Vec<Page>>,
     query: Signal<String>,
-    docked: Memo<bool>,
+    mode: Memo<PaneMode>,
     wide_open: Signal<bool>,
     narrow_open: Signal<bool>,
     search: ElementRef,
@@ -140,25 +151,33 @@ impl Navigation {
 
     fn open(self) -> bool {
         self.filtering()
-            || if self.docked.get() {
+            || if self.mode.get() == PaneMode::Expanded {
                 self.wide_open.get()
             } else {
                 self.narrow_open.get()
             }
     }
 
-    fn pane_docked(self) -> bool {
-        self.docked.get() && self.open()
+    fn content_inset(self) -> Points {
+        match self.mode.get() {
+            PaneMode::Minimal => px(0.0),
+            PaneMode::Expanded if self.open() => px(PANE_WIDTH),
+            PaneMode::Compact | PaneMode::Expanded => px(RAIL_WIDTH),
+        }
     }
 
     fn overlay(self) -> bool {
-        !self.docked.get() && self.open()
+        self.mode.get() != PaneMode::Expanded && self.open()
+    }
+
+    fn rail(self) -> bool {
+        self.mode.get() != PaneMode::Minimal && !self.open()
     }
 
     fn toggle(self) {
         let open = !self.open();
         self.query.set(String::new());
-        if self.docked.get() {
+        if self.mode.get() == PaneMode::Expanded {
             self.wide_open.set(open);
         } else {
             self.narrow_open.set(open);
@@ -214,7 +233,16 @@ pub(super) fn gallery_shell(
         page: signal(Page::Overview),
         history: signal(Vec::new()),
         query: signal(String::new()),
-        docked: computed(|| window().width >= px(DOCKED_WIDTH)),
+        mode: computed(|| {
+            let width = window().width;
+            if width >= px(EXPANDED_THRESHOLD) {
+                PaneMode::Expanded
+            } else if width >= px(COMPACT_THRESHOLD) {
+                PaneMode::Compact
+            } else {
+                PaneMode::Minimal
+            }
+        }),
         wide_open: signal(true),
         narrow_open: signal(false),
         search: element_ref(),
@@ -232,7 +260,7 @@ pub(super) fn gallery_shell(
             .find(|page| page.matches(&query))
     });
     effect(move || {
-        if nav.docked.get() {
+        if nav.mode.get() != PaneMode::Compact {
             nav.narrow_open.set(false);
         }
     });
@@ -263,7 +291,7 @@ pub(super) fn gallery_shell(
         .size_full()
         .bg(p.canvas)
         .style_when(
-            move || nav.pane_docked(),
+            move || nav.content_inset() > px(0.0),
             move |style| {
                 style
                     .rounded_tl(px(8.0))
@@ -323,13 +351,7 @@ pub(super) fn gallery_shell(
                 .relative()
                 .flex_1()
                 .min_h(px(0.0))
-                .pl(move || {
-                    if nav.pane_docked() {
-                        px(PANE_WIDTH)
-                    } else {
-                        px(0.0)
-                    }
-                })
+                .pl(move || nav.content_inset())
                 .child(content)
                 .child(
                     view()
@@ -470,7 +492,7 @@ fn sidebar(
     first_match: Memo<Option<Page>>,
     p: Palette,
 ) -> View {
-    let hidden = move || !nav.open();
+    let hidden = move || nav.mode.get() == PaneMode::Minimal && !nav.open();
     let has_matches = move || first_match.get().is_some();
     let entries = GROUPS.iter().map(|&(group, pages)| {
         let group_hidden =
@@ -483,6 +505,8 @@ fn sidebar(
                 text(group)
                     .role(AccessibilityRole::Header)
                     .accessibility_level(2_u32)
+                    .style_when(move || nav.rail(), |style| style.hidden().invisible())
+                    .accessibility_elements_hidden(move || nav.rail())
                     .px_2()
                     .pt_2()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -501,7 +525,13 @@ fn sidebar(
         .left_0()
         .top_0()
         .bottom_0()
-        .w(px(PANE_WIDTH))
+        .w(move || {
+            if nav.open() {
+                px(PANE_WIDTH).min(window().width)
+            } else {
+                px(RAIL_WIDTH)
+            }
+        })
         .style_when(hidden, |style| style.hidden().invisible())
         .accessibility_elements_hidden(hidden)
         .style_when(
@@ -564,6 +594,7 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
             current: selected().then_some(AccessibilityCurrent::Page),
             ..Default::default()
         })
+        .relative()
         .flex_row()
         .min_h(px(34.0))
         .gap_2()
@@ -571,6 +602,22 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
         .items_center()
         .rounded(px(4.0))
         .text_color(p.ink)
+        .style_when(
+            move || nav.rail(),
+            |style| style.justify_center().px(px(0.0)),
+        )
+        .tooltip(
+            tooltip()
+                .disabled(move || !nav.rail())
+                .placement(Placement::Right)
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.section_border)
+                .rounded(px(4.0))
+                .px_2()
+                .py_1()
+                .child(text(page.name()).text_size(px(12.0)).text_color(p.ink)),
+        )
         .style_when(selected, move |style| {
             style.bg(selection_fill).text_color(selection_ink)
         })
@@ -591,6 +638,7 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
         .on_press(move || nav.select(page))
         .child(
             view()
+                .style_when(move || nav.rail(), |style| style.absolute().left_0())
                 .w(px(3.0))
                 .h(px(16.0))
                 .flex_none()
@@ -609,5 +657,10 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
                 .flex_none()
                 .accessibility_elements_hidden(true),
         )
-        .child(text(page.name()).text_size(px(14.0)))
+        .child(
+            text(page.name())
+                .text_size(px(14.0))
+                .style_when(move || nav.rail(), |style| style.hidden().invisible())
+                .accessibility_elements_hidden(move || nav.rail()),
+        )
 }
