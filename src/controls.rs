@@ -2,7 +2,7 @@
 
 use nsh_core::{element::StyleRefinement, prelude::*};
 
-use crate::accessibility::{Accessibility, Palette};
+use crate::theme::{FluentTheme, Palette};
 
 /// Visual treatment of a text button at the default (medium) size.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -34,9 +34,9 @@ pub fn fluent_button(
     appearance: ButtonAppearance,
     disabled: impl Into<Prop<bool>>,
     press: impl Fn() + 'static,
-) -> impl IntoElement {
+) -> nsh_base::ButtonElement {
     use ButtonAppearance::*;
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette;
     let disabled = disabled.into();
     let primary = appearance == Primary;
     let filled = matches!(appearance, Primary | Secondary);
@@ -143,7 +143,7 @@ pub fn fluent_checkbox(
     disabled: impl Into<Prop<bool>>,
     change: impl Fn(CheckboxState) + 'static,
 ) -> impl IntoElement {
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette;
     let state = state.into();
     let disabled = disabled.into();
     let mark = move || {
@@ -255,7 +255,7 @@ pub fn fluent_radio(
     disabled: impl Into<Prop<bool>>,
     select: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette;
     let checked = checked.into();
     let disabled = disabled.into();
     let ring = move || {
@@ -310,7 +310,7 @@ pub fn fluent_switch(
     disabled: impl Into<Prop<bool>>,
     change: impl Fn(bool) + 'static,
 ) -> impl IntoElement {
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette;
     let checked = checked.into();
     let disabled = disabled.into();
     nsh_base::switch()

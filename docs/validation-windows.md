@@ -1,5 +1,7 @@
 # NSH 原型 Windows 验证
 
+> 本文件引用的 `target/…` 均为本机验证证据目录（被 `.gitignore` 忽略）。2026-11-30 清理仓库时已删除；如需复查，按文中命令与探针重新生成。
+
 ## 问题与结果
 
 在独立 Cargo workspace 中验证 Dialog、TextInput 和 Carousel 能否使用 crates.io 发布的 NSH 0.7.2 实现。Gallery 将三个组件放在同一原生窗口，代码入口和运行方法见[原型说明](../README.zh-CN.md)。现有的 GPUI 组件和 Gallery 不参与这次构建。
@@ -215,6 +217,14 @@ Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[导航探针](../
 Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[导航探针](../scripts/windows/smoke_navigation_windows.py)的普通模式和高对比度预览通过。探针核对分组的图标、UIA 展开状态、子条目缩进、图标栏的键盘路径、搜索时显示匹配子项、Button 空页和返回后的计数保留。控件、统一 Gallery 和表单探针通过。截图及 UIA 快照保存在本地 `target/nsh-basic-input-check/`。尺寸回归从收起和展开的截图测量箭头笔画，并通过点击箭头展开分组。旧 16 DIP 构建测得 9.3 DIP，超过断言上限 9 DIP。新版普通模式和高对比度预览均通过，证据在 `target/nsh-chevron-size-check/`。
 
 两个启动器构建、fmt、Clippy、7 项 Rust 单测、文档及离线 `cargo deny --locked --offline check` 通过。审计使用缓存 `05e4504`（2026-11-29），未在线刷新。macOS 桌面和 Windows 实际高对比度主题未运行。
+
+## NavigationView API 与独立 Gallery
+
+以本地 `5431413` 加本轮未提交改动为基准。侧栏、标题栏、主题和材质由组件库公开，Gallery 在独立 Cargo 包里提供导航树、选中项、历史、页面焦点和设置值。Gallery 默认启动命令改为 `cargo run -p fluent-nsh-gallery --locked`，两个 Windows 可执行文件保留原名。Dialog 打开按钮和 TextInput 遮罩切换按钮改用公开 Fluent Button。
+
+Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。工作区格式检查、Clippy、8 项 Rust 单测、文档及两个启动器构建通过。离线 `cargo deny --locked --offline check` 通过，使用 RustSec 缓存 `05e4504`（2026-11-29）。锁文件只新增 Gallery 包记录。本机构建使用 `CARGO_PROFILE_DEV_DEBUG=0`。Apple Silicon 目标通过 macOS 14.5 SDK 交叉 Clippy（全部目标），未执行 AppKit 桌面交互。
+
+[导航探针](../scripts/windows/smoke_navigation_windows.py)的普通模式和高对比度预览通过，覆盖宽度断点、Basic input 展开、只含标题的 Button 页面、键盘、鼠标、焦点、历史、深色模式及同一 HWND 的四种材质。首次复验在鼠标停于 TextInput 行时读到了高对比度悬停色。探针现移开真实指针并等待各行恢复静止颜色，再核对图标。这两组最终证据位于本地 `target/navigation-api-check/final-normal-verified/` 和 `target/navigation-api-check/final-contrast-verified/`。控件、表单、统一 Gallery 与独立样例（普通、减少动效和高对比度预览）通过，证据同在 `target/navigation-api-check/`。临时独立调用方用公开 API 启动纯色窗口，再在同一 HWND 验证 Solid → Mica → Solid 的 DWM 值和像素。Windows 实际辅助功能设置和讲述人本轮未复验。
 
 ## 回归证据和限制
 

@@ -1,28 +1,22 @@
-//! Fluent component prototype for Native Shell.
+//! Fluent components, theming, and native window APIs for Native Shell.
 
-mod accessibility;
 mod carousel;
 pub mod combobox;
-pub mod component_gallery;
 pub mod controls;
 mod dialog;
 pub mod form;
-mod form_demo;
-mod gallery_backdrop;
-mod gallery_icons;
-mod gallery_navigation;
-mod gallery_samples;
-mod gallery_settings;
 pub mod icons;
+pub mod navigation_view;
 mod text_input;
+pub mod theme;
+pub mod window;
 
-use nsh_core::{element::desktop::window as app_window, prelude::*};
-
-use accessibility::Accessibility;
+use nsh_core::prelude::*;
+use theme::FluentTheme;
 
 pub use carousel::{CarouselSlide, carousel};
-pub use dialog::fluent_dialog;
-pub use text_input::{TextInputOptions, text_input, text_input_in_field};
+pub use dialog::{fluent_dialog, fluent_dialog_with_focus_return};
+pub use text_input::{TextInputOptions, text_input, text_input_in_field, text_input_with_focus};
 
 fn button(
     label: &'static str,
@@ -30,7 +24,7 @@ fn button(
     enabled: impl Into<Prop<bool>>,
     press: impl Fn() + 'static,
 ) -> nsh_core::element::View {
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette;
     let enabled = enabled.into();
     let focused = signal(false);
     view()
@@ -94,51 +88,4 @@ fn button(
                     palette.ink
                 }),
         )
-}
-
-fn section(title: &'static str, child: impl IntoElement) -> impl IntoElement {
-    let palette = Accessibility::current().palette;
-    view()
-        .gap_3()
-        .p_4()
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(palette.section_border)
-        .bg(palette.surface)
-        .child(
-            text(title)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(18.0))
-                .text_color(palette.ink),
-        )
-        .child(child)
-}
-
-/// A runnable example covering all three controls on the native backend.
-#[component]
-pub fn Gallery() -> impl IntoElement {
-    app_window()
-        .id("main")
-        .title("Fluent on Native Shell")
-        .content(|| {
-            let accessibility = Accessibility::gallery();
-            provide_context(accessibility);
-            let palette = accessibility.palette;
-            gallery_samples::with_dialog_demo(move |trigger| {
-                view()
-                    .flex_1()
-                    .p_6()
-                    .gap_4()
-                    .bg(palette.canvas)
-                    .child(
-                        text("Fluent on Native Shell")
-                            .text_size(px(28.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(palette.ink),
-                    )
-                    .child(section("Dialog", trigger))
-                    .child(section("TextInput", gallery_samples::text_input_demo()))
-                    .child(section("Carousel", gallery_samples::carousel_demo()))
-            })
-        })
 }

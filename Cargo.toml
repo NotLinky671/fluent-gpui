@@ -5,9 +5,9 @@ edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
 publish = false
-default-run = "fluent-nsh-gallery"
 
 [workspace]
+members = ["gallery"]
 
 [dependencies]
 flate2 = "1"

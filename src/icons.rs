@@ -11,7 +11,6 @@ const INDEX: &str = include_str!("../assets/fluent-icons.tsv");
 const PACK: &[u8] = include_bytes!("../assets/fluent-icons.zlib");
 
 // Standalone SVGs keep title-bar startup independent of the full catalog.
-pub(crate) const CHROME_APPS_SVG: &str = include_str!("../assets/apps-16-regular.svg");
 pub(crate) const CHROME_BACK_SVG: &str = include_str!("../assets/arrow-left-16-regular.svg");
 pub(crate) const CHROME_NAVIGATION_SVG: &str = include_str!("../assets/navigation-16-regular.svg");
 
@@ -25,7 +24,8 @@ pub enum IconStyle {
 }
 
 impl IconStyle {
-    pub(crate) const fn label(self) -> &'static str {
+    /// Human-readable style name.
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Color => "Color",
             Self::Filled => "Filled",
@@ -136,7 +136,7 @@ mod tests {
     #[test]
     fn title_bar_assets_match_the_authored_16_dip_regular_variants() {
         for (name, markup) in [
-            ("apps", CHROME_APPS_SVG),
+            ("apps", include_str!("../assets/apps-16-regular.svg")),
             ("arrow_left", CHROME_BACK_SVG),
             ("navigation", CHROME_NAVIGATION_SVG),
         ] {

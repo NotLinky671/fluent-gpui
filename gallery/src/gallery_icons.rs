@@ -5,9 +5,9 @@ use nsh_core::{
     prelude::*,
 };
 
-use crate::{
-    accessibility::Palette,
+use fluent_nsh::{
     icons::{IconDirection, IconStyle, IconVariant, icon_catalog},
+    theme::Palette,
 };
 
 const SIZES: [u16; 8] = [10, 12, 16, 20, 24, 28, 32, 48];
@@ -356,7 +356,7 @@ fn rust_lookup(icon: IconVariant) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::icons::icon_variant;
+    use fluent_nsh::icons::icon_variant;
 
     #[test]
     fn copied_lookup_includes_direction_and_uses_the_exact_variant() {

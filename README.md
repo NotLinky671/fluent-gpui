@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Rust components and a desktop Gallery inspired by Microsoft Fluent 2. The project uses the published Native Shell (NSH) 0.7.2 crates. The Gallery has Windows and macOS launchers. Windows has been verified on a native desktop. The Apple Silicon target has been cross-checked, and macOS desktop behavior still needs verification.
+Fluent NSH is a Rust native component library inspired by Microsoft Fluent 2. The separate [Gallery application](gallery/Cargo.toml) exercises the library’s public APIs in a desktop window. The project uses the published Native Shell (NSH) 0.7.2 crates. The Gallery has Windows and macOS launchers. Windows has been verified on a native desktop. The Apple Silicon target has been cross-checked, and macOS desktop behavior still needs verification.
 
 The [migration archive](docs/migration-from-gpui.md) retains the previous implementation, component specifications, and visual baselines.
 
@@ -11,14 +11,20 @@ The [migration archive](docs/migration-from-gpui.md) retains the previous implem
 Run from the repository root on Windows or macOS. Rustup selects the pinned toolchain.
 
 ```sh
-cargo run --locked
+cargo run -p fluent-nsh-gallery --locked
 ```
 
-The [Gallery](src/component_gallery.rs) includes Button, Checkbox, RadioGroup, Switch, TextInput, Dialog, and Carousel samples. **Feedback form** demonstrates Field, Label, Textarea, validation, and a searchable single-select Combobox. **Icons** shows the bundled Fluent System Icons by name, size, and style. On Windows, run `cargo run --bin fluent-nsh --locked` to open the standalone Dialog, TextInput, and Carousel sample.
+The [Gallery](gallery/src/component_gallery.rs) includes Button, Checkbox, RadioGroup, Switch, TextInput, Dialog, and Carousel samples. **Feedback form** demonstrates Field, Label, Textarea, validation, and a searchable single-select Combobox. **Icons** shows the bundled Fluent System Icons by name, size, and style. On Windows, run `cargo run -p fluent-nsh-gallery --bin fluent-nsh --locked` to open the standalone Dialog, TextInput, and Carousel sample.
 
 At a client width of 1008 DIP or more, the 320 DIP sidebar docks and can collapse to a 48 DIP icon rail. From 641 DIP to just under 1008 DIP, the rail is the default and the full sidebar opens over the page. Below 641 DIP, the toggle opens the overlay from a fully hidden sidebar. Expand **Controls → Basic input** to open **Button**. Its page currently contains only the heading. The Button samples are on **Overview**. Press Ctrl+K to focus search and Enter to open the first result. **Settings** opens from the bottom of the sidebar. The Gallery remembers navigation and sample values during the session.
 
 **App theme** switches between Light and Dark. **Window backdrop** offers Mica, Mica Alt, Desktop Acrylic and Solid on Windows 11 22H2 or later. Earlier Windows versions and high-contrast mode use a solid surface. On macOS the choices are System material and Solid, with a solid fallback while Reduce Transparency is enabled. Settings apply to the current session.
+
+## Public APIs
+
+[NavigationView](src/navigation_view.rs) accepts groups of nested destinations, icons, and an application-controlled selection. It supplies responsive pane layout, branch expansion, an optional search field and back button, and native navigation semantics. [The Gallery adapter](gallery/src/gallery_navigation.rs) supplies routes, page content, history, and focus after a route change.
+
+[FluentTheme](src/theme.rs) binds the app’s color scheme and provides accessible colors. [The window API](src/window.rs) launches the native backend, creates themed windows, and supplies caption layout and system backdrop controls. The [Gallery settings page](gallery/src/gallery_settings.rs) uses these public APIs for theme and material selection.
 
 ## Design sources
 

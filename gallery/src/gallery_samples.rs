@@ -2,7 +2,12 @@
 
 use nsh_core::prelude::*;
 
-use crate::{Accessibility, CarouselSlide, TextInputOptions, button, carousel, dialog};
+use fluent_nsh::{
+    CarouselSlide, TextInputOptions, carousel,
+    controls::{ButtonAppearance, fluent_button},
+    fluent_dialog_with_focus_return, text_input_with_focus,
+    theme::FluentTheme,
+};
 
 const DIALOG_TRIGGER_LABEL: &str = "Open dialog";
 
@@ -13,10 +18,15 @@ pub(crate) fn with_dialog_demo<T: IntoElement>(
     let dialog_trigger = element_ref();
     let dialog_returned = signal(false);
     let trigger = view().items_start().child(
-        button(DIALOG_TRIGGER_LABEL, true, true, move || {
-            dialog_returned.set(false);
-            open.set(true);
-        })
+        fluent_button(
+            DIALOG_TRIGGER_LABEL,
+            ButtonAppearance::Primary,
+            false,
+            move || {
+                dialog_returned.set(false);
+                open.set(true);
+            },
+        )
         .element_ref(&dialog_trigger),
     );
     view()
@@ -52,7 +62,7 @@ pub(crate) fn with_dialog_demo<T: IntoElement>(
                     }),
             )
         })
-        .child(dialog::fluent_dialog_with_focus_return(
+        .child(fluent_dialog_with_focus_return(
             open,
             "Publish changes?",
             "Your changes will be visible to everyone with access.",
@@ -64,7 +74,7 @@ pub(crate) fn with_dialog_demo<T: IntoElement>(
 }
 
 pub(crate) fn text_input_demo() -> impl IntoElement {
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette();
     let name = signal(String::new());
     let submitted = signal(String::new());
     let selection = signal((0, 0));
@@ -79,7 +89,7 @@ pub(crate) fn text_input_demo() -> impl IntoElement {
     });
     view()
         .gap_2()
-        .child(crate::text_input::text_input_with_focus(
+        .child(text_input_with_focus(
             "Display name",
             "Enter a display name",
             name,
@@ -96,9 +106,12 @@ pub(crate) fn text_input_demo() -> impl IntoElement {
                 .flex_row()
                 .gap_3()
                 .items_center()
-                .child(button("Toggle masking", false, true, move || {
-                    masked.update(|masked| *masked = !*masked)
-                }))
+                .child(fluent_button(
+                    "Toggle masking",
+                    ButtonAppearance::Secondary,
+                    false,
+                    move || masked.update(|masked| *masked = !*masked),
+                ))
                 .child(
                     text(move || {
                         let (start, end) = selection.get();

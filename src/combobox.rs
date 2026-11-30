@@ -2,7 +2,7 @@
 
 use nsh_core::prelude::*;
 
-use crate::{Accessibility, form::fluent_label};
+use crate::{FluentTheme, form::fluent_label};
 
 pub use nsh_base::SelectItem as ComboboxOption;
 
@@ -17,7 +17,7 @@ pub fn fluent_combobox(
     disabled: impl Into<Prop<bool>>,
     on_select: impl Fn(SharedString) + 'static,
 ) -> impl IntoElement {
-    let p = Accessibility::current().palette;
+    let p = FluentTheme::current().palette;
     let options = options.into();
     let value = value.into();
     let disabled = disabled.into();

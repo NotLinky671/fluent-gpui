@@ -1,7 +1,7 @@
 use nsh_base::dialog;
 use nsh_core::prelude::*;
 
-use crate::{Accessibility, button};
+use crate::{FluentTheme, button};
 
 const DURATION_MS: f32 = 250.0;
 const ENTER: Easing = Easing::Bezier(0.0, 0.0, 0.0, 1.0);
@@ -20,7 +20,8 @@ pub fn fluent_dialog(
     fluent_dialog_with_focus_return(open, title, body, primary, trigger, on_confirm, || {})
 }
 
-pub(crate) fn fluent_dialog_with_focus_return(
+/// Like [fluent_dialog], with a callback after the trigger regains focus.
+pub fn fluent_dialog_with_focus_return(
     open: Signal<bool>,
     title: &'static str,
     body: &'static str,
@@ -29,7 +30,7 @@ pub(crate) fn fluent_dialog_with_focus_return(
     on_confirm: impl Fn() + Clone + 'static,
     on_focus_return: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
-    let accessibility = Accessibility::current();
+    let accessibility = FluentTheme::current();
     let palette = accessibility.palette;
     let mounted = signal(false);
     let surface = animated_value(0.0);

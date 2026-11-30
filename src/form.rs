@@ -2,7 +2,7 @@
 
 use nsh_core::{element::Input, geometry::percentage, prelude::*};
 
-use crate::accessibility::{Accessibility, Palette};
+use crate::theme::{FluentTheme, Palette};
 
 /// Position of the label at the default (medium) size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -117,7 +117,7 @@ pub fn fluent_label(
     disabled: impl Into<Prop<bool>>,
     target: Option<FieldControl>,
 ) -> impl IntoElement {
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette;
     let disabled = disabled.into();
     let mut row = view().flex_row().items_start().gap_1().child(
         text(label)
@@ -169,7 +169,7 @@ pub fn fluent_field<E: IntoElement>(
     options: FieldOptions,
     editor: impl FnOnce(FieldControl) -> E,
 ) -> impl IntoElement {
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette;
     let control = FieldControl {
         label,
         required: options.required,
@@ -271,7 +271,7 @@ pub fn fluent_textarea(
     value: Signal<String>,
     options: TextareaOptions,
 ) -> impl IntoElement {
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette;
     let focused = signal(false);
     let background = move || {
         if field.disabled() {

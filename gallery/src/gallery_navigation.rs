@@ -1,0 +1,214 @@
+use fluent_nsh::{
+    navigation_view::{
+        NavigationBack, NavigationGroup, NavigationItem, NavigationSearch, NavigationViewOptions,
+        navigation_view,
+    },
+    theme::{Appearance, FluentTheme},
+    window::WindowBackdropController,
+};
+use nsh_core::prelude::*;
+
+use crate::{gallery_icons::icon_browser, gallery_settings::settings_page};
+
+pub(super) const TITLE: &str = "Fluent NSH Gallery";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Page {
+    Overview,
+    Button,
+    Checkbox,
+    RadioGroup,
+    Switch,
+    TextInput,
+    Feedback,
+    Dialog,
+    Carousel,
+    Icons,
+    Settings,
+}
+
+impl Page {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Overview => "Overview",
+            Self::Button => "Button",
+            Self::Checkbox => "Checkbox",
+            Self::RadioGroup => "RadioGroup",
+            Self::Switch => "Switch",
+            Self::TextInput => "TextInput",
+            Self::Feedback => "Feedback form",
+            Self::Dialog => "Dialog",
+            Self::Carousel => "Carousel",
+            Self::Icons => "Icons",
+            Self::Settings => "Settings",
+        }
+    }
+
+    fn sidebar_icon(self) -> &'static str {
+        match self {
+            Self::Overview => include_str!("../../assets/home-20-regular.svg"),
+            Self::Button => include_str!("../../assets/button-20-regular.svg"),
+            Self::Checkbox => include_str!("../../assets/checkbox-checked-20-regular.svg"),
+            Self::RadioGroup => include_str!("../../assets/radio-button-20-regular.svg"),
+            Self::Switch => include_str!("../../assets/toggle-right-20-regular.svg"),
+            Self::TextInput => include_str!("../../assets/textbox-20-regular.svg"),
+            Self::Feedback => include_str!("../../assets/clipboard-task-20-regular.svg"),
+            Self::Dialog => include_str!("../../assets/window-apps-20-regular.svg"),
+            Self::Carousel => include_str!("../../assets/slide-multiple-20-regular.svg"),
+            Self::Icons => include_str!("../../assets/apps-20-regular.svg"),
+            Self::Settings => include_str!("../../assets/settings-20-regular.svg"),
+        }
+    }
+
+    fn keywords(self) -> &'static str {
+        match self {
+            Self::Overview => "home all samples",
+            Self::Button => "action appearance",
+            Self::Checkbox => "check box mixed selection",
+            Self::RadioGroup => "radio group radio button selection",
+            Self::Switch => "toggle setting",
+            Self::TextInput => "text input editor password",
+            Self::Feedback => "field label textarea text area combobox combo box form validation",
+            Self::Dialog => "modal overlay",
+            Self::Carousel => "slides animation",
+            Self::Icons => "fluent system symbols svg graphics",
+            Self::Settings => "",
+        }
+    }
+}
+
+const GROUPS: &[(&str, &[Page])] = &[
+    ("", &[Page::Overview]),
+    (
+        "Controls",
+        &[Page::Button, Page::Checkbox, Page::RadioGroup, Page::Switch],
+    ),
+    ("Forms", &[Page::TextInput, Page::Feedback]),
+    ("Overlays", &[Page::Dialog]),
+    ("Content", &[Page::Carousel, Page::Icons]),
+];
+
+impl Page {
+    fn item(self) -> NavigationItem<Self> {
+        let label = if self == Self::Settings {
+            self.name().to_owned()
+        } else {
+            format!("Show {} samples", self.name())
+        };
+        NavigationItem::destination(self, self.name())
+            .icon(self.sidebar_icon())
+            .accessibility_label(label)
+            .keywords(self.keywords())
+    }
+}
+
+pub(super) fn gallery_shell(
+    theme: FluentTheme,
+    appearance: Signal<Appearance>,
+    backdrop: WindowBackdropController,
+    samples: impl FnOnce(Signal<Page>) -> View,
+) -> View {
+    let p = theme.palette();
+    let page = signal(Page::Overview);
+    let history = signal(Vec::new());
+    let heading = element_ref();
+    let icon_heading = element_ref();
+    let scroll_area = element_ref();
+    let show = move |destination| {
+        page.set(destination);
+        after_answer(move || {
+            if destination == Page::Icons {
+                icon_heading.focus();
+            } else {
+                scroll_area.scroll_to_offset(px(0.0), false);
+                heading.focus();
+            }
+        });
+    };
+    let select = move |destination| {
+        let current = page.get();
+        if current != destination {
+            history.update(|entries: &mut Vec<Page>| entries.push(current));
+        }
+        show(destination);
+    };
+    let back = NavigationBack::new(
+        computed(move || history.with(|entries| !entries.is_empty())),
+        move || {
+            let mut previous = None;
+            history.update(|entries| previous = entries.pop());
+            if let Some(destination) = previous {
+                show(destination);
+            }
+        },
+    );
+    let groups = GROUPS
+        .iter()
+        .map(|&(label, pages)| {
+            let items = pages
+                .iter()
+                .map(|&page| {
+                    if page == Page::Button {
+                        NavigationItem::branch("Basic input", vec![page.item()])
+                            .icon(Page::Checkbox.sidebar_icon())
+                    } else {
+                        page.item()
+                    }
+                })
+                .collect();
+            let group = NavigationGroup::new(items);
+            if label.is_empty() {
+                group
+            } else {
+                group.heading(label)
+            }
+        })
+        .collect();
+    let mut options = NavigationViewOptions::new(TITLE, groups, computed(move || Some(page.get())));
+    options.title_icon = Some(include_str!("../../assets/apps-16-regular.svg").into());
+    options.pane_label = "Component navigation".into();
+    options.footer = vec![Page::Settings.item()];
+    options.search = Some(NavigationSearch {
+        prompt: "Search components".into(),
+        empty_message: "No matching components".into(),
+    });
+    options.back = Some(back);
+
+    let icons_active = move || page.get() == Page::Icons;
+    let content = view()
+        .size_full()
+        .child(icon_browser(icon_heading, icons_active, p))
+        .child(
+            scroll()
+                .element_ref(&scroll_area)
+                .size_full()
+                .style_when(icons_active, |style| style.hidden().invisible())
+                .accessibility_elements_hidden(icons_active)
+                .child(
+                    view()
+                        .w_full()
+                        .max_w(px(1040.0))
+                        .self_center()
+                        .p_6()
+                        .gap_4()
+                        .child(
+                            view().gap_1().pb_2().child(
+                                text(move || match page.get() {
+                                    Page::Overview => TITLE,
+                                    page => page.name(),
+                                })
+                                .element_ref(&heading)
+                                .focusable(true)
+                                .role(AccessibilityRole::Header)
+                                .accessibility_level(1_u32)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(32.0))
+                                .text_color(p.ink),
+                            ),
+                        )
+                        .child(samples(page))
+                        .child(settings_page(page, appearance, backdrop, theme)),
+                ),
+        );
+    navigation_view(options, content, select)
+}

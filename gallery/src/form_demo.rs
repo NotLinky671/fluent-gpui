@@ -1,8 +1,7 @@
 use nsh_core::{LiveRegion, prelude::*};
 
-use crate::{
+use fluent_nsh::{
     TextInputOptions,
-    accessibility::Palette,
     combobox::{ComboboxOption, fluent_combobox},
     controls::{ButtonAppearance, fluent_button},
     form::{
@@ -10,6 +9,7 @@ use crate::{
         fluent_field, fluent_textarea,
     },
     text_input_in_field,
+    theme::Palette,
 };
 
 const CATEGORIES: [(&str, &str, bool); 5] = [
@@ -54,7 +54,7 @@ pub(crate) fn feedback_form(palette: Palette) -> impl IntoElement {
     let reference = signal("Gallery preview — no data is sent.".to_owned());
     let attempted = signal(false);
     let result = signal("No feedback submitted yet.".to_owned());
-    let name_binding = stored(None::<crate::form::FieldControl>);
+    let name_binding = stored(None::<fluent_nsh::form::FieldControl>);
     let notes_binding = stored(None);
     let name_validation = computed(move || {
         attempted

@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-以 Microsoft Fluent 2 为设计参考的 Rust 原生 UI 组件和 Gallery，使用 crates.io 上的 Native Shell（NSH）0.7.2。Gallery 提供 Windows 和 macOS 启动入口。Windows 已完成原生验证，macOS 已通过 Apple Silicon 交叉检查，桌面交互仍待验证。
+Fluent NSH 是以 Microsoft Fluent 2 为设计参考的 Rust 原生组件库，使用 crates.io 上的 Native Shell（NSH）0.7.2。[独立 Gallery 应用](gallery/Cargo.toml)通过库的公开 API 展示及验证组件。Gallery 提供 Windows 和 macOS 启动入口。Windows 已完成原生验证，macOS 已通过 Apple Silicon 交叉检查，桌面交互仍待验证。
 
 旧 GPUI 版本、组件规格和视觉基线见[迁移档案](docs/migration-from-gpui.md)。
 
@@ -11,16 +11,16 @@
 在 Windows 或 macOS 的仓库根目录运行。rustup 会使用仓库固定的工具链。
 
 ```powershell
-cargo run --locked
+cargo run -p fluent-nsh-gallery --locked
 ```
 
-[Fluent NSH Gallery](src/component_gallery.rs) 展示默认（Medium）尺寸的 [Button、Checkbox、RadioGroup 和 Switch](src/controls.rs)。按钮提供五种外观和禁用样例；复选框展示受控混合态，单选组展示单一 Tab 停点和方向键换项，两个开关可独立切换。Fluent 层负责样式及受控值接口，NSH 负责基础事件与无障碍语义。交互结果直接显示在样例下方。
+[Fluent NSH Gallery](gallery/src/component_gallery.rs) 展示默认（Medium）尺寸的 [Button、Checkbox、RadioGroup 和 Switch](src/controls.rs)。按钮提供五种外观和禁用样例；复选框展示受控混合态，单选组展示单一 Tab 停点和方向键换项，两个开关可独立切换。Fluent 层负责样式及受控值接口，NSH 负责基础事件与无障碍语义。交互结果直接显示在样例下方。
 
-[Gallery 导航](src/gallery_navigation.rs)集成在自定义标题栏中，保留原生窗口按钮。侧栏按组件分组，每个页面入口在名称左侧显示随主题着色的 20 DIP Fluent SVG。展开 **Controls → Basic input** 可进入 **Button**，该页面暂时只显示标题。Button 示例可在 **Overview** 查看。有上一页时，返回箭头出现在标题栏导航开关左侧；返回历史用尽时，箭头和占位一同消失。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。客户区宽度达到 1008 DIP 时，320 DIP 侧栏停靠，收起后保留 48 DIP 图标栏。宽度在 641 到不足 1008 DIP 时，保留图标栏，展开的侧栏覆盖页面。低于 641 DIP 时，侧栏收起后完全隐藏。点击侧栏外侧也可关闭浮层。切换页面保留当前进程中的示例状态。
+[Gallery 导航](gallery/src/gallery_navigation.rs)集成在自定义标题栏中，保留原生窗口按钮。侧栏按组件分组，每个页面入口在名称左侧显示随主题着色的 20 DIP Fluent SVG。展开 **Controls → Basic input** 可进入 **Button**，该页面暂时只显示标题。Button 示例可在 **Overview** 查看。有上一页时，返回箭头出现在标题栏导航开关左侧；返回历史用尽时，箭头和占位一同消失。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。客户区宽度达到 1008 DIP 时，320 DIP 侧栏停靠，收起后保留 48 DIP 图标栏。宽度在 641 到不足 1008 DIP 时，保留图标栏，展开的侧栏覆盖页面。低于 641 DIP 时，侧栏收起后完全隐藏。点击侧栏外侧也可关闭浮层。切换页面保留当前进程中的示例状态。
 
 标题栏的返回、导航开关和 **Apps** 使用随应用打包、随主题着色的 16 DIP Fluent SVG，不依赖 Segoe 字体。Apps 位于导航开关后，窄窗中与标题一起隐藏；系统窗口按钮与 Windows 任务栏图标不变。侧栏 **Content → Icons** 可浏览 [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)：按名称、原生尺寸和 Regular / Filled / Light / Color 筛选。点击变体复制 Rust 查找表达式。网格仅挂载可见区域附近的图块；[图标 API](src/icons.rs)只返回精确匹配的变体，不替换尺寸、样式或方向。
 
-侧栏底部的 **Settings** 固定在组件列表下方，窄窗展开侧栏时也可以访问。在 [Settings → App theme](src/gallery_settings.rs) 可切换整个 Gallery 的 Light / Dark 配色，已输入的内容和导航历史会保留。普通模式每次启动默认 Light，所选主题仅在当前进程生效。Windows 对比度主题启用时优先使用系统颜色，App theme 选择器会禁用。
+侧栏底部的 **Settings** 固定在组件列表下方，窄窗展开侧栏时也可以访问。在 [Settings → App theme](gallery/src/gallery_settings.rs) 可切换整个 Gallery 的 Light / Dark 配色，已输入的内容和导航历史会保留。普通模式每次启动默认 Light，所选主题仅在当前进程生效。Windows 对比度主题启用时优先使用系统颜色，App theme 选择器会禁用。
 
 在同一页的 **Window backdrop** 更换标题栏和停靠侧栏下方的材质。Windows 11 22H2（22621）及以上提供 **Mica**（默认）、**Mica Alt**、**Acrylic**（Desktop Acrylic）和 **Solid**。较早版本和高对比度模式使用实色并禁用选择器。macOS 提供 **System material**（AppKit Window Background，默认）和 **Solid**。开启系统的「降低透明度」会立即切换为实色，关掉后恢复此前选择。内容区使用独立底色。材质在当前窗口内更新，并只在本次运行期间保留。
 
@@ -33,7 +33,7 @@ Dialog、TextInput 和 Carousel 可通过侧栏访问。两个入口共用这三
 Windows 上也可单独启动包含 Dialog、TextInput 和 Carousel 的示例窗口。
 
 ```powershell
-cargo run --bin fluent-nsh --locked
+cargo run -p fluent-nsh-gallery --bin fluent-nsh --locked
 ```
 
 三个组件也可独立复用。
@@ -41,6 +41,12 @@ cargo run --bin fluent-nsh --locked
 - [Dialog](src/dialog.rs) 使用 NSH 原生模态容器、Fluent 的 250 ms 缩放/淡入淡出和应用内按键处理。关闭后恢复触发器焦点，Windows 关闭动画效果时直接完成进出场。
 - [TextInput](src/text_input.rs) 使用 Windows RichEdit，公开受控值、UTF-16 选区、提交、只读、禁用和遮罩。焦点位于文本框时用 F2 来回切换遮罩。
 - [Carousel](src/carousel.rs) 提供两侧预览、按钮和方向键、循环、反向重定向以及 reduced motion。UI Automation 通过分组名称获取当前页内容。
+
+## 公开 API
+
+[NavigationView](src/navigation_view.rs)接收分组、可嵌套的导航项、图标和由调用方控制的选中值。组件负责响应式侧栏、展开收起、搜索、返回按钮和无障碍语义。[Gallery 的导航接线](gallery/src/gallery_navigation.rs)提供路由和页面内容，并管理历史与页面切换后的焦点。
+
+[FluentTheme](src/theme.rs)绑定应用配色并提供支持高对比度的颜色。[窗口 API](src/window.rs)封装原生应用启动、窗口创建、标题栏布局和系统背景材质。[Gallery 设置页](gallery/src/gallery_settings.rs)通过这些接口切换配色和当前窗口材质。
 
 ## 验证
 
@@ -50,10 +56,10 @@ Python 探针需要 Pillow 和 Windows PowerShell 的 UI Automation 程序集。
 
 ```powershell
 cargo fmt --all --check
-cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked
-cargo doc --no-deps --locked
-cargo build --bins --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo doc --workspace --no-deps --locked
+cargo build --workspace --bins --locked
 python scripts/windows/smoke_windows.py
 python scripts/windows/smoke_windows.py --mode reduced-motion --out target/windows-smoke-reduced-motion
 python scripts/windows/smoke_windows.py --mode high-contrast --out target/windows-smoke-high-contrast

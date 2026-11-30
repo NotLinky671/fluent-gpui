@@ -1,56 +1,48 @@
-//! A dedicated preview of the migrated Native Shell controls.
+//! Gallery routes and component samples.
 
-use nsh_core::{element::desktop::window as app_window, prelude::*};
-
-use crate::{
-    accessibility::{Accessibility, Palette},
+use fluent_nsh::{
     controls::{
         ButtonAppearance, CheckboxState, fluent_button, fluent_checkbox, fluent_radio,
         fluent_radio_group, fluent_switch,
     },
+    theme::{Appearance, Palette},
+    window::{
+        FluentWindowOptions, TITLE_BAR_HEIGHT, WindowBackdrop, WindowBackdropController,
+        fluent_window,
+    },
+};
+use nsh_core::prelude::*;
+
+use crate::{
     form_demo::feedback_form,
-    gallery_backdrop::{BackdropSettings, WindowBackdrop, supports_backdrop},
-    gallery_navigation::{Page, gallery_shell, window_attributes},
+    gallery_navigation::{Page, TITLE, gallery_shell},
     gallery_samples::{carousel_demo, text_input_demo, with_dialog_demo},
+    gallery_theme,
 };
 
-/// Host event that carries the current macOS Reduce Transparency setting.
-#[cfg(target_os = "macos")]
-pub const REDUCE_TRANSPARENCY_CHANGED: &str = "reduce-transparency-changed";
-
-/// Initial system preferences supplied by the Gallery host.
-#[derive(Clone, Debug, PartialEq, Props)]
-pub struct ComponentGalleryProps {
-    #[prop(default)]
-    pub reduce_transparency: bool,
-}
-
-/// Entry point of the dedicated NSH component gallery.
 #[component]
-pub fn ComponentGallery(props: ComponentGalleryProps) -> impl IntoElement {
-    let accessibility = Accessibility::gallery();
-    let p = accessibility.palette;
-    let backdrop = BackdropSettings {
-        choice: signal(WindowBackdrop::System),
-        reduce_transparency: signal(props.reduce_transparency),
-        supported: !p.high_contrast && supports_backdrop(),
-    };
-    #[cfg(target_os = "macos")]
-    on_host_event(REDUCE_TRANSPARENCY_CHANGED, move |value| {
-        if let Some(reduce) = value.as_bool() {
-            backdrop.reduce_transparency.set(reduce);
-        }
-    });
-    app_window()
-        .id("main")
-        .title("Fluent NSH Gallery")
-        .attributes(move || window_attributes(backdrop.effective()))
-        .content(move || {
-            provide_context(accessibility);
+pub fn ComponentGallery() -> impl IntoElement {
+    let theme = gallery_theme();
+    let appearance = signal(Appearance::Light);
+    theme.bind_appearance(appearance);
+    let backdrop = WindowBackdropController::new(theme, WindowBackdrop::System);
+    fluent_window(
+        "main",
+        TITLE,
+        FluentWindowOptions {
+            title_bar_height: Some(px(TITLE_BAR_HEIGHT)),
+            min_size: Some(size(px(424.0), px(440.0))),
+            backdrop: Some(backdrop),
+        },
+        theme,
+        move || {
             with_dialog_demo(move |trigger| {
-                gallery_shell(p, backdrop, move |page| sample_cards(page, p, trigger))
+                gallery_shell(theme, appearance, backdrop, move |page| {
+                    sample_cards(page, theme.palette(), trigger)
+                })
             })
-        })
+        },
+    )
 }
 
 fn sample_cards(page: Signal<Page>, p: Palette, dialog_trigger: View) -> View {

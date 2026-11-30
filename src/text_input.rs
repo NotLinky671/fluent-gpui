@@ -1,7 +1,7 @@
 use nsh_core::{element::input, prelude::*};
 
 use crate::{
-    Accessibility,
+    FluentTheme,
     form::{FieldControl, editor_border},
 };
 
@@ -36,7 +36,9 @@ pub fn text_input(
     )
 }
 
-pub(crate) fn text_input_with_focus(
+/// Like [text_input], with focus reporting for the active editor.
+/// The signal holds the editor masking state while focused, or `None` when blurred.
+pub fn text_input_with_focus(
     label: &'static str,
     placeholder: &'static str,
     value: Signal<String>,
@@ -85,7 +87,7 @@ fn text_input_impl(
     focused: Signal<Option<bool>>,
     (on_select, on_submit): (impl Fn((u32, u32)) + 'static, impl Fn(&str) + 'static),
 ) -> impl IntoElement {
-    let palette = Accessibility::current().palette;
+    let palette = FluentTheme::current().palette;
     let TextInputOptions {
         masked,
         readonly,

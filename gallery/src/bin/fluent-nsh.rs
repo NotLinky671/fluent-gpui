@@ -2,11 +2,11 @@
 
 #[cfg(windows)]
 fn main() -> impl std::process::Termination {
-    use nsh_platform_windows as platform;
+    use fluent_nsh::window::{FluentAppOptions, FluentAppRoot, run_fluent_app};
 
-    platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<fluent_nsh::Gallery>()),
-        platform::AppOptions {
+    run_fluent_app(
+        FluentAppRoot::of::<fluent_nsh_gallery::Gallery>(),
+        FluentAppOptions {
             title: "Fluent on Native Shell".to_owned(),
             app_id: "dev.fluent.nsh.prototype".to_owned(),
             size: (960, 820),

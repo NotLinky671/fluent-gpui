@@ -1,14 +1,13 @@
 use nsh_base::{SelectItem, SelectValue, select};
 use nsh_core::{
     element::{ImageSrc, svg},
-    platform::Appearance,
     prelude::*,
 };
 
-use crate::{
-    accessibility::Palette,
-    gallery_backdrop::{BackdropSettings, WindowBackdrop},
-    gallery_navigation::Page,
+use crate::gallery_navigation::Page;
+use fluent_nsh::{
+    theme::{Appearance, FluentTheme, Palette},
+    window::{SolidBackdropReason, WindowBackdrop, WindowBackdropController},
 };
 
 fn theme_name(appearance: Appearance) -> &'static str {
@@ -21,16 +20,13 @@ fn theme_name(appearance: Appearance) -> &'static str {
 
 pub(super) fn settings_page(
     page: Signal<Page>,
-    backdrop: BackdropSettings,
-    p: Palette,
+    appearance: Signal<Appearance>,
+    backdrop: WindowBackdropController,
+    theme: FluentTheme,
 ) -> impl IntoElement {
+    let p = theme.palette();
     let hidden = move || page.get() != Page::Settings;
-    let appearance = signal(if p.high_contrast && p.canvas.light.luminance() < 0.5 {
-        Appearance::Dark
-    } else {
-        Appearance::Light
-    });
-    effect(move || set_color_scheme(appearance.get()));
+    let displayed_theme = move || theme_name(theme.effective_appearance(appearance.get()));
 
     view()
         .gap_3()
@@ -53,11 +49,11 @@ pub(super) fn settings_page(
                     "Select which app theme to display"
                 }
             },
-            include_str!("../assets/color-20-regular.svg"),
+            include_str!("../../assets/color-20-regular.svg"),
             setting_select(
                 "App theme",
                 ["Light", "Dark"],
-                move || theme_name(appearance.get()),
+                displayed_theme,
                 move || p.high_contrast,
                 move |choice| match choice {
                     "Light" => appearance.set(Appearance::Light),
@@ -70,29 +66,28 @@ pub(super) fn settings_page(
         ))
         .child(setting_row(
             "Window backdrop",
-            move || {
-                if p.high_contrast {
-                    "High contrast uses a solid backdrop."
-                } else if !backdrop.supported {
+            move || match backdrop.solid_reason() {
+                Some(SolidBackdropReason::HighContrast) => "High contrast uses a solid backdrop.",
+                Some(SolidBackdropReason::Unsupported) => {
                     "System backdrops are unavailable on this version of Windows."
-                } else if backdrop.reduce_transparency.get() {
-                    "Reduce Transparency uses a solid backdrop."
-                } else {
-                    "Choose the material behind the title bar and navigation pane"
                 }
+                Some(SolidBackdropReason::ReduceTransparency) => {
+                    "Reduce Transparency uses a solid backdrop."
+                }
+                None => "Choose the material behind the title bar and navigation pane",
             },
-            include_str!("../assets/window-apps-20-regular.svg"),
+            include_str!("../../assets/window-apps-20-regular.svg"),
             setting_select(
                 "Window backdrop",
                 WindowBackdrop::OPTIONS.iter().map(|choice| choice.name()),
-                move || backdrop.displayed().name(),
-                move || !backdrop.available(),
+                move || backdrop.effective().name(),
+                move || backdrop.solid_reason().is_some(),
                 move |name| {
                     if let Some(choice) = WindowBackdrop::OPTIONS
                         .iter()
                         .find(|choice| choice.name() == name)
                     {
-                        backdrop.choice.set(*choice);
+                        backdrop.set(*choice);
                     }
                 },
                 p,
@@ -208,7 +203,7 @@ fn setting_select(
                         .accessibility_elements_hidden(true),
                 )
                 .child(icon(
-                    include_str!("../assets/chevron-down-16-regular.svg"),
+                    include_str!("../../assets/chevron-down-16-regular.svg"),
                     16.0,
                     p.muted,
                 )),

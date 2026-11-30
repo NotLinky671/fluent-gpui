@@ -1,7 +1,12 @@
+//! Fluent palette and per-window theme context.
+
 use nsh_core::prelude::*;
 
+pub use nsh_core::platform::Appearance;
+
+/// Adaptive Fluent colors, including system contrast colors when enabled.
 #[derive(Clone, Copy)]
-pub(crate) struct Palette {
+pub struct Palette {
     pub canvas: AdaptiveColor,
     pub surface: AdaptiveColor,
     pub ink: AdaptiveColor,
@@ -19,7 +24,8 @@ pub(crate) struct Palette {
 }
 
 impl Palette {
-    const STANDARD: Self = Self {
+    /// The default Fluent light and dark palette.
+    pub const STANDARD: Self = Self {
         canvas: AdaptiveColor::rgb(0xf5f5f5, 0x1f1f1f),
         surface: AdaptiveColor::rgb(0xffffff, 0x292929),
         ink: AdaptiveColor::rgb(0x242424, 0xffffff),
@@ -63,6 +69,7 @@ impl Palette {
         }
     }
 
+    /// Focus classes for lists whose items are styled by NSH.
     pub fn option_focus_classes(self) -> String {
         let (background, foreground) = if self.high_contrast {
             (self.action, self.action_text)
@@ -78,7 +85,7 @@ impl Palette {
         )
     }
 
-    pub fn scrim(self) -> Hsla {
+    pub(crate) fn scrim(self) -> Hsla {
         if self.high_contrast {
             self.canvas.light
         } else {
@@ -87,34 +94,63 @@ impl Palette {
     }
 }
 
+/// Theme and accessibility preferences shared by Fluent controls in a window.
 #[derive(Clone, Copy)]
-pub(crate) struct Accessibility {
-    pub palette: Palette,
-    pub force_reduce_motion: bool,
+pub struct FluentTheme {
+    pub(crate) palette: Palette,
+    force_reduce_motion: bool,
 }
 
-impl Accessibility {
-    pub fn gallery() -> Self {
-        let args: Vec<_> = std::env::args_os().skip(1).collect();
-        let preview = args.iter().any(|arg| arg == "--high-contrast-preview");
+impl FluentTheme {
+    /// Read the current system contrast palette. Controls also respect system motion preferences.
+    pub fn system() -> Self {
         Self {
-            palette: if preview {
-                Palette::contrast(0x000000, 0xffffff, 0xffff00, 0x000000, 0xc0c0c0)
-            } else {
-                system_contrast().unwrap_or(Palette::STANDARD)
-            },
-            force_reduce_motion: args.into_iter().any(|arg| arg == "--reduced-motion"),
+            palette: system_contrast().unwrap_or(Palette::STANDARD),
+            force_reduce_motion: false,
         }
     }
 
-    pub fn current() -> Self {
-        use_context().unwrap_or_else(|| Self {
-            palette: system_contrast().unwrap_or(Palette::STANDARD),
-            force_reduce_motion: false,
-        })
+    /// Use a fixed high-contrast palette for previews without changing system settings.
+    pub fn with_high_contrast_preview(mut self) -> Self {
+        self.palette = Palette::contrast(0x000000, 0xffffff, 0xffff00, 0x000000, 0xc0c0c0);
+        self
     }
 
-    pub fn reduced_motion(self) -> bool {
+    /// Reduce animations independently of the system preference.
+    pub fn with_reduced_motion(mut self) -> Self {
+        self.force_reduce_motion = true;
+        self
+    }
+
+    /// The theme supplied by the nearest Fluent window or the system default.
+    pub fn current() -> Self {
+        use_context().unwrap_or_else(Self::system)
+    }
+
+    /// Colors used by controls and available for styling application content.
+    pub fn palette(self) -> Palette {
+        self.palette
+    }
+
+    /// The requested appearance after applying the system contrast preference.
+    pub fn effective_appearance(self, requested: Appearance) -> Appearance {
+        if !self.palette.high_contrast {
+            requested
+        } else if self.palette.canvas.light.luminance() < 0.5 {
+            Appearance::Dark
+        } else {
+            Appearance::Light
+        }
+    }
+
+    /// Bind the application's native color scheme to the requested appearance.
+    /// Call once per app in its root scope. A system contrast palette takes priority.
+    pub fn bind_appearance(self, appearance: impl Into<Prop<Appearance>>) {
+        let appearance = appearance.into();
+        effect(move || set_color_scheme(self.effective_appearance(appearance.get())));
+    }
+
+    pub(crate) fn reduced_motion(self) -> bool {
         self.force_reduce_motion || reduce_motion()
     }
 }

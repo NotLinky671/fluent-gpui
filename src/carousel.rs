@@ -1,6 +1,6 @@
 use nsh_core::prelude::*;
 
-use crate::{Accessibility, accessibility::Palette, button};
+use crate::{FluentTheme, button, theme::Palette};
 
 const MAX_VIEWPORT_WIDTH: f32 = 960.0;
 const SLIDE_WIDTH: f32 = 292.0;
@@ -76,7 +76,7 @@ fn trip_frames(from: f32, to: f32) -> [Keyframe; STEPS + 1] {
 
 /// A centered, keyboard-operable carousel with passive wraparound previews.
 pub fn carousel(slides: Vec<CarouselSlide>) -> impl IntoElement {
-    let accessibility = Accessibility::current();
+    let accessibility = FluentTheme::current();
     let palette = accessibility.palette;
     let slides = std::rc::Rc::from(slides.into_boxed_slice()) as std::rc::Rc<[CarouselSlide]>;
     let count = slides.len();

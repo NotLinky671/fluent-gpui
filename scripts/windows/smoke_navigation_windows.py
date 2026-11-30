@@ -391,8 +391,17 @@ def exercise(probe, contrast_preview):
     click_node(probe, BASIC_INPUT, 'Button')
     shown(BUTTON_ENTRY, 'Button')
     nodes = tree()
-    check_sidebar_icons(probe, nodes, 'Overview', contrast_preview)
     theme = 'contrast' if contrast_preview else 'light'
+    # This assertion samples resting icons. Move the real cursor out of the pane
+    # so a desktop hover cannot substitute high-contrast highlight colors.
+    ox, oy = helpers.client_origin(probe.hwnd)
+    x, y = helpers.client_size(probe.hwnd)[0] // 2, round(80 * probe.scale)
+    outside = (ox + x, oy + y)
+    with desktop_hover(probe, outside, outside):
+        post(probe.hwnd, 0x0200, 0, x | (y << 16))
+        for label in (BASIC_INPUT, *(f'Show {page} samples' for page in NAV_PAGES[1:]), BUTTON_ENTRY):
+            check_sidebar_fill(probe, named(nodes, label, 'Button')[0], theme, selected=False)
+        check_sidebar_icons(probe, nodes, 'Overview', contrast_preview)
     overview = named(nodes, 'Show Overview samples', 'Button')[0]
     check_sidebar_fill(probe, overview, theme)
     save(probe, 'docked')
