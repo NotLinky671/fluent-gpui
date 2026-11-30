@@ -9,6 +9,7 @@ use nsh_core::{
 use crate::{
     accessibility::Palette,
     gallery_icons::icon_browser,
+    gallery_settings::settings_page,
     icons::{CHROME_APPS_SVG, CHROME_BACK_SVG, CHROME_NAVIGATION_SVG},
 };
 
@@ -29,6 +30,7 @@ pub(super) enum Page {
     Dialog,
     Carousel,
     Icons,
+    Settings,
 }
 
 impl Page {
@@ -44,6 +46,7 @@ impl Page {
             Self::Dialog => "Dialog",
             Self::Carousel => "Carousel",
             Self::Icons => "Icons",
+            Self::Settings => "Settings",
         }
     }
 
@@ -59,6 +62,7 @@ impl Page {
             Self::Dialog => include_str!("../assets/window-apps-20-regular.svg"),
             Self::Carousel => include_str!("../assets/slide-multiple-20-regular.svg"),
             Self::Icons => include_str!("../assets/apps-20-regular.svg"),
+            Self::Settings => include_str!("../assets/settings-20-regular.svg"),
         }
     }
 
@@ -74,6 +78,7 @@ impl Page {
             Self::Dialog => "modal overlay",
             Self::Carousel => "slides animation",
             Self::Icons => "fluent system symbols svg graphics",
+            Self::Settings => return false,
         };
         let name = self.name().to_ascii_lowercase();
         query
@@ -248,7 +253,7 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
     let icons_active = move || nav.page.get() == Page::Icons;
     let content = view()
         .size_full()
-        .bg(rgb(p.canvas))
+        .bg(p.canvas)
         .style_when(
             move || nav.pane_docked(),
             move |style| {
@@ -256,7 +261,7 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
                     .rounded_tl(px(8.0))
                     .border_t_1()
                     .border_l_1()
-                    .border_color(rgb(p.section_border))
+                    .border_color(p.section_border)
             },
         )
         .style_when(
@@ -269,7 +274,7 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
             scroll()
                 .element_ref(&nav.content)
                 .size_full()
-                .style_when(icons_active, |style| style.hidden())
+                .style_when(icons_active, |style| style.hidden().invisible())
                 .accessibility_elements_hidden(icons_active)
                 .child(
                     view()
@@ -290,16 +295,20 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
                                 .accessibility_level(1_u32)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(px(32.0))
-                                .text_color(rgb(p.ink)),
+                                .text_color(p.ink),
                             ),
                         )
-                        .child(samples(nav.page)),
+                        .child(samples(nav.page))
+                        .child(settings_page(nav.page, p)),
                 ),
         );
     view()
         .flex_1()
         .min_h(px(0.0))
-        .when(p.high_contrast, |root| root.bg(rgb(p.canvas)))
+        .style_when(
+            move || p.high_contrast || dark(),
+            move |style| style.bg(if p.high_contrast { p.canvas } else { p.surface }),
+        )
         .child(gallery_title_bar(nav, first_match, p))
         .child(
             view()
@@ -346,7 +355,7 @@ fn gallery_title_bar(nav: Navigation, first_match: Memo<Option<Page>>, p: Palett
                 .items_center()
                 .child(
                     chrome_button(CHROME_BACK_SVG, "Go back", p)
-                        .style_when(back_hidden, |style| style.hidden())
+                        .style_when(back_hidden, |style| style.hidden().invisible())
                         .accessibility_elements_hidden(back_hidden)
                         .disabled(move || nav.overlay())
                         .on_press(move || nav.back()),
@@ -374,7 +383,7 @@ fn gallery_title_bar(nav: Navigation, first_match: Memo<Option<Page>>, p: Palett
                     text(TITLE)
                         .text_size(px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(p.ink)),
+                        .text_color(p.ink),
                 ),
         )
         .child(
@@ -400,11 +409,11 @@ fn gallery_title_bar(nav: Navigation, first_match: Memo<Option<Page>>, p: Palett
                     .px_3()
                     .border_1()
                     .rounded(px(4.0))
-                    .border_color(rgb(p.border))
-                    .focus(|style| style.border_color(rgb(p.focus)))
-                    .bg(rgb(p.surface))
-                    .text_color(rgb(p.ink))
-                    .placeholder_color(rgb(p.muted))
+                    .border_color(p.border)
+                    .focus(|style| style.border_color(p.focus))
+                    .bg(p.surface)
+                    .text_color(p.ink)
+                    .placeholder_color(move || color(p.muted))
                     .text_size(px(14.0)),
             ),
         )
@@ -421,7 +430,7 @@ fn chrome_button(markup: &'static str, label: &'static str, p: Palette) -> View 
         .rounded(px(4.0))
         .label(label)
         .role(AccessibilityRole::Button)
-        .hover(move |style| style.bg(rgb(p.hover)))
+        .hover(move |style| style.bg(p.hover))
         .focus_visible(move |style| focus_outline(style, p))
         .disabled_style(move |style| style.opacity(0.45))
         .child(chrome_icon(markup, p))
@@ -431,7 +440,7 @@ fn chrome_icon(markup: &'static str, p: Palette) -> impl IntoElement {
     svg(ImageSrc::svg_markup(markup))
         .size(px(16.0))
         .flex_none()
-        .text_color(rgb(p.ink))
+        .text_color(p.ink)
         .accessibility_elements_hidden(true)
 }
 
@@ -439,7 +448,7 @@ fn focus_outline(style: StyleRefinement, p: Palette) -> StyleRefinement {
     style
         .outline(px(2.0))
         .outline_offset(px(-2.0))
-        .outline_color(rgb(p.focus))
+        .outline_color(p.focus)
 }
 
 fn sidebar(
@@ -465,13 +474,14 @@ fn sidebar(
                     .pt_2()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(12.0))
-                    .text_color(rgb(p.muted))
+                    .text_color(p.muted)
             }))
-            .children(
-                pages
-                    .iter()
-                    .map(|&page| sidebar_entry(nav, page, filter, p)),
-            )
+            .children(pages.iter().map(|&page| {
+                let hidden = move || !filter.with(|query| page.matches(query));
+                sidebar_entry(nav, page, p)
+                    .style_when(hidden, |style| style.hidden().invisible())
+                    .accessibility_elements_hidden(hidden)
+            }))
     });
     view()
         .absolute()
@@ -479,11 +489,11 @@ fn sidebar(
         .top_0()
         .bottom_0()
         .w(px(PANE_WIDTH))
-        .style_when(hidden, |style| style.hidden())
+        .style_when(hidden, |style| style.hidden().invisible())
         .accessibility_elements_hidden(hidden)
         .style_when(
             move || nav.overlay() || p.high_contrast,
-            move |style| style.bg(rgb(p.canvas)),
+            move |style| style.bg(p.canvas),
         )
         .style_when(
             move || nav.overlay(),
@@ -493,13 +503,13 @@ fn sidebar(
                     .border_t_1()
                     .border_r_1()
                     .border_b_1()
-                    .border_color(rgb(p.section_border))
+                    .border_color(p.section_border)
             },
         )
         .role(AccessibilityRole::Navigation)
         .label("Component navigation")
         .child(
-            scroll().size_full().child(
+            scroll().w_full().flex_1().min_h(px(0.0)).child(
                 view().p_2().gap_2().children(entries).child(
                     text("No matching components")
                         .style_when(has_matches, |style| style.hidden())
@@ -507,31 +517,40 @@ fn sidebar(
                         .px_2()
                         .py_2()
                         .text_size(px(14.0))
-                        .text_color(rgb(p.muted)),
+                        .text_color(p.muted),
                 ),
             ),
         )
+        .child(
+            view()
+                .flex_none()
+                .border_t_1()
+                .border_color(p.section_border)
+                .p_2()
+                .child(sidebar_entry(nav, Page::Settings, p)),
+        )
 }
 
-fn sidebar_entry(nav: Navigation, page: Page, filter: Memo<String>, p: Palette) -> View {
+fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
     let selected = move || nav.page.get() == page;
-    let hidden = move || !filter.with(|query| page.matches(query));
     let foreground = move || {
-        rgb(if p.high_contrast && selected() {
+        if p.high_contrast && selected() {
             p.action_text
         } else {
             p.ink
-        })
+        }
     };
     view()
-        .label(format!("Show {} samples", page.name()))
+        .label(if page == Page::Settings {
+            page.name().to_owned()
+        } else {
+            format!("Show {} samples", page.name())
+        })
         .role(AccessibilityRole::Button)
         .accessibility_state(move || AccessibilityState {
             current: selected().then_some(AccessibilityCurrent::Page),
             ..Default::default()
         })
-        .style_when(hidden, |style| style.hidden())
-        .accessibility_elements_hidden(hidden)
         .flex_row()
         .min_h(px(34.0))
         .gap_2()
@@ -539,9 +558,9 @@ fn sidebar_entry(nav: Navigation, page: Page, filter: Memo<String>, p: Palette) 
         .items_center()
         .rounded(px(4.0))
         .style_when(selected, move |style| {
-            style.bg(rgb(if p.high_contrast { p.action } else { p.surface }))
+            style.bg(if p.high_contrast { p.action } else { p.surface })
         })
-        .hover(move |style| style.inset_ring(px(1.0)).inset_ring_color(rgb(p.border)))
+        .hover(move |style| style.inset_ring(px(1.0)).inset_ring_color(p.border))
         .focus_visible(move |style| focus_outline(style, p))
         .on_press(move || nav.select(page))
         .child(
@@ -551,11 +570,11 @@ fn sidebar_entry(nav: Navigation, page: Page, filter: Memo<String>, p: Palette) 
                 .flex_none()
                 .rounded(px(2.0))
                 .style_when(selected, move |style| {
-                    style.bg(rgb(if p.high_contrast {
+                    style.bg(if p.high_contrast {
                         p.action_text
                     } else {
-                        p.action
-                    }))
+                        p.focus
+                    })
                 }),
         )
         .child(

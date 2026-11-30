@@ -20,12 +20,14 @@ pub enum ValidationMessage {
     Success(&'static str),
 }
 
+const ERROR_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xd13438, 0xf18b8e);
+
 impl ValidationMessage {
-    fn parts(self) -> (&'static str, &'static str, u32) {
+    fn parts(self) -> (&'static str, &'static str, AdaptiveColor) {
         match self {
-            Self::Error(message) => ("Error", message, 0xbc2f32),
-            Self::Warning(message) => ("Warning", message, 0xc43501),
-            Self::Success(message) => ("Success", message, 0x0e700e),
+            Self::Error(message) => ("Error", message, AdaptiveColor::rgb(0xbc2f32, 0xf18b8e)),
+            Self::Warning(message) => ("Warning", message, AdaptiveColor::rgb(0xc43501, 0xfaa06b)),
+            Self::Success(message) => ("Success", message, AdaptiveColor::rgb(0x0e700e, 0x72c772)),
         }
     }
 }
@@ -123,11 +125,11 @@ pub fn fluent_label(
             .line_height(px(20.0))
             .text_size(px(14.0))
             .text_color(move || {
-                rgb(if disabled.get() {
+                if disabled.get() {
                     palette.disabled_text
                 } else {
                     palette.ink
-                })
+                }
             }),
     );
     if required {
@@ -137,13 +139,13 @@ pub fn fluent_label(
                 .line_height(px(20.0))
                 .text_size(px(14.0))
                 .text_color(move || {
-                    rgb(if disabled.get() {
+                    if disabled.get() {
                         palette.disabled_text
                     } else if palette.high_contrast {
                         palette.ink
                     } else {
-                        0xd13438
-                    })
+                        ERROR_BORDER
+                    }
                 }),
         );
     }
@@ -179,11 +181,7 @@ pub fn fluent_field<E: IntoElement>(
     let label = fluent_label(label, options.required, options.disabled, Some(control));
     let mut body = view().min_w(px(0.0)).gap(px(2.0)).child(editor(control));
     if let Some(hint) = options.hint {
-        body = body.child(
-            text(hint)
-                .text_size(px(12.0))
-                .text_color(rgb(palette.muted)),
-        );
+        body = body.child(text(hint).text_size(px(12.0)).text_color(palette.muted));
     }
     body = body.child(when(
         move || control.validation.get().is_some(),
@@ -199,14 +197,14 @@ pub fn fluent_field<E: IntoElement>(
             })
             .text_size(px(12.0))
             .text_color(move || {
-                rgb(if palette.high_contrast {
+                if palette.high_contrast {
                     palette.ink
                 } else {
                     control
                         .validation
                         .get()
                         .map_or(palette.ink, |message| message.parts().2)
-                })
+                }
             })
         },
     ));
@@ -252,17 +250,17 @@ pub(crate) fn editor_border(
     invalid: bool,
     disabled: bool,
     resting: bool,
-) -> Hsla {
+) -> AdaptiveColor {
     if disabled {
-        rgb(palette.section_border).to_hsla()
+        palette.section_border
     } else if focused {
-        rgb(palette.focus).to_hsla()
+        palette.focus
     } else if invalid && !palette.high_contrast {
-        rgb(0xd13438).to_hsla()
+        ERROR_BORDER
     } else if resting || invalid || palette.high_contrast {
-        rgb(palette.border).to_hsla()
+        palette.border
     } else {
-        hsla(0.0, 0.0, 0.0, 0.0)
+        AdaptiveColor::TRANSPARENT
     }
 }
 
@@ -276,18 +274,17 @@ pub fn fluent_textarea(
     let palette = Accessibility::current().palette;
     let focused = signal(false);
     let background = move || {
-        let color = if field.disabled() {
+        if field.disabled() {
             palette.disabled_surface
         } else if palette.high_contrast {
             palette.surface
         } else {
             match options.appearance {
                 TextareaAppearance::Outline | TextareaAppearance::FilledLighter => palette.surface,
-                TextareaAppearance::Filled => return hsla(0.0, 0.0, 0.0, 0.0),
+                TextareaAppearance::Filled => AdaptiveColor::TRANSPARENT,
                 TextareaAppearance::FilledDarker => palette.canvas,
             }
-        };
-        rgb(color).to_hsla()
+        }
     };
     field
         .bind_input(nsh_core::element::input())
@@ -323,11 +320,11 @@ pub fn fluent_textarea(
         .line_height(px(20.0))
         .text_size(px(14.0))
         .text_color(move || {
-            rgb(if field.disabled() {
+            if field.disabled() {
                 palette.disabled_text
             } else {
                 palette.ink
-            })
+            }
         })
-        .placeholder_color(rgb(palette.muted))
+        .placeholder_color(move || color(palette.muted))
 }

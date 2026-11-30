@@ -37,24 +37,25 @@ fn slide_view(slide: &CarouselSlide, palette: Palette) -> impl IntoElement {
         .gap_2()
         .p_5()
         .rounded(px(8.0))
-        .bg(rgb(if palette.high_contrast {
+        .bg(if palette.high_contrast {
             palette.surface
         } else {
-            slide.background
-        }))
+            let light = rgb(slide.background).to_hsla();
+            AdaptiveColor::new(light, light.lightness(0.23))
+        })
         .when(palette.high_contrast, |view| {
-            view.border_1().border_color(rgb(palette.border))
+            view.border_1().border_color(palette.border)
         })
         .child(
             text(slide.title)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(22.0))
-                .text_color(rgb(palette.ink)),
+                .text_color(palette.ink),
         )
         .child(
             text(slide.description)
                 .text_size(px(14.0))
-                .text_color(rgb(palette.muted)),
+                .text_color(palette.muted),
         )
 }
 
@@ -158,9 +159,9 @@ pub fn carousel(slides: Vec<CarouselSlide>) -> impl IntoElement {
         .border_1()
         .border_color(move || {
             if focused.get() {
-                rgb(palette.focus).to_hsla()
+                palette.focus
             } else {
-                hsla(0.0, 0.0, 0.0, 0.0)
+                AdaptiveColor::TRANSPARENT
             }
         })
         .focusable(count > 1)
@@ -210,7 +211,7 @@ pub fn carousel(slides: Vec<CarouselSlide>) -> impl IntoElement {
                     .child(
                         text(move || format!("{} / {count}", selected.get() + 1))
                             .text_size(px(14.0))
-                            .text_color(rgb(palette.ink)),
+                            .text_color(palette.ink),
                     )
                     .child(button("Next", false, true, move || move_by(1)))
             },

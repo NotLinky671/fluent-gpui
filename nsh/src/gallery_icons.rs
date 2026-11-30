@@ -71,7 +71,7 @@ pub(super) fn icon_browser(
         .pt_6()
         .pb_4()
         .gap_2()
-        .style_when(move || !active(), |s| s.hidden())
+        .style_when(move || !active(), |s| s.hidden().invisible())
         .accessibility_elements_hidden(move || !active())
         .child(
             text("Icons")
@@ -81,12 +81,12 @@ pub(super) fn icon_browser(
                 .accessibility_level(1_u32)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(32.0))
-                .text_color(rgb(p.ink)),
+                .text_color(p.ink),
         )
         .child(
             text("Fluent System Icons · Select a variant to copy its Rust lookup.")
                 .text_size(px(14.0))
-                .text_color(rgb(p.muted)),
+                .text_color(p.muted),
         )
         .child(
             input()
@@ -104,11 +104,11 @@ pub(super) fn icon_browser(
                 .px_3()
                 .border_1()
                 .rounded(px(4.0))
-                .border_color(rgb(p.border))
-                .focus(|s| s.border_color(rgb(p.focus)))
-                .bg(rgb(p.surface))
-                .text_color(rgb(p.ink))
-                .placeholder_color(rgb(p.muted)),
+                .border_color(p.border)
+                .focus(|s| s.border_color(p.focus))
+                .bg(p.surface)
+                .text_color(p.ink)
+                .placeholder_color(move || color(p.muted)),
         )
         .child(
             filter_row("Style", p)
@@ -166,13 +166,13 @@ pub(super) fn icon_browser(
                 }
             })
             .text_size(px(13.0))
-            .text_color(rgb(p.muted)),
+            .text_color(p.muted),
         )
         .child(
             text(move || copy_status.get())
                 .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
                 .text_size(px(13.0))
-                .text_color(rgb(p.ink)),
+                .text_color(p.ink),
         )
         .child(
             virtual_list(
@@ -214,7 +214,7 @@ fn filter_row(label: &'static str, p: Palette) -> View {
     view().flex_row().flex_wrap().items_center().gap_1().child(
         text(label)
             .text_size(px(13.0))
-            .text_color(rgb(p.muted))
+            .text_color(p.muted)
             .w(px(38.0)),
     )
 }
@@ -233,9 +233,9 @@ fn chip(
         .justify_center()
         .rounded(px(4.0))
         .border_1()
-        .border_color(rgb(p.border))
-        .bg(move || rgb(if selected() { p.action } else { p.surface }))
-        .focus_visible(move |s| s.outline(px(2.0)).outline_color(rgb(p.focus)))
+        .border_color(p.border)
+        .bg(move || if selected() { p.action } else { p.surface })
+        .focus_visible(move |s| s.outline(px(2.0)).outline_color(p.focus))
         .role(AccessibilityRole::Button)
         .label(label.clone())
         .accessibility_state(move || AccessibilityState {
@@ -250,7 +250,7 @@ fn chip(
         .child(
             text(label)
                 .text_size(px(12.0))
-                .text_color(move || rgb(if selected() { p.action_text } else { p.ink })),
+                .text_color(move || if selected() { p.action_text } else { p.ink }),
         )
 }
 
@@ -265,13 +265,13 @@ fn icon_tile(index: Memo<Option<usize>>, copy_status: Signal<String>, p: Palette
         .gap_1()
         .rounded(px(6.0))
         .border_1()
-        .border_color(rgb(p.border))
-        .bg(rgb(p.surface))
-        .hover(move |s| s.bg(rgb(p.hover)))
+        .border_color(p.border)
+        .bg(p.surface)
+        .hover(move |s| s.bg(p.hover))
         .focus_visible(move |s| {
             s.outline(px(2.0))
                 .outline_offset(px(-2.0))
-                .outline_color(rgb(p.focus))
+                .outline_color(p.focus)
         })
         .role(AccessibilityRole::Button)
         .label(move || {
@@ -304,7 +304,7 @@ fn icon_tile(index: Memo<Option<usize>>, copy_status: Signal<String>, p: Palette
                     )
                 })
                 .size(move || px(icon().map_or(0.0, |icon| f32::from(icon.size))))
-                .text_color(rgb(p.ink))
+                .text_color(p.ink)
                 .accessibility_elements_hidden(true),
             ),
         )
@@ -314,12 +314,12 @@ fn icon_tile(index: Memo<Option<usize>>, copy_status: Signal<String>, p: Palette
                 .text_center()
                 .truncate()
                 .text_size(px(13.0))
-                .text_color(rgb(p.ink)),
+                .text_color(p.ink),
         )
         .child(
             text(move || icon().map_or_else(String::new, detail))
                 .text_size(px(11.0))
-                .text_color(rgb(p.muted)),
+                .text_color(p.muted),
         )
 }
 

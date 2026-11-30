@@ -121,9 +121,9 @@ pub(crate) fn fluent_dialog_with_focus_return(
                             .gap_2()
                             .p_6()
                             .rounded(px(8.0))
-                            .bg(rgb(palette.surface))
+                            .bg(palette.surface)
                             .when(palette.high_contrast, |view| {
-                                view.border_1().border_color(rgb(palette.border))
+                                view.border_1().border_color(palette.border)
                             })
                             .when(!palette.high_contrast, |view| view.shadow_lg())
                             .bind_scale(&scale)
@@ -132,9 +132,9 @@ pub(crate) fn fluent_dialog_with_focus_return(
                                 text(title)
                                     .text_size(px(20.0))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(palette.ink)),
+                                    .text_color(palette.ink),
                             )
-                            .child(text(body).text_size(px(14.0)).text_color(rgb(palette.ink)))
+                            .child(text(body).text_size(px(14.0)).text_color(palette.ink))
                             .child(
                                 view()
                                     .flex_row()

@@ -15,17 +15,17 @@ pub enum ButtonAppearance {
     Transparent,
 }
 
-const CLEAR: Hsla = hsla(0.0, 0.0, 0.0, 0.0);
+const CLEAR: AdaptiveColor = AdaptiveColor::TRANSPARENT;
 
 fn focus(style: StyleRefinement, palette: Palette) -> StyleRefinement {
     style
         .outline(px(2.0))
         .outline_offset(px(2.0))
-        .outline_color(rgb(if palette.high_contrast {
+        .outline_color(if palette.high_contrast {
             palette.focus
         } else {
             palette.ink
-        }))
+        })
 }
 
 /// A text button; native NSH owns pointer and keyboard activation.
@@ -42,30 +42,26 @@ pub fn fluent_button(
     let filled = matches!(appearance, Primary | Secondary);
     let outlined = matches!(appearance, Secondary | Outline);
     let resting = if primary {
-        rgb(palette.action).to_hsla()
+        palette.action
     } else if filled {
-        rgb(palette.surface).to_hsla()
+        palette.surface
     } else {
         CLEAR
     };
-    let stroke = if outlined {
-        rgb(palette.border).to_hsla()
-    } else {
-        CLEAR
-    };
+    let stroke = if outlined { palette.border } else { CLEAR };
     let hover = if primary {
-        rgb(palette.action_hover).to_hsla()
+        palette.action_hover
     } else if appearance == Transparent {
         CLEAR
     } else {
-        rgb(palette.hover).to_hsla()
+        palette.hover
     };
     let pressed = if palette.high_contrast || appearance == Transparent {
         hover
     } else if primary {
-        rgb(0x0f548c).to_hsla()
+        AdaptiveColor::rgb(0x0f548c, 0x0c3b5e)
     } else {
-        rgb(0xe0e0e0).to_hsla()
+        AdaptiveColor::rgb(0xe0e0e0, 0x454545)
     };
     let ink = if primary {
         palette.action_text
@@ -88,7 +84,7 @@ pub fn fluent_button(
         .hover(move |style| {
             let style = style.bg(hover);
             if palette.high_contrast {
-                style.border_color(rgb(palette.focus))
+                style.border_color(palette.focus)
             } else {
                 style
             }
@@ -96,7 +92,7 @@ pub fn fluent_button(
         .active(move |style| {
             let style = style.bg(pressed);
             if palette.high_contrast {
-                style.border_color(rgb(palette.focus))
+                style.border_color(palette.focus)
             } else {
                 style
             }
@@ -105,12 +101,12 @@ pub fn fluent_button(
         .disabled_style(move |style| {
             style
                 .bg(if filled {
-                    rgb(palette.disabled_surface).to_hsla()
+                    palette.disabled_surface
                 } else {
                     CLEAR
                 })
                 .border_color(if outlined || palette.high_contrast {
-                    rgb(palette.disabled_text).to_hsla()
+                    palette.disabled_text
                 } else {
                     CLEAR
                 })
@@ -121,11 +117,11 @@ pub fn fluent_button(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(14.0))
                 .text_color(move || {
-                    rgb(if disabled.get() {
+                    if disabled.get() {
                         palette.disabled_text
                     } else {
                         ink
-                    })
+                    }
                 })
                 .accessibility_elements_hidden(true),
         )
@@ -151,13 +147,12 @@ pub fn fluent_checkbox(
     let state = state.into();
     let disabled = disabled.into();
     let mark = move || {
-        rgb(if disabled.get() {
+        if disabled.get() {
             palette.disabled_text
         } else {
             palette.action_text
-        })
+        }
     };
-    let mark_color = move || mark().to_hsla();
     let guide = move || {
         view()
             .size(px(12.0))
@@ -171,7 +166,7 @@ pub fn fluent_checkbox(
                     .h(px(1.5))
                     .rounded_full()
                     .rotate(nsh_core::geometry::deg(45.0))
-                    .bg(mark_color),
+                    .bg(mark),
             )
             .child(
                 view()
@@ -182,7 +177,7 @@ pub fn fluent_checkbox(
                     .h(px(1.5))
                     .rounded_full()
                     .rotate(nsh_core::geometry::deg(-49.0))
-                    .bg(mark_color),
+                    .bg(mark),
             )
     };
 
@@ -214,21 +209,21 @@ pub fn fluent_checkbox(
                 .justify_center()
                 .bg(move || {
                     if disabled.get() {
-                        rgb(palette.disabled_surface).to_hsla()
+                        palette.disabled_surface
                     } else if state.get() != CheckboxState::Unchecked {
-                        rgb(palette.action).to_hsla()
+                        palette.action
                     } else {
                         CLEAR
                     }
                 })
                 .border_color(move || {
-                    rgb(if disabled.get() {
+                    if disabled.get() {
                         palette.disabled_text
                     } else if state.get() != CheckboxState::Unchecked {
                         palette.action
                     } else {
                         palette.muted
-                    })
+                    }
                 })
         })
         .indicator(
@@ -264,13 +259,13 @@ pub fn fluent_radio(
     let checked = checked.into();
     let disabled = disabled.into();
     let ring = move || {
-        rgb(if disabled.get() {
+        if disabled.get() {
             palette.disabled_text
         } else if checked.get() {
             palette.action
         } else {
             palette.muted
-        })
+        }
     };
     nsh_base::radio()
         .accessibility_label(label)
@@ -339,21 +334,21 @@ pub fn fluent_switch(
                 .p(px(2.0))
                 .bg(move || {
                     if disabled.get() {
-                        rgb(palette.disabled_surface).to_hsla()
+                        palette.disabled_surface
                     } else if checked.get() {
-                        rgb(palette.action).to_hsla()
+                        palette.action
                     } else {
                         CLEAR
                     }
                 })
                 .border_color(move || {
-                    rgb(if disabled.get() {
+                    if disabled.get() {
                         palette.disabled_text
                     } else if checked.get() {
                         palette.action
                     } else {
                         palette.muted
-                    })
+                    }
                 })
         })
         .thumb_style(move |s| {
@@ -361,13 +356,13 @@ pub fn fluent_switch(
                 .flex_shrink_0()
                 .rounded_full()
                 .bg(move || {
-                    rgb(if disabled.get() {
+                    if disabled.get() {
                         palette.disabled_text
                     } else if checked.get() {
                         palette.action_text
                     } else {
                         palette.muted
-                    })
+                    }
                 })
                 .checked(|s| s.translate_x(px(20.0)))
         })
@@ -378,11 +373,11 @@ fn control_label(label: &'static str, palette: Palette, disabled: Prop<bool>) ->
     text(label)
         .text_size(px(14.0))
         .text_color(move || {
-            rgb(if disabled.get() {
+            if disabled.get() {
                 palette.disabled_text
             } else {
                 palette.ink
-            })
+            }
         })
         .accessibility_elements_hidden(true)
 }

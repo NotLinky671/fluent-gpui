@@ -180,34 +180,33 @@ fn text_input_impl(
                                 true,
                             );
                         }
-                        rgb(if focused.get() == Some(is_secure) {
+                        if focused.get() == Some(is_secure) {
                             palette.focus
                         } else {
                             palette.border
-                        })
-                        .to_hsla()
+                        }
                     })
                     .bg(move || {
-                        rgb(if is_disabled() {
+                        if is_disabled() {
                             palette.disabled_surface
                         } else {
                             palette.surface
-                        })
+                        }
                     })
                     .text_size(px(14.0))
                     .text_color(move || {
-                        rgb(if is_disabled() {
+                        if is_disabled() {
                             palette.disabled_text
                         } else {
                             palette.ink
-                        })
+                        }
                     })
-                    .placeholder_color(rgb(palette.muted)),
+                    .placeholder_color(move || color(palette.muted)),
             )
     };
     view()
         .gap_1()
-        .children(label.map(|label| text(label).text_size(px(14.0)).text_color(rgb(palette.ink))))
+        .children(label.map(|label| text(label).text_size(px(14.0)).text_color(palette.ink)))
         .child(
             view()
                 .relative()

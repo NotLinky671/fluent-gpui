@@ -11,6 +11,7 @@ mod form_demo;
 mod gallery_icons;
 mod gallery_navigation;
 mod gallery_samples;
+mod gallery_settings;
 pub mod icons;
 mod text_input;
 
@@ -39,33 +40,33 @@ fn button(
         .rounded(px(4.0))
         .border_1()
         .border_color(move || {
-            rgb(if focused.get() || primary {
+            if focused.get() || primary {
                 palette.focus
             } else {
                 palette.border
-            })
+            }
         })
         .when(palette.high_contrast, |view| {
             view.outline(px(2.0))
                 .outline_offset(px(2.0))
                 .outline_color(move || {
                     if focused.get() {
-                        rgb(palette.focus).to_hsla()
+                        palette.focus
                     } else {
-                        hsla(0.0, 0.0, 0.0, 0.0)
+                        AdaptiveColor::TRANSPARENT
                     }
                 })
         })
-        .bg(rgb(if primary {
+        .bg(if primary {
             palette.action
         } else {
             palette.surface
-        }))
+        })
         .hover(move |style| {
             if primary {
-                style.bg(rgb(palette.action_hover))
+                style.bg(palette.action_hover)
             } else {
-                style.bg(rgb(palette.hover))
+                style.bg(palette.hover)
             }
         })
         .role(AccessibilityRole::Button)
@@ -86,11 +87,11 @@ fn button(
             text(label)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(14.0))
-                .text_color(rgb(if primary {
+                .text_color(if primary {
                     palette.action_text
                 } else {
                     palette.ink
-                })),
+                }),
         )
 }
 
@@ -101,13 +102,13 @@ fn section(title: &'static str, child: impl IntoElement) -> impl IntoElement {
         .p_4()
         .rounded(px(8.0))
         .border_1()
-        .border_color(rgb(palette.section_border))
-        .bg(rgb(palette.surface))
+        .border_color(palette.section_border)
+        .bg(palette.surface)
         .child(
             text(title)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(18.0))
-                .text_color(rgb(palette.ink)),
+                .text_color(palette.ink),
         )
         .child(child)
 }
@@ -127,12 +128,12 @@ pub fn Gallery() -> impl IntoElement {
                     .flex_1()
                     .p_6()
                     .gap_4()
-                    .bg(rgb(palette.canvas))
+                    .bg(palette.canvas)
                     .child(
                         text("Fluent on Native Shell")
                             .text_size(px(28.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(palette.ink)),
+                            .text_color(palette.ink),
                     )
                     .child(section("Dialog", trigger))
                     .child(section("TextInput", gallery_samples::text_input_demo()))

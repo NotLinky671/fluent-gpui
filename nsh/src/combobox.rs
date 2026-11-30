@@ -37,39 +37,31 @@ pub fn fluent_combobox(
                 .h(px(30.0))
                 .px_3()
                 .text_size(px(14.0))
-                .text_color(rgb(p.ink))
-                .placeholder_color(rgb(p.muted))
+                .text_color(p.ink)
+                .placeholder_color(p.muted)
         })
         .popup_style(move |s| {
-            s.bg(rgb(p.surface))
+            s.bg(p.surface)
                 .border_1()
-                .border_color(rgb(p.border))
+                .border_color(p.border)
                 .rounded(px(4.0))
                 .p(px(4.0))
         })
         .list_style(|s| s.max_h(px(208.0)))
-        .item_class(format!(
-            "focus:bg-[#{focus:06x}] focus:text-[#{ink:06x}] disabled:opacity-50",
-            focus = if p.high_contrast { p.action } else { 0xebf3fc },
-            ink = if p.high_contrast {
-                p.action_text
-            } else {
-                p.ink
-            }
-        ))
+        .item_class(format!("{} disabled:opacity-50", p.option_focus_classes()))
         .item_style(move |s| {
             s.min_h(px(32.0))
                 .px_2()
                 .justify_center()
                 .rounded(px(2.0))
                 .text_size(px(14.0))
-                .text_color(rgb(p.ink))
+                .text_color(p.ink)
         })
         .empty(
             text("No matching options")
                 .p_2()
                 .text_size(px(14.0))
-                .text_color(rgb(p.muted)),
+                .text_color(p.muted),
         )
         .trigger_button(
             view()
@@ -77,7 +69,7 @@ pub fn fluent_combobox(
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .child(text("⌄").text_size(px(19.0)).text_color(rgb(p.muted))),
+                .child(text("⌄").text_size(px(19.0)).text_color(p.muted)),
         )
         .on_change(move |values: &Vec<SharedString>| {
             if let Some(chosen) = values.first().cloned() {
@@ -106,14 +98,14 @@ pub fn fluent_combobox(
                 .min_w(px(0.0))
                 .rounded(px(4.0))
                 .border_1()
-                .border_color(rgb(p.border))
-                .focus_within(move |s| s.border_color(rgb(p.focus)))
+                .border_color(p.border)
+                .focus_within(move |s| s.border_color(p.focus))
                 .bg(move || {
-                    rgb(if disabled.get() {
+                    if disabled.get() {
                         p.disabled_surface
                     } else {
                         p.surface
-                    })
+                    }
                 })
                 .child(combobox),
         )

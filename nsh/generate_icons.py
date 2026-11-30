@@ -12,9 +12,10 @@ ASSETS = Path(__file__).resolve().parent / 'assets'
 FILENAME = re.compile(r'ic_fluent_([a-z0-9_]+)_(\d+)_(regular|filled|color|light)(?:_(ltr|rtl))?\.svg')
 MONOCHROME = re.compile(rb'((?:fill|stroke)=")#(?:212121|242424)(")', re.IGNORECASE)
 STANDALONE = {
-    16: ('apps', 'arrow_left', 'navigation'),
+    16: ('apps', 'arrow_left', 'navigation', 'chevron_down'),
     20: ('home', 'button', 'checkbox_checked', 'radio_button', 'toggle_right',
-         'textbox', 'clipboard_task', 'window_apps', 'slide_multiple', 'apps'),
+         'textbox', 'clipboard_task', 'window_apps', 'slide_multiple', 'apps',
+         'settings', 'color'),
 }
 
 

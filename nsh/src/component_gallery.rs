@@ -1,6 +1,6 @@
 //! A dedicated preview of the migrated Native Shell controls.
 
-use nsh_core::{element::desktop::window as app_window, platform::Appearance, prelude::*};
+use nsh_core::{element::desktop::window as app_window, prelude::*};
 
 use crate::{
     accessibility::{Accessibility, Palette},
@@ -24,14 +24,6 @@ pub fn ComponentGallery() -> impl IntoElement {
         .attributes(window_attributes(p))
         .content(move || {
             provide_context(accessibility);
-            if p.high_contrast {
-                let appearance = if rgb(p.canvas).to_hsla().luminance() < 0.5 {
-                    Appearance::Dark
-                } else {
-                    Appearance::Light
-                };
-                effect(move || set_color_scheme(appearance));
-            }
             with_dialog_demo(move |trigger| {
                 gallery_shell(p, move |page| sample_cards(page, p, trigger))
             })
@@ -41,8 +33,8 @@ pub fn ComponentGallery() -> impl IntoElement {
 fn sample_cards(page: Signal<Page>, p: Palette, dialog_trigger: View) -> View {
     use Page::*;
 
-    // Keep the native editors mounted across navigation. Only their layout
-    // and visibility change when a page is selected.
+    // Keep the native editors mounted across navigation. On Windows,
+    // invisible also removes display:none controls from Tab traversal.
     let row = |pages: &'static [Page]| {
         let hidden = move || page.get() != Overview && !pages.contains(&page.get());
         view()
@@ -50,11 +42,14 @@ fn sample_cards(page: Signal<Page>, p: Palette, dialog_trigger: View) -> View {
             .flex_wrap()
             .gap_4()
             .items_stretch()
-            .style_when(hidden, |style| style.hidden())
+            .style_when(hidden, |style| style.hidden().invisible())
             .accessibility_elements_hidden(hidden)
     };
+    let settings_active = move || page.get() == Settings;
     view()
         .gap_4()
+        .style_when(settings_active, |style| style.hidden().invisible())
+        .accessibility_elements_hidden(settings_active)
         .child(
             row(&[Button, Checkbox])
                 .child(demo(
@@ -117,7 +112,7 @@ fn sample_cards(page: Signal<Page>, p: Palette, dialog_trigger: View) -> View {
 }
 
 fn description(label: &'static str, p: Palette) -> impl IntoElement {
-    text(label).text_size(px(14.0)).text_color(rgb(p.muted))
+    text(label).text_size(px(14.0)).text_color(p.muted)
 }
 
 fn status(value: impl Fn() -> String + 'static, p: Palette) -> impl IntoElement {
@@ -128,9 +123,9 @@ fn status(value: impl Fn() -> String + 'static, p: Palette) -> impl IntoElement 
         .py_2()
         .rounded(px(4.0))
         .border_1()
-        .border_color(rgb(p.section_border))
-        .bg(rgb(p.canvas))
-        .child(text(value).text_size(px(13.0)).text_color(rgb(p.ink)))
+        .border_color(p.section_border)
+        .bg(p.canvas)
+        .child(text(value).text_size(px(13.0)).text_color(p.ink))
 }
 
 fn demo(
@@ -149,9 +144,9 @@ fn demo(
         .p_4()
         .rounded(px(8.0))
         .border_1()
-        .border_color(rgb(p.section_border))
-        .bg(rgb(p.surface))
-        .style_when(hidden, |style| style.hidden())
+        .border_color(p.section_border)
+        .bg(p.surface)
+        .style_when(hidden, |style| style.hidden().invisible())
         .accessibility_elements_hidden(hidden)
         .child(
             text(page.name())
@@ -161,7 +156,7 @@ fn demo(
                 .accessibility_level(2_u32)
                 .text_size(px(20.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.ink)),
+                .text_color(p.ink),
         )
         .child(description(subtitle, p))
         .child(body)

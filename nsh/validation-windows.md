@@ -174,6 +174,14 @@ Windows 150% 浅色与 Gallery 高对比度预览的[导航探针](smoke_navigat
 
 Windows 150% 浅色和 Gallery 高对比度预览导航探针通过，覆盖宽窗停靠、窄窗浮层、图标与文字间隔、两种高对比度选中状态、直接点击图标和原有 Tab 顺序。旧版原生二进制在 Overview 的图标文字间距断言处失败。16 个生成物校验、离线锁定构建、fmt、Clippy 和 7 项 Rust 单测通过。截图位于 `target/nsh-sidebar-icons-check/`；未复验系统对比度主题、深色和其他平台。
 
+## Settings 和应用主题
+
+基准为 `860caa473af7faf4c581151e912b7b6f90edbbdf`。Windows x64 10.0.26200、150% DPI、NSH 0.7.2。侧栏新增固定 Settings 页脚，与组件列表独立滚动，在标题栏搜索筛选期间仍可访问。Theme 由 Gallery 会话持有，沿 NSH 的外观环境更新标题栏、侧栏和样例，包括原生输入框的占位文字。系统对比度颜色优先。
+
+[导航探针](smoke_navigation_windows.py)在 Windows 原生窗口验证窄窗进入设置后按一次 Tab 到达主题选择器、宽窗停靠、短窗滚动后页脚位置、Light → Dark → Light、键盘展开和确认、Escape 关闭和 RichEdit 原值保留。NSH 0.7.2 的 Windows Tab 遍历仍会收集只应用 display:none 的零尺寸控件，Gallery 同时应用 visibility:hidden 将它们移出遍历。探针使用 UIA 名称检查当前主题，并对内容区、深色标题栏和停靠侧栏取像素。上一提交的原生二进制在 Settings 入口断言处失败。Gallery 高对比度预览验证主题选择器报告禁用，点击和键盘操作均不会展开。当前 NSH 的 Windows UIA 对 ComboBox 不实现 ValuePattern，且由角色报告 IsKeyboardFocusable，禁用验证以 IsEnabled 及实际交互为准。
+
+离线锁定构建、fmt、Clippy、7 项 Rust 单测、文档和 19 项图标生成物校验通过。基础控件、表单与统一 Gallery 探针通过。证据位于仓库根的 `target/nsh-settings-check/`。本轮未切换实际 Windows 对比度设置，也未复验讲述人或其他 DPI。
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。

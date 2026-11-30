@@ -14,15 +14,20 @@ TOGGLE = 'Toggle navigation'
 BACK = 'Go back'
 PANE = 'Component navigation'
 EDITOR = 'Display name'
+SETTINGS = 'Settings'
+THEME_LIGHT = 'App theme, Light'
+THEME_DARK = 'App theme, Dark'
 NAV_PAGES = ('Overview', 'Button', 'Checkbox', 'RadioGroup', 'Switch', 'TextInput',
              'Feedback form', 'Dialog', 'Carousel', 'Icons')
 
 
-def resize(probe, logical_width):
+def resize(probe, logical_width, logical_height=None):
     resize_window = u.SetWindowPos
     resize_window.argtypes = [w.HWND, w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.UINT]
     resize_window.restype = w.BOOL
     _, height = helpers['client_size'](probe.hwnd)
+    if logical_height is not None:
+        height = round(logical_height * probe.scale)
     flags = 0x0002 | 0x0004 | 0x0010  # NOMOVE | NOZORDER | NOACTIVATE
     assert resize_window(probe.hwnd, None, 0, 0, round(logical_width * probe.scale), height, flags)
 
@@ -146,6 +151,15 @@ def exercise(probe, contrast_preview):
         click_node(probe, f'Show {page} samples', 'Button')
         focused(page)
 
+    def footer_position():
+        button = shown(SETTINGS, 'Button')[0]
+        _, top, _, height = button['bounds']
+        _, oy = helpers['client_origin'](probe.hwnd)
+        _, client_height = helpers['client_size'](probe.hwnd)
+        inset = (oy + client_height - top - height) / probe.scale
+        assert 6 <= inset <= 11, f'Settings footer is {inset:.1f} DIP from the bottom'
+        return top
+
     def search(query):
         click_node(probe, SEARCH, 'Edit')
         focused(SEARCH)
@@ -154,6 +168,8 @@ def exercise(probe, contrast_preview):
                    f'The native search field did not receive {query!r}')
 
     shown(PANE)
+    footer_position()
+    hidden(THEME_LIGHT)
     shown('Primary')
     hidden(BACK)
     home_toggle = client_point(probe, TOGGLE, 'Button')
@@ -216,6 +232,7 @@ def exercise(probe, contrast_preview):
 
     search('zzzzz')
     shown('No matching components')
+    footer_position()
     probe.key(0x0d)
     shown('No matching components')
     probe.key(0x1b)
@@ -241,6 +258,8 @@ def exercise(probe, contrast_preview):
     for page in NAV_PAGES:
         focused(f'Show {page} samples')
         probe.key(0x09)
+    focused(SETTINGS)
+    probe.key(0x09)
     focused(TOGGLE)
     save(probe, 'overlay')
     check_sidebar_icons(probe, tree(), 'TextInput', contrast_preview)
@@ -316,7 +335,97 @@ def exercise(probe, contrast_preview):
     eventually(lambda: client_point(probe, 'Copy add circle, 24 DIP · Color', 'Button'),
                'The filtered icon tile is not visible at narrow width')
     save(probe, 'icons-narrow')
-    print('Navigation: native hit targets, routing, state retention, narrow pane and icon filters passed', flush=True)
+
+    def theme_state(expanded, name):
+        eventually(lambda: any(node['focused'] and node['expanded'] == expanded
+                               for node in named(tree(), name, 'ComboBox')),
+                   f'Theme selector did not keep focus with {expanded=} and {name=}')
+
+    click_node(probe, TOGGLE, 'Button')
+    shown(PANE)
+    footer_position()
+    click_node(probe, SETTINGS, 'Button')
+    focused(SETTINGS)
+    hidden(PANE)
+    hidden('Search icons')
+    shown('Appearance & behavior')
+    save(probe, 'settings-narrow')
+    if not contrast_preview:
+        probe.key(0x09)
+        theme_state('Collapsed', THEME_LIGHT)
+    resize(probe, 1040)
+    if not named(tree(), PANE):
+        click_node(probe, TOGGLE, 'Button')
+    footer_position()
+    save(probe, 'settings-docked')
+
+    def canvas_is(channel):
+        def matches():
+            frame = capture(probe.hwnd, output_size=None)
+            pixel = frame.getpixel((frame.width - round(44 * probe.scale),
+                                    frame.height - round(36 * probe.scale)))
+            return all(abs(value - channel) <= 3 for value in pixel[:3])
+        eventually(matches, f'Gallery canvas did not switch to #{channel:02x}{channel:02x}{channel:02x}')
+
+    if contrast_preview:
+        theme = shown(THEME_DARK, 'ComboBox')[0]
+        assert not theme['enabled'], 'High contrast enabled the theme picker'
+        shown('High contrast is active.')
+        click_node(probe, THEME_DARK, 'ComboBox')
+        probe.key(0x09)
+        probe.key(0x28)
+        theme = shown(THEME_DARK, 'ComboBox')[0]
+        assert not theme['focused'] and theme['expanded'] == 'Collapsed', theme
+        hidden('Light')
+        canvas_is(0)
+        save(probe, 'settings-contrast')
+    else:
+        canvas_is(245)
+        click_node(probe, THEME_LIGHT, 'ComboBox')
+        theme_state('Expanded', THEME_LIGHT)
+        shown('Dark')
+        save(probe, 'settings-theme-options')
+        probe.key(0x1b)
+        theme_state('Collapsed', THEME_LIGHT)
+        probe.key(0x28)
+        theme_state('Expanded', THEME_LIGHT)
+        probe.key(0x28)
+        probe.key(0x0d)
+        theme_state('Collapsed', THEME_DARK)
+        canvas_is(31)
+        frame = capture(probe.hwnd, output_size=None)
+        for x, y in [(frame.width - round(225 * probe.scale), round(20 * probe.scale)),
+                     (round(6 * probe.scale), round(120 * probe.scale))]:
+            assert frame.getpixel((x, y)) == (41, 41, 41), 'Gallery chrome did not switch to dark'
+        save(probe, 'settings-dark')
+        select('TextInput')
+        canvas_is(31)
+        assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
+        save(probe, 'text-input-dark')
+        click_node(probe, BACK, 'Button')
+        focused(SETTINGS)
+        click_node(probe, THEME_DARK, 'ComboBox')
+        theme_state('Expanded', THEME_DARK)
+        probe.key(0x26)
+        probe.key(0x0d)
+        theme_state('Collapsed', THEME_LIGHT)
+        canvas_is(245)
+        save(probe, 'settings-light-restored')
+
+    _, height = helpers['client_size'](probe.hwnd)
+    resize(probe, 1040, 440)
+    footer_top = footer_position()
+    ox, oy = helpers['client_origin'](probe.hwnd)
+    x, y = round(140 * probe.scale), round(240 * probe.scale)
+    where = ((ox + x) & 0xffff) | (((oy + y) & 0xffff) << 16)
+    post(probe.hwnd, 0x0200, 0, x | (y << 16))
+    for _ in range(6):
+        post(probe.hwnd, 0x020a, (-120 & 0xffff) << 16, where)
+    eventually(lambda: client_point(probe, 'Show Icons samples', 'Button'), 'Short sidebar did not scroll')
+    assert footer_position() == footer_top, 'Settings scrolled with the component list'
+    save(probe, 'settings-footer-scrolled')
+    resize(probe, 1040, height / probe.scale)
+    print('Navigation: hit targets, routing, state retention, icon filters, pinned Settings and theme passed', flush=True)
 
 
 def main():

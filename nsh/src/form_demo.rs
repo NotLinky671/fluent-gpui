@@ -175,7 +175,7 @@ pub(crate) fn feedback_form(palette: Palette) -> impl IntoElement {
             text(move || result.get())
                 .accessibility_live_region(|| LiveRegion::Polite)
                 .text_size(px(13.0))
-                .text_color(rgb(palette.ink)),
+                .text_color(palette.ink),
         )
 }
 

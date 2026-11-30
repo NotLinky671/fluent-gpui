@@ -105,7 +105,7 @@ pub(crate) fn text_input_demo() -> impl IntoElement {
                         format!("Selection {start}–{end}")
                     })
                     .text_size(px(13.0))
-                    .text_color(rgb(palette.muted)),
+                    .text_color(palette.muted),
                 ),
         )
         .child(
@@ -117,7 +117,7 @@ pub(crate) fn text_input_demo() -> impl IntoElement {
                 }
             })
             .text_size(px(13.0))
-            .text_color(rgb(palette.muted)),
+            .text_color(palette.muted),
         )
 }
 

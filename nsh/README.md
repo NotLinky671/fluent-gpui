@@ -16,6 +16,8 @@ cargo run --manifest-path nsh/Cargo.toml --bin fluent-nsh-gallery --locked
 
 标题栏的返回、导航开关和 **Apps** 使用随应用打包、随主题着色的 16 DIP Fluent SVG，不依赖 Segoe 字体。Apps 位于导航开关后，窄窗中与标题一起隐藏；系统窗口按钮与 Windows 任务栏图标不变。侧栏 **Content → Icons** 可浏览 [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)：按名称、原生尺寸和 Regular / Filled / Light / Color 筛选。点击变体复制 Rust 查找表达式。网格仅挂载可见区域附近的图块；[图标 API](src/icons.rs)只返回精确匹配的变体，不替换尺寸、样式或方向。
 
+侧栏底部的 **Settings** 固定在组件列表下方，窄窗展开侧栏时也可以访问。在 [Settings → App theme](src/gallery_settings.rs) 可切换整个 Gallery 的 Light / Dark 配色，已输入的内容和导航历史会保留。普通模式每次启动默认 Light，所选主题仅在当前进程生效。Windows 对比度主题启用时优先使用系统颜色，App theme 选择器会禁用。
+
 图标来自 Microsoft 的 MIT 许可快照 [a3de6324](https://github.com/microsoft/fluentui-system-icons/tree/a3de63245b4fa49c30e20d9838593a105affe774)，收录 3,004 个名称、20,957 个 SVG 变体。许可随资源附带，使用 [生成器](generate_icons.py) 和 [固定版本归档](https://codeload.github.com/microsoft/fluentui-system-icons/tar.gz/a3de63245b4fa49c30e20d9838593a105affe774) 重建，或用 `python nsh/generate_icons.py <archive.tar.gz> --check` 核对生成物。
 
 Dialog、TextInput 和 Carousel 可通过侧栏访问。两个入口共用这三组示例的组件和状态接线。F2 只在编辑框持有焦点时切换遮罩。轮播获得焦点时可用方向键换页。
