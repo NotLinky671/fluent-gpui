@@ -137,6 +137,7 @@ struct Navigation {
     mode: Memo<PaneMode>,
     wide_open: Signal<bool>,
     narrow_open: Signal<bool>,
+    basic_input_open: Signal<bool>,
     search: ElementRef,
     toggle: ElementRef,
     heading: ElementRef,
@@ -245,6 +246,7 @@ pub(super) fn gallery_shell(
         }),
         wide_open: signal(true),
         narrow_open: signal(false),
+        basic_input_open: signal(false),
         search: element_ref(),
         toggle: element_ref(),
         heading: element_ref(),
@@ -515,7 +517,11 @@ fn sidebar(
             }))
             .children(pages.iter().map(|&page| {
                 let hidden = move || !filter.with(|query| page.matches(query));
-                sidebar_entry(nav, page, p)
+                let entry = match page {
+                    Page::Button => basic_input(nav, p),
+                    _ => sidebar_entry(nav, page, p),
+                };
+                entry
                     .style_when(hidden, |style| style.hidden().invisible())
                     .accessibility_elements_hidden(hidden)
             }))
@@ -574,8 +580,83 @@ fn sidebar(
         )
 }
 
+fn basic_input(nav: Navigation, p: Palette) -> View {
+    let expanded = move || !nav.rail() && (nav.basic_input_open.get() || nav.filtering());
+    let collapsed = move || !expanded();
+    let selected = move || collapsed() && nav.page.get() == Page::Button;
+    view()
+        .gap_1()
+        .child(
+            sidebar_row(
+                nav,
+                "Basic input",
+                Page::Checkbox.sidebar_icon(),
+                selected,
+                p,
+            )
+            .label("Basic input")
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(expanded()),
+                ..Default::default()
+            })
+            .disabled(move || nav.filtering())
+            .on_press(move || {
+                if nav.rail() {
+                    nav.toggle();
+                    nav.basic_input_open.set(true);
+                } else {
+                    nav.basic_input_open.update(|open| *open = !*open);
+                }
+            })
+            .child(
+                view()
+                    .flex_none()
+                    .pointer_events(PointerEvents::None)
+                    .style_when(move || nav.rail(), |style| style.hidden())
+                    .style_when(expanded, |style| {
+                        style.rotate(Radians(std::f32::consts::PI))
+                    })
+                    .accessibility_elements_hidden(true)
+                    .child(
+                        svg(ImageSrc::svg_markup(include_str!(
+                            "../assets/chevron-down-16-regular.svg"
+                        )))
+                        .size(px(12.0))
+                        .flex_none(),
+                    ),
+            ),
+        )
+        .child(
+            view()
+                .pl_4()
+                .style_when(collapsed, |style| style.hidden().invisible())
+                .accessibility_elements_hidden(collapsed)
+                .child(sidebar_entry(nav, Page::Button, p)),
+        )
+}
+
 fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
     let selected = move || nav.page.get() == page;
+    sidebar_row(nav, page.name(), page.sidebar_icon(), selected, p)
+        .label(if page == Page::Settings {
+            page.name().to_owned()
+        } else {
+            format!("Show {} samples", page.name())
+        })
+        .accessibility_state(move || AccessibilityState {
+            current: selected().then_some(AccessibilityCurrent::Page),
+            ..Default::default()
+        })
+        .on_press(move || nav.select(page))
+}
+
+fn sidebar_row(
+    nav: Navigation,
+    name: &'static str,
+    icon: &'static str,
+    selected: impl Fn() -> bool + Copy + 'static,
+    p: Palette,
+) -> View {
     // Hovering a selected NavigationView item uses SubtleFillColorTertiary.
     let tertiary_fill = AdaptiveColor::new(rgba(0x00000006), rgba(0xffffff0a));
     let (selection_fill, selection_ink) = if p.high_contrast {
@@ -584,16 +665,7 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
         (NAVIGATION_HOVER_FILL, p.ink)
     };
     view()
-        .label(if page == Page::Settings {
-            page.name().to_owned()
-        } else {
-            format!("Show {} samples", page.name())
-        })
         .role(AccessibilityRole::Button)
-        .accessibility_state(move || AccessibilityState {
-            current: selected().then_some(AccessibilityCurrent::Page),
-            ..Default::default()
-        })
         .relative()
         .flex_row()
         .min_h(px(34.0))
@@ -616,7 +688,7 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
                 .rounded(px(4.0))
                 .px_2()
                 .py_1()
-                .child(text(page.name()).text_size(px(12.0)).text_color(p.ink)),
+                .child(text(name).text_size(px(12.0)).text_color(p.ink)),
         )
         .style_when(selected, move |style| {
             style.bg(selection_fill).text_color(selection_ink)
@@ -635,7 +707,6 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
             }
         })
         .focus_visible(move |style| focus_outline(style, p))
-        .on_press(move || nav.select(page))
         .child(
             view()
                 .style_when(move || nav.rail(), |style| style.absolute().left_0())
@@ -652,13 +723,14 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
                 }),
         )
         .child(
-            svg(ImageSrc::svg_markup(page.sidebar_icon()))
+            svg(ImageSrc::svg_markup(icon))
                 .size(px(20.0))
                 .flex_none()
                 .accessibility_elements_hidden(true),
         )
         .child(
-            text(page.name())
+            text(name)
+                .flex_1()
                 .text_size(px(14.0))
                 .style_when(move || nav.rail(), |style| style.hidden().invisible())
                 .accessibility_elements_hidden(move || nav.rail()),

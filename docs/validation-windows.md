@@ -208,6 +208,14 @@ Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[导航探针](../
 
 两个启动器构建、fmt、Clippy、7 项 Rust 单测、文档和 `cargo deny --locked check` 通过。审计数据库为 `05e4504`（2026-11-29）。本机 MSVC 构建使用 `CARGO_PROFILE_DEV_DEBUG=0` 规避 D8050。未复验 macOS 桌面、Windows 实际高对比度主题或其他 DPI。
 
+## Gallery Basic input 分组
+
+以 `8634263` 为基准。Button 从 Controls 下的独立条目移动到可折叠的 Basic input 分组。分组复用 Checkbox 图标，默认收起。展开箭头按 [WinUI NavigationView 模板](https://github.com/microsoft/microsoft-ui-xaml/blob/main/controls/dev/NavigationView/NavigationView_themeresources.xaml#L617-L624) 使用 12 × 12 DIP。Button 页面只有标题，Overview 继续展示原有 Button 示例及激活计数。
+
+Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[导航探针](../scripts/windows/smoke_navigation_windows.py)的普通模式和高对比度预览通过。探针核对分组的图标、UIA 展开状态、子条目缩进、图标栏的键盘路径、搜索时显示匹配子项、Button 空页和返回后的计数保留。控件、统一 Gallery 和表单探针通过。截图及 UIA 快照保存在本地 `target/nsh-basic-input-check/`。尺寸回归从收起和展开的截图测量箭头笔画，并通过点击箭头展开分组。旧 16 DIP 构建测得 9.3 DIP，超过断言上限 9 DIP。新版普通模式和高对比度预览均通过，证据在 `target/nsh-chevron-size-check/`。
+
+两个启动器构建、fmt、Clippy、7 项 Rust 单测、文档及离线 `cargo deny --locked --offline check` 通过。审计使用缓存 `05e4504`（2026-11-29），未在线刷新。macOS 桌面和 Windows 实际高对比度主题未运行。
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。

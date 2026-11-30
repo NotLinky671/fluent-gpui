@@ -15,6 +15,8 @@ SEARCH = 'Search components'
 TOGGLE = 'Toggle navigation'
 BACK = 'Go back'
 PANE = 'Component navigation'
+BASIC_INPUT = 'Basic input'
+BUTTON_ENTRY = 'Show Button samples'
 EDITOR = 'Display name'
 SETTINGS = 'Settings'
 THEME_LIGHT = 'App theme, Light'
@@ -88,7 +90,8 @@ def check_chrome_icon(probe, point, name, *, striped=False):
 
 
 def sidebar_icon_point(probe, page, nodes):
-    entries = named(nodes, f'Show {page} samples', 'Button')
+    label = BASIC_INPUT if page == BASIC_INPUT else f'Show {page} samples'
+    entries = named(nodes, label, 'Button')
     assert len(entries) == 1, f'Expected one accessible navigation button for {page}'
     left, top, _, height = entries[0]['bounds']
     ox, oy = helpers.client_origin(probe.hwnd)
@@ -98,7 +101,7 @@ def sidebar_icon_point(probe, page, nodes):
 def check_sidebar_icons(probe, nodes, selected, contrast_preview):
     frame = capture(probe.hwnd, output_size=None)
     icon_half = round(10 * probe.scale)
-    for page in NAV_PAGES:
+    for page in ('Overview', BASIC_INPUT, *NAV_PAGES[1:]):
         x, y = sidebar_icon_point(probe, page, nodes)
         icon = frame.crop((x - icon_half, y - icon_half, x + icon_half, y + icon_half))
         gutter = frame.crop((x + round(11 * probe.scale), y - icon_half,
@@ -117,12 +120,30 @@ def check_sidebar_icons(probe, nodes, selected, contrast_preview):
                        for pixel in ink), f'{page} icon does not follow the high-contrast foreground'
 
 
+def check_basic_input_chevron(probe, entry):
+    left, top, width, height = entry['bounds']
+    ox, oy = helpers.client_origin(probe.hwnd)
+    right = left + width - ox
+    center = top + height / 2 - oy
+    frame = capture(probe.hwnd, output_size=None)
+    area = frame.crop((round(right - 25 * probe.scale), round(center - 7 * probe.scale),
+                       round(right - 4 * probe.scale), round(center + 7 * probe.scale)))
+    background = area.getpixel((0, 0))
+    ink = [x for x in range(area.width) for y in range(area.height)
+           if max(abs(a - b) for a, b in zip(area.getpixel((x, y)), background)) > 64]
+    assert ink, 'Basic input chevron did not render'
+    width = (max(ink) - min(ink) + 1) / probe.scale
+    # The SVG path spans 10 of its 16 authoring units and is drawn in a 12 DIP box.
+    assert 6 <= width <= 9, f'Basic input chevron path should span about 7.5 DIP, got {width:.1f} DIP'
+
+
 def check_sidebar_fill(probe, entry, theme, *, selected=True, hovered=False):
     left, top, width, height = entry['bounds']
     ox, oy = helpers.client_origin(probe.hwnd)
     right = left + width - ox
     y = round(top - oy + height / 2)
-    inside = right - round(16 * probe.scale)
+    inset = 24 if entry['name'] == BASIC_INPUT else 16
+    inside = right - round(inset * probe.scale)
     outside = right + round(3 * probe.scale)
 
     def matches():
@@ -287,7 +308,7 @@ def exercise(probe, contrast_preview):
 
     def select(page):
         click_node(probe, f'Show {page} samples', 'Button')
-        focused(page)
+        focused('Fluent NSH Gallery' if page == 'Overview' else page)
 
     def footer_position():
         button = shown(SETTINGS, 'Button')[0]
@@ -319,7 +340,8 @@ def exercise(probe, contrast_preview):
     def rail():
         pane_width(RAIL_WIDTH)
         hidden('Controls')
-        shown('Show Button samples', 'Button')
+        shown(BASIC_INPUT, 'Button')
+        hidden(BUTTON_ENTRY)
         footer_position()
 
     pane_width(PANE_WIDTH)
@@ -345,18 +367,41 @@ def exercise(probe, contrast_preview):
             visible = any(min(pixel) > 96 for pixel in area.get_flattened_data())
             assert visible, f'Caption glyph at {offset} DIP is invisible in the contrast preview'
     check_docked_content_edge(probe, contrast_preview)
+    group = shown(BASIC_INPUT, 'Button')[0]
+    assert group['expanded'] == 'Collapsed'
+    check_basic_input_chevron(probe, group)
+    hidden(BUTTON_ENTRY)
+    check_sidebar_hover(probe, group, 'contrast' if contrast_preview else 'light',
+                        'sidebar-hover', selected=False)
+    left, top, width, height = group['bounds']
+    ox, oy = helpers.client_origin(probe.hwnd)
+    click(probe.hwnd, round(left + width - ox - 14 * probe.scale), round(top + height / 2 - oy))
+    child = shown(BUTTON_ENTRY, 'Button')[0]
+    group = shown(BASIC_INPUT, 'Button')[0]
+    assert group['expanded'] == 'Expanded'
+    check_basic_input_chevron(probe, group)
+    assert child['bounds'][0] > group['bounds'][0], 'Button is not indented under Basic input'
+    assert not named(tree(), BACK), 'Expanding Basic input changed navigation history'
+    click_node(probe, BASIC_INPUT, 'Button')
+    hidden(BUTTON_ENTRY)
+    search('button')
+    shown(BUTTON_ENTRY, 'Button')
+    probe.key(0x1b)
+    hidden(BUTTON_ENTRY)
+    click_node(probe, BASIC_INPUT, 'Button')
+    shown(BUTTON_ENTRY, 'Button')
     nodes = tree()
     check_sidebar_icons(probe, nodes, 'Overview', contrast_preview)
     theme = 'contrast' if contrast_preview else 'light'
     overview = named(nodes, 'Show Overview samples', 'Button')[0]
     check_sidebar_fill(probe, overview, theme)
     save(probe, 'docked')
-    check_sidebar_hover(probe, named(nodes, 'Show Button samples', 'Button')[0],
-                        theme, 'sidebar-hover', selected=False)
     check_sidebar_hover(probe, overview, theme, 'sidebar-selected-hover', selected=True)
 
     click(probe.hwnd, *sidebar_icon_point(probe, 'Button', nodes))
     focused('Button')
+    hidden('Primary')
+    hidden('Actions and visual emphasis')
     shown(BACK, 'Button')
     back_point = client_point(probe, BACK, 'Button')
     toggle_x, _ = client_point(probe, TOGGLE, 'Button')
@@ -372,10 +417,11 @@ def exercise(probe, contrast_preview):
     hidden(BACK)
     assert client_point(probe, TOGGLE, 'Button')[0] == home_toggle_x, 'Empty Back slot still occupies space'
 
-    select('Button')
-    hidden('Select all channels')
     click_node(probe, 'Primary', 'Button')
     shown('Activations: 1 · Primary')
+    select('Button')
+    hidden('Activations: 1 · Primary')
+    hidden('Select all channels')
     search('text input')
     shown('Show TextInput samples')
     hidden('Show Button samples')
@@ -388,7 +434,7 @@ def exercise(probe, contrast_preview):
     probe.type_text('Fluent 文字')
     shown('Selection 9–9')
     select('Button')
-    shown('Activations: 1 · Primary')
+    hidden('Activations: 1 · Primary')
     click_node(probe, BACK, 'Button')
     focused('TextInput')
     assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
@@ -424,19 +470,29 @@ def exercise(probe, contrast_preview):
 
     current = SEARCH
     for _ in range(16):
-        if current == 'Show Button samples':
+        if current == BASIC_INPUT:
             break
         probe.key(0x09)
         current = eventually(lambda: (name := focused_name()) and name != current and name,
                              f'Tab did not move focus from {current!r}')
-    focused('Show Button samples')
+    focused(BASIC_INPUT)
+    probe.key(0x0d)
+    pane_width(PANE_WIDTH)
+    focused(BASIC_INPUT)
+    shown(BUTTON_ENTRY, 'Button')
+    probe.key(0x09)
+    focused(BUTTON_ENTRY)
     probe.key(0x0d)
     focused('Button')
-    shown('Activations: 1 · Primary')
+    hidden('Primary')
     rail()
     click_node(probe, BACK, 'Button')
     focused('TextInput')
     assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
+    select('Overview')
+    shown('Activations: 1 · Primary')
+    click_node(probe, BACK, 'Button')
+    focused('TextInput')
 
     resize(probe, 640)
     client_width(640)
@@ -463,8 +519,8 @@ def exercise(probe, contrast_preview):
     probe.key(0x09)  # Tab moves through title bar and sidebar only.
     focused(SEARCH)
     probe.key(0x09)
-    for page in NAV_PAGES:
-        focused(f'Show {page} samples')
+    for label in ('Show Overview samples', BASIC_INPUT, *(f'Show {page} samples' for page in NAV_PAGES[1:])):
+        focused(label)
         probe.key(0x09)
     focused(SETTINGS)
     probe.key(0x09)

@@ -65,8 +65,7 @@ function Read-Element($element) {
     $valuePattern = $null
     $expanded = $null
     $expansion = $null
-    if ($current.ControlType -eq [Windows.Automation.ControlType]::ComboBox -and
-        $element.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expansion)) {
+    if ($element.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$expansion)) {
         $expanded = $expansion.Current.ExpandCollapseState.ToString()
     }
     if ($current.ControlType -eq [Windows.Automation.ControlType]::Edit -or

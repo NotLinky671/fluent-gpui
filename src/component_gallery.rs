@@ -74,7 +74,7 @@ fn sample_cards(page: Signal<Page>, p: Palette, dialog_trigger: View) -> View {
         .style_when(settings_active, |style| style.hidden().invisible())
         .accessibility_elements_hidden(settings_active)
         .child(
-            row(&[Button, Checkbox])
+            row(&[Checkbox])
                 .child(demo(
                     page,
                     Button,
@@ -158,7 +158,10 @@ fn demo(
     p: Palette,
     body: impl IntoElement,
 ) -> impl IntoElement {
-    let hidden = move || !matches!(active_page.get(), Page::Overview) && active_page.get() != page;
+    let hidden = move || {
+        let active = active_page.get();
+        active != Page::Overview && (active != page || page == Page::Button)
+    };
     let heading_hidden = move || active_page.get() != Page::Overview;
     view()
         .flex_1()
