@@ -1,6 +1,6 @@
-# fluent-gpui 工作入口
+# Fluent on Native Shell 工作入口
 
-本项目是 Rust / GPUI 原生组件库。所有工程规则统一维护在
+本项目是 Rust / Native Shell 原生组件库。所有工程规则统一维护在
 [工程规范、组件清单与验证矩阵](docs/code-standards.md)，开工前阅读并遵循。
 
 阅读路径：

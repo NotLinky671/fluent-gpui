@@ -9,11 +9,10 @@ Thumbs.db
 .vscode/
 *.log
 
-# Scratch screenshots from the gallery's screenshot feature.
-# Committed pixel baselines live under crates/fluent-gallery/tests/baselines/.
+# Scratch captures and Python probe caches.
 screenshots/
 *.png
-!crates/fluent-gallery/tests/baselines/**/*.png
+__pycache__/
 
 # Local-only working notes: design decision records and the task board are kept
 # out of the published repository.

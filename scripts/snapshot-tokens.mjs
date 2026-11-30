@@ -1,24 +1,24 @@
 #!/usr/bin/env node
-// Snapshots @fluentui/tokens into vendor/tokens.json.
+// Snapshots @fluentui/tokens into design/fluent-tokens.json.
 //
 // The package is not vendored: fetch and extract it first, then point this
 // script at the extracted directory.
 //
-//   npm pack @fluentui/tokens --pack-destination "$TMP"
+//   npm pack @fluentui/tokens@1.0.0-alpha.24 --pack-destination "$TMP"
 //   tar -xzf "$TMP"/fluentui-tokens-*.tgz -C "$TMP"
-//   node scripts/snapshot-tokens.mjs "$TMP/package" vendor/tokens.json
+//   node scripts/snapshot-tokens.mjs "$TMP/package" design/fluent-tokens.json
 //
 // Output shape:
 //   { source, version, themes: { webLight: { token: value } }, brands: { webLight: 80, ... } }
 // where `brands` maps brand-derived tokens to the ramp stop they were built
-// from, so the Rust side can regenerate them for a custom ramp.
+// from, alongside the original theme values.
 
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const pkgDir = process.argv[2];
-const outPath = process.argv[3] ?? 'vendor/tokens.json';
+const outPath = process.argv[3] ?? 'design/fluent-tokens.json';
 if (!pkgDir) {
   console.error('usage: snapshot-tokens.mjs <extracted-package-dir> [out.json]');
   process.exit(2);
