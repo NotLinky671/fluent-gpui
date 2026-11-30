@@ -1,5 +1,6 @@
 use nsh_core::{
     AccessibilityCurrent, PointerEvents,
+    color::rgba,
     desktop::{Backdrop, TitleBarOptions, TitleBarStyle, WindowAttributes},
     element::{ImageSrc, KeyOptions, Memo, StyleRefinement, desktop::title_bar, input, svg},
     keymap::When,
@@ -533,6 +534,12 @@ fn sidebar(
 
 fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
     let selected = move || nav.page.get() == page;
+    let selection_fill = if p.high_contrast {
+        p.action
+    } else {
+        // WinUI NavigationView uses SubtleFillColorSecondaryBrush for selected items.
+        AdaptiveColor::new(rgba(0x00000009), rgba(0xffffff0f))
+    };
     let foreground = move || {
         if p.high_contrast && selected() {
             p.action_text
@@ -557,9 +564,7 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
         .px_2()
         .items_center()
         .rounded(px(4.0))
-        .style_when(selected, move |style| {
-            style.bg(if p.high_contrast { p.action } else { p.surface })
-        })
+        .style_when(selected, move |style| style.bg(selection_fill))
         .hover(move |style| style.inset_ring(px(1.0)).inset_ring_color(p.border))
         .focus_visible(move |style| focus_outline(style, p))
         .on_press(move || nav.select(page))

@@ -93,6 +93,29 @@ def check_sidebar_icons(probe, nodes, selected, contrast_preview):
                        for pixel in ink), f'{page} icon does not follow the high-contrast foreground'
 
 
+def check_sidebar_selection(probe, entry, theme):
+    left, top, width, height = entry['bounds']
+    ox, oy = helpers['client_origin'](probe.hwnd)
+    right = left + width - ox
+    y = round(top - oy + height / 2)
+    inside = right - round(16 * probe.scale)
+    outside = right + round(3 * probe.scale)
+
+    def matches():
+        frame = capture(probe.hwnd, output_size=None)
+        actual = frame.getpixel((inside, y))
+        backdrop = frame.getpixel((outside, y))
+        if theme == 'contrast':
+            expected = (255, 255, 0)
+        elif theme == 'dark':
+            expected = tuple(round((channel * 240 + 255 * 15) / 255) for channel in backdrop)
+        else:
+            expected = tuple(round(channel * 246 / 255) for channel in backdrop)
+        return all(abs(a - b) <= 2 for a, b in zip(actual, expected))
+
+    eventually(matches, f'{entry["name"]} did not use the {theme} selection fill')
+
+
 def check_docked_content_edge(probe, contrast_preview):
     frame = capture(probe.hwnd, output_size=None)
     x, y = (round(value * probe.scale) for value in (220, 48))
@@ -192,6 +215,8 @@ def exercise(probe, contrast_preview):
     check_docked_content_edge(probe, contrast_preview)
     nodes = tree()
     check_sidebar_icons(probe, nodes, 'Overview', contrast_preview)
+    check_sidebar_selection(probe, named(nodes, 'Show Overview samples', 'Button')[0],
+                            'contrast' if contrast_preview else 'light')
     save(probe, 'docked')
 
     click(probe.hwnd, *sidebar_icon_point(probe, 'Button', nodes))
@@ -263,6 +288,8 @@ def exercise(probe, contrast_preview):
     focused(TOGGLE)
     save(probe, 'overlay')
     check_sidebar_icons(probe, tree(), 'TextInput', contrast_preview)
+    check_sidebar_selection(probe, shown('Show TextInput samples', 'Button')[0],
+                            'contrast' if contrast_preview else 'light')
     overlay_frame = capture(probe.hwnd, output_size=None)
     right_of_pane = (round(230 * probe.scale), round(64 * probe.scale),
                      overlay_frame.width - round(20 * probe.scale), overlay_frame.height)
@@ -357,6 +384,8 @@ def exercise(probe, contrast_preview):
     if not named(tree(), PANE):
         click_node(probe, TOGGLE, 'Button')
     footer_position()
+    check_sidebar_selection(probe, shown(SETTINGS, 'Button')[0],
+                            'contrast' if contrast_preview else 'light')
     save(probe, 'settings-docked')
 
     def canvas_is(channel):
@@ -397,6 +426,7 @@ def exercise(probe, contrast_preview):
         for x, y in [(frame.width - round(225 * probe.scale), round(20 * probe.scale)),
                      (round(6 * probe.scale), round(120 * probe.scale))]:
             assert frame.getpixel((x, y)) == (41, 41, 41), 'Gallery chrome did not switch to dark'
+        check_sidebar_selection(probe, shown(SETTINGS, 'Button')[0], 'dark')
         save(probe, 'settings-dark')
         select('TextInput')
         canvas_is(31)
