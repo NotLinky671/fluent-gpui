@@ -12,6 +12,8 @@ use crate::{gallery_icons::icon_browser, gallery_settings::settings_page};
 
 pub(super) const TITLE: &str = "Fluent NSH Gallery";
 
+const ITEM_PAGE_WIDE_WIDTH: f32 = 641.0;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Page {
     Overview,
@@ -112,6 +114,7 @@ pub(super) fn gallery_shell(
     let page = signal(Page::Overview);
     let history = signal(Vec::new());
     let heading = element_ref();
+    let button_heading = element_ref();
     let icon_heading = element_ref();
     let scroll_area = element_ref();
     let show = move |destination| {
@@ -119,6 +122,8 @@ pub(super) fn gallery_shell(
         after_answer(move || {
             if destination == Page::Icons {
                 icon_heading.focus();
+            } else if destination == Page::Button {
+                button_heading.focus();
             } else {
                 scroll_area.scroll_to_offset(px(0.0), false);
                 heading.focus();
@@ -175,15 +180,48 @@ pub(super) fn gallery_shell(
     options.back = Some(back);
 
     let icons_active = move || page.get() == Page::Icons;
+    let button_hidden = move || page.get() != Page::Button;
+    let narrow_item_page = || window().width < px(ITEM_PAGE_WIDE_WIDTH);
+    let samples_hidden = move || icons_active() || !button_hidden();
     let content = view()
         .size_full()
         .child(icon_browser(icon_heading, icons_active, p))
         .child(
+            view()
+                .flex_none()
+                .px(move || {
+                    if narrow_item_page() {
+                        px(16.0)
+                    } else {
+                        px(36.0)
+                    }
+                })
+                .pt(move || {
+                    if narrow_item_page() {
+                        px(12.0)
+                    } else {
+                        px(24.0)
+                    }
+                })
+                .style_when(button_hidden, |style| style.hidden().invisible())
+                .accessibility_elements_hidden(button_hidden)
+                .child(
+                    text(Page::Button.name())
+                        .element_ref(&button_heading)
+                        .focusable(true)
+                        .role(AccessibilityRole::Header)
+                        .accessibility_level(1_u32)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(28.0))
+                        .text_color(p.ink),
+                ),
+        )
+        .child(
             scroll()
                 .element_ref(&scroll_area)
                 .size_full()
-                .style_when(icons_active, |style| style.hidden().invisible())
-                .accessibility_elements_hidden(icons_active)
+                .style_when(samples_hidden, |style| style.hidden().invisible())
+                .accessibility_elements_hidden(samples_hidden)
                 .child(
                     view()
                         .w_full()
