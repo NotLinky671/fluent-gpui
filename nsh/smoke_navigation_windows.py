@@ -93,7 +93,7 @@ def check_sidebar_icons(probe, nodes, selected, contrast_preview):
                        for pixel in ink), f'{page} icon does not follow the high-contrast foreground'
 
 
-def check_sidebar_selection(probe, entry, theme):
+def check_sidebar_fill(probe, entry, theme, *, selected=True, hovered=False):
     left, top, width, height = entry['bounds']
     ox, oy = helpers['client_origin'](probe.hwnd)
     right = left + width - ox
@@ -103,17 +103,64 @@ def check_sidebar_selection(probe, entry, theme):
 
     def matches():
         frame = capture(probe.hwnd, output_size=None)
-        actual = frame.getpixel((inside, y))
         backdrop = frame.getpixel((outside, y))
-        if theme == 'contrast':
+        if not (selected or hovered):
+            expected = backdrop
+        elif theme == 'contrast':
             expected = (255, 255, 0)
-        elif theme == 'dark':
-            expected = tuple(round((channel * 240 + 255 * 15) / 255) for channel in backdrop)
         else:
-            expected = tuple(round(channel * 246 / 255) for channel in backdrop)
-        return all(abs(a - b) <= 2 for a, b in zip(actual, expected))
+            overlay = 255 if theme == 'dark' else 0
+            secondary, tertiary = (15, 10) if theme == 'dark' else (9, 6)
+            alpha = tertiary if selected and hovered else secondary
+            expected = tuple(round((channel * (255 - alpha) + overlay * alpha) / 255)
+                             for channel in backdrop)
+        # A hovered row should have the same fill at its edge and in its interior.
+        samples = (inside, right - 1) if hovered else (inside,)
+        return all(abs(a - b) <= 2 for x in samples
+                   for a, b in zip(frame.getpixel((x, y)), expected))
 
-    eventually(matches, f'{entry["name"]} did not use the {theme} selection fill')
+    eventually(matches, f'{entry["name"]} fill differs in {theme} '
+                        f'(selected={selected}, hovered={hovered})')
+
+
+def check_sidebar_hover(probe, entry, theme, stage, *, selected):
+    left, top, width, height = entry['bounds']
+    y = round(top + height / 2)
+    inside = (round(left + width - 16 * probe.scale), y)
+    outside = (round(left + width + 3 * probe.scale), y)
+    window_at = u.WindowFromPoint
+    window_at.argtypes, window_at.restype = [w.POINT], w.HWND
+    cursor_position = u.GetCursorPos
+    cursor_position.argtypes, cursor_position.restype = [c.POINTER(w.POINT)], w.BOOL
+    move_cursor = u.SetCursorPos
+    move_cursor.argtypes, move_cursor.restype = [c.c_int, c.c_int], w.BOOL
+    previous = w.POINT()
+    assert cursor_position(c.byref(previous)), 'Cannot read the Windows cursor position'
+
+    def move_to(point):
+        assert window_at(w.POINT(*point)) == probe.hwnd, 'The Gallery hover target is covered'
+        assert move_cursor(*point), 'Cannot move the Windows cursor'
+
+    try:
+        # NSH checks the desktop cursor when Windows sends a mouse-leave message.
+        move_to(inside)
+        check_sidebar_fill(probe, entry, theme, selected=selected, hovered=True)
+        if theme == 'contrast':
+            frame = capture(probe.hwnd, output_size=None)
+            ox, oy = helpers['client_origin'](probe.hwnd)
+            radius = round(10 * probe.scale)
+            for start, end in [(19, 39), (41, 110)]:
+                area = frame.crop((round(left - ox + start * probe.scale), y - oy - radius,
+                                   round(left - ox + end * probe.scale), y - oy + radius))
+                assert any(max(pixel) < 48 for pixel in area.get_flattened_data()), (
+                    'High-contrast hover needs dark text and icon over the highlight')
+        save(probe, stage)
+        move_to(outside)
+        check_sidebar_fill(probe, entry, theme, selected=selected)
+    finally:
+        current = w.POINT()
+        if cursor_position(c.byref(current)) and (current.x, current.y) in (inside, outside):
+            move_cursor(previous.x, previous.y)
 
 
 def check_docked_content_edge(probe, contrast_preview):
@@ -215,9 +262,13 @@ def exercise(probe, contrast_preview):
     check_docked_content_edge(probe, contrast_preview)
     nodes = tree()
     check_sidebar_icons(probe, nodes, 'Overview', contrast_preview)
-    check_sidebar_selection(probe, named(nodes, 'Show Overview samples', 'Button')[0],
-                            'contrast' if contrast_preview else 'light')
+    theme = 'contrast' if contrast_preview else 'light'
+    overview = named(nodes, 'Show Overview samples', 'Button')[0]
+    check_sidebar_fill(probe, overview, theme)
     save(probe, 'docked')
+    check_sidebar_hover(probe, named(nodes, 'Show Button samples', 'Button')[0],
+                        theme, 'sidebar-hover', selected=False)
+    check_sidebar_hover(probe, overview, theme, 'sidebar-selected-hover', selected=True)
 
     click(probe.hwnd, *sidebar_icon_point(probe, 'Button', nodes))
     focused('Button')
@@ -288,8 +339,8 @@ def exercise(probe, contrast_preview):
     focused(TOGGLE)
     save(probe, 'overlay')
     check_sidebar_icons(probe, tree(), 'TextInput', contrast_preview)
-    check_sidebar_selection(probe, shown('Show TextInput samples', 'Button')[0],
-                            'contrast' if contrast_preview else 'light')
+    check_sidebar_fill(probe, shown('Show TextInput samples', 'Button')[0],
+                       'contrast' if contrast_preview else 'light')
     overlay_frame = capture(probe.hwnd, output_size=None)
     right_of_pane = (round(230 * probe.scale), round(64 * probe.scale),
                      overlay_frame.width - round(20 * probe.scale), overlay_frame.height)
@@ -384,9 +435,10 @@ def exercise(probe, contrast_preview):
     if not named(tree(), PANE):
         click_node(probe, TOGGLE, 'Button')
     footer_position()
-    check_sidebar_selection(probe, shown(SETTINGS, 'Button')[0],
-                            'contrast' if contrast_preview else 'light')
+    settings_entry = shown(SETTINGS, 'Button')[0]
+    check_sidebar_fill(probe, settings_entry, theme)
     save(probe, 'settings-docked')
+    check_sidebar_hover(probe, settings_entry, theme, 'settings-hover', selected=True)
 
     def canvas_is(channel):
         def matches():
@@ -426,8 +478,12 @@ def exercise(probe, contrast_preview):
         for x, y in [(frame.width - round(225 * probe.scale), round(20 * probe.scale)),
                      (round(6 * probe.scale), round(120 * probe.scale))]:
             assert frame.getpixel((x, y)) == (41, 41, 41), 'Gallery chrome did not switch to dark'
-        check_sidebar_selection(probe, shown(SETTINGS, 'Button')[0], 'dark')
+        settings_entry = shown(SETTINGS, 'Button')[0]
+        check_sidebar_fill(probe, settings_entry, 'dark')
         save(probe, 'settings-dark')
+        check_sidebar_hover(probe, shown('Show TextInput samples', 'Button')[0],
+                            'dark', 'sidebar-hover-dark', selected=False)
+        check_sidebar_hover(probe, settings_entry, 'dark', 'settings-hover-dark', selected=True)
         select('TextInput')
         canvas_is(31)
         assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'

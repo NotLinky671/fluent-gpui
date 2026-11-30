@@ -534,18 +534,14 @@ fn sidebar(
 
 fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
     let selected = move || nav.page.get() == page;
-    let selection_fill = if p.high_contrast {
-        p.action
+    // WinUI NavigationView uses SubtleFillColorSecondary for selection and hover,
+    // and SubtleFillColorTertiary when the selected item is hovered.
+    let secondary_fill = AdaptiveColor::new(rgba(0x00000009), rgba(0xffffff0f));
+    let tertiary_fill = AdaptiveColor::new(rgba(0x00000006), rgba(0xffffff0a));
+    let (selection_fill, selection_ink) = if p.high_contrast {
+        (p.action, p.action_text)
     } else {
-        // WinUI NavigationView uses SubtleFillColorSecondaryBrush for selected items.
-        AdaptiveColor::new(rgba(0x00000009), rgba(0xffffff0f))
-    };
-    let foreground = move || {
-        if p.high_contrast && selected() {
-            p.action_text
-        } else {
-            p.ink
-        }
+        (secondary_fill, p.ink)
     };
     view()
         .label(if page == Page::Settings {
@@ -564,8 +560,23 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
         .px_2()
         .items_center()
         .rounded(px(4.0))
-        .style_when(selected, move |style| style.bg(selection_fill))
-        .hover(move |style| style.inset_ring(px(1.0)).inset_ring_color(p.border))
+        .text_color(p.ink)
+        .style_when(selected, move |style| {
+            style.bg(selection_fill).text_color(selection_ink)
+        })
+        .hover(move |style| {
+            if p.high_contrast {
+                style.bg(p.action).text_color(p.action_text)
+            } else {
+                style.bg(move || {
+                    if selected() {
+                        tertiary_fill
+                    } else {
+                        secondary_fill
+                    }
+                })
+            }
+        })
         .focus_visible(move |style| focus_outline(style, p))
         .on_press(move || nav.select(page))
         .child(
@@ -586,8 +597,7 @@ fn sidebar_entry(nav: Navigation, page: Page, p: Palette) -> View {
             svg(ImageSrc::svg_markup(page.sidebar_icon()))
                 .size(px(20.0))
                 .flex_none()
-                .text_color(foreground)
                 .accessibility_elements_hidden(true),
         )
-        .child(text(page.name()).text_size(px(14.0)).text_color(foreground))
+        .child(text(page.name()).text_size(px(14.0)))
 }
