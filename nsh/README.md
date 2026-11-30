@@ -1,10 +1,10 @@
 # Fluent on Native Shell
 
-这是一个独立的 Windows 原型，使用 crates.io 发布的 Native Shell 0.7.2。此目录有自己的 Cargo workspace 和锁文件。依赖解析无需本地 NSH checkout。
+这是一个独立的 Native Shell 原型，使用 crates.io 发布的 Native Shell 0.7.2。Gallery 提供 Windows 和 macOS 启动入口。此目录有自己的 Cargo workspace 和锁文件。依赖解析无需本地 NSH checkout。
 
 ## 运行
 
-在本分支工作树根目录使用 Windows 和 Rust 1.97 或更高版本：
+在本分支工作树根目录使用 Windows 或 macOS，安装 Rust 1.97 或更高版本后运行：
 
 ```powershell
 cargo run --manifest-path nsh/Cargo.toml --bin fluent-nsh-gallery --locked
@@ -12,11 +12,13 @@ cargo run --manifest-path nsh/Cargo.toml --bin fluent-nsh-gallery --locked
 
 [Fluent NSH Gallery](src/component_gallery.rs) 是独立的新窗口，首批迁移默认（Medium）尺寸的 [Button、Checkbox、RadioGroup 和 Switch](src/controls.rs)。按钮提供五种外观和禁用样例；复选框展示受控混合态，单选组展示单一 Tab 停点和方向键换项，两个开关可独立切换。Fluent 层负责样式及受控值接口，NSH 负责基础事件与无障碍语义。交互结果直接显示在样例下方。
 
-[Gallery 导航](src/gallery_navigation.rs)集成在 Windows 标题栏中，保留系统的最小化、最大化和关闭按钮。侧栏按组件分组，每个页面入口在名称左侧显示随主题着色的 20 DIP Fluent SVG；分组标题仍为纯文字。Overview 显示全部示例。选择条目进入对应页面。有上一页时，返回箭头出现在标题栏导航开关左侧；返回历史用尽时，箭头和占位一同消失。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。窗口宽度达到 960 个逻辑像素时可停靠侧栏，窄窗使用遮罩，点击侧栏外侧也可关闭。切换页面保留当前进程中的示例状态。
+[Gallery 导航](src/gallery_navigation.rs)集成在自定义标题栏中，保留原生窗口按钮。侧栏按组件分组，每个页面入口在名称左侧显示随主题着色的 20 DIP Fluent SVG；分组标题仍为纯文字。Overview 显示全部示例。选择条目进入对应页面。有上一页时，返回箭头出现在标题栏导航开关左侧；返回历史用尽时，箭头和占位一同消失。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。窗口宽度达到 960 个逻辑像素时可停靠侧栏，窄窗使用遮罩，点击侧栏外侧也可关闭。切换页面保留当前进程中的示例状态。
 
 标题栏的返回、导航开关和 **Apps** 使用随应用打包、随主题着色的 16 DIP Fluent SVG，不依赖 Segoe 字体。Apps 位于导航开关后，窄窗中与标题一起隐藏；系统窗口按钮与 Windows 任务栏图标不变。侧栏 **Content → Icons** 可浏览 [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)：按名称、原生尺寸和 Regular / Filled / Light / Color 筛选。点击变体复制 Rust 查找表达式。网格仅挂载可见区域附近的图块；[图标 API](src/icons.rs)只返回精确匹配的变体，不替换尺寸、样式或方向。
 
 侧栏底部的 **Settings** 固定在组件列表下方，窄窗展开侧栏时也可以访问。在 [Settings → App theme](src/gallery_settings.rs) 可切换整个 Gallery 的 Light / Dark 配色，已输入的内容和导航历史会保留。普通模式每次启动默认 Light，所选主题仅在当前进程生效。Windows 对比度主题启用时优先使用系统颜色，App theme 选择器会禁用。
+
+在同一页的 **Window backdrop** 更换标题栏和停靠侧栏下方的材质。Windows 11 22H2（22621）及以上提供 **Mica**（默认）、**Mica Alt**、**Acrylic**（Desktop Acrylic）和 **Solid**。较早版本和高对比度模式使用实色并禁用选择器。macOS 提供 **System material**（AppKit Window Background，默认）和 **Solid**。开启系统的「降低透明度」会立即切换为实色，关掉后恢复此前选择。内容区使用独立底色。材质在当前窗口内更新，并只在本次运行期间保留。
 
 图标来自 Microsoft 的 MIT 许可快照 [a3de6324](https://github.com/microsoft/fluentui-system-icons/tree/a3de63245b4fa49c30e20d9838593a105affe774)，收录 3,004 个名称、20,957 个 SVG 变体。许可随资源附带，使用 [生成器](generate_icons.py) 和 [固定版本归档](https://codeload.github.com/microsoft/fluentui-system-icons/tar.gz/a3de63245b4fa49c30e20d9838593a105affe774) 重建，或用 `python nsh/generate_icons.py <archive.tar.gz> --check` 核对生成物。
 

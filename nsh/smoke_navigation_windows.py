@@ -1,4 +1,4 @@
-"""Exercise NSH Gallery navigation, search and Windows title-bar hit testing."""
+"""Exercise NSH Gallery navigation, theme, and native Windows window backdrops."""
 
 import argparse
 from contextlib import contextmanager
@@ -6,6 +6,7 @@ import ctypes as c
 from ctypes import wintypes as w
 from pathlib import Path
 import subprocess
+import sys
 
 from smoke_unified_windows import GalleryAutomation, client_point, click_node, find_gallery, save
 from smoke_windows import Probe, ROOT, capture, click, close_app, differs, eventually, has_focus, helpers, named, post, u
@@ -18,6 +19,20 @@ EDITOR = 'Display name'
 SETTINGS = 'Settings'
 THEME_LIGHT = 'App theme, Light'
 THEME_DARK = 'App theme, Dark'
+BACKDROP = 'Window backdrop, '
+DWM_BACKDROPS = {'Solid': 1, 'Mica': 2, 'Acrylic': 3, 'Mica Alt': 4}
+
+
+def window_backdrop(hwnd):
+    query = c.WinDLL('dwmapi').DwmGetWindowAttribute
+    query.argtypes = [w.HWND, w.DWORD, c.POINTER(c.c_int), w.DWORD]
+    query.restype = c.c_long
+    value = c.c_int()
+    result = query(hwnd, 38, c.byref(value), c.sizeof(value))  # DWMWA_SYSTEMBACKDROP_TYPE
+    assert result == 0, f'DwmGetWindowAttribute failed: {result & 0xffffffff:#010x}'
+    return value.value
+
+
 NAV_PAGES = ('Overview', 'Button', 'Checkbox', 'RadioGroup', 'Switch', 'TextInput',
              'Feedback form', 'Dialog', 'Carousel', 'Icons')
 
@@ -463,10 +478,33 @@ def exercise(probe, contrast_preview):
                'The filtered icon tile is not visible at narrow width')
     save(probe, 'icons-narrow')
 
-    def theme_state(expanded, name):
+    def select_state(expanded, name):
         eventually(lambda: any(node['focused'] and node['expanded'] == expanded
                                for node in named(tree(), name, 'ComboBox')),
-                   f'Theme selector did not keep focus with {expanded=} and {name=}')
+                   f'Selector did not keep focus with {expanded=} and {name=}')
+
+    def assert_native_backdrop(name):
+        eventually(lambda: window_backdrop(probe.hwnd) == DWM_BACKDROPS[name],
+                   f'The existing HWND did not receive the {name} DWM backdrop')
+
+    def choose_backdrop(current, target, *, keyboard=False):
+        click_node(probe, BACKDROP + current, 'ComboBox')
+        select_state('Expanded', BACKDROP + current)
+        if keyboard:
+            probe.key(0x28)  # Down: Mica to Mica Alt.
+            probe.key(0x0d)  # Enter.
+        else:
+            click_node(probe, target)
+        select_state('Collapsed', BACKDROP + target)
+        assert_native_backdrop(target)
+
+    def chrome_pixels():
+        frame = capture(probe.hwnd, output_size=None)
+        scale = probe.scale
+        return tuple(frame.getpixel((x, y)) for x, y in (
+            (frame.width - round(225 * scale), round(20 * scale)),
+            (round(6 * scale), round(120 * scale)),
+        ))
 
     click_node(probe, TOGGLE, 'Button')
     shown(PANE)
@@ -479,7 +517,7 @@ def exercise(probe, contrast_preview):
     save(probe, 'settings-narrow')
     if not contrast_preview:
         probe.key(0x09)
-        theme_state('Collapsed', THEME_LIGHT)
+        select_state('Collapsed', THEME_LIGHT)
     resize(probe, 1040)
     if not named(tree(), PANE):
         click_node(probe, TOGGLE, 'Button')
@@ -497,6 +535,36 @@ def exercise(probe, contrast_preview):
             return all(abs(value - channel) <= 3 for value in pixel[:3])
         eventually(matches, f'Gallery canvas did not switch to #{channel:02x}{channel:02x}{channel:02x}')
 
+    supports_material = sys.getwindowsversion().build >= 22621
+    if contrast_preview or not supports_material:
+        backdrop = shown(BACKDROP + 'Solid', 'ComboBox')[0]
+        assert not backdrop['enabled'], 'The solid fallback enabled the backdrop picker'
+        if contrast_preview:
+            shown('High contrast uses a solid backdrop.')
+            assert chrome_pixels() == ((0, 0, 0), (0, 0, 0)), 'Contrast chrome is not solid'
+        else:
+            shown('System backdrops are unavailable on this version of Windows.')
+        if supports_material:
+            # A window opened without composition keeps DWM's default AUTO (0).
+            assert window_backdrop(probe.hwnd) in (0, DWM_BACKDROPS['Solid'])
+    else:
+        shown(BACKDROP + 'Mica', 'ComboBox')
+        assert_native_backdrop('Mica')
+        choose_backdrop('Mica', 'Mica Alt', keyboard=True)
+        canvas_is(245)
+        save(probe, 'settings-mica-alt')
+        choose_backdrop('Mica Alt', 'Acrylic')
+        canvas_is(245)
+        save(probe, 'settings-acrylic')
+        choose_backdrop('Acrylic', 'Solid')
+        eventually(lambda: chrome_pixels() == ((255, 255, 255), (255, 255, 255)),
+                   'Solid light chrome is not opaque')
+        canvas_is(245)
+        save(probe, 'settings-solid')
+        choose_backdrop('Solid', 'Mica')
+        canvas_is(245)
+        save(probe, 'settings-mica')
+
     if contrast_preview:
         theme = shown(THEME_DARK, 'ComboBox')[0]
         assert not theme['enabled'], 'High contrast enabled the theme picker'
@@ -512,21 +580,28 @@ def exercise(probe, contrast_preview):
     else:
         canvas_is(245)
         click_node(probe, THEME_LIGHT, 'ComboBox')
-        theme_state('Expanded', THEME_LIGHT)
+        select_state('Expanded', THEME_LIGHT)
         shown('Dark')
         save(probe, 'settings-theme-options')
         probe.key(0x1b)
-        theme_state('Collapsed', THEME_LIGHT)
+        select_state('Collapsed', THEME_LIGHT)
         probe.key(0x28)
-        theme_state('Expanded', THEME_LIGHT)
+        select_state('Expanded', THEME_LIGHT)
         probe.key(0x28)
         probe.key(0x0d)
-        theme_state('Collapsed', THEME_DARK)
+        select_state('Collapsed', THEME_DARK)
         canvas_is(31)
-        frame = capture(probe.hwnd, output_size=None)
-        for x, y in [(frame.width - round(225 * probe.scale), round(20 * probe.scale)),
-                     (round(6 * probe.scale), round(120 * probe.scale))]:
-            assert frame.getpixel((x, y)) == (41, 41, 41), 'Gallery chrome did not switch to dark'
+        if supports_material:
+            assert_native_backdrop('Mica')
+            eventually(lambda: all(max(pixel) < 70 for pixel in chrome_pixels()),
+                       'Mica chrome did not switch to dark')
+            save(probe, 'settings-mica-dark')
+            choose_backdrop('Mica', 'Solid')
+            eventually(lambda: chrome_pixels() == ((41, 41, 41), (41, 41, 41)),
+                       'Solid dark chrome is not opaque')
+            canvas_is(31)
+            save(probe, 'settings-solid-dark')
+            choose_backdrop('Solid', 'Mica')
         settings_entry = shown(SETTINGS, 'Button')[0]
         check_sidebar_fill(probe, settings_entry, 'dark')
         save(probe, 'settings-dark')
@@ -542,10 +617,10 @@ def exercise(probe, contrast_preview):
         click_node(probe, BACK, 'Button')
         focused(SETTINGS)
         click_node(probe, THEME_DARK, 'ComboBox')
-        theme_state('Expanded', THEME_DARK)
+        select_state('Expanded', THEME_DARK)
         probe.key(0x26)
         probe.key(0x0d)
-        theme_state('Collapsed', THEME_LIGHT)
+        select_state('Collapsed', THEME_LIGHT)
         canvas_is(245)
         save(probe, 'settings-light-restored')
 
@@ -562,7 +637,7 @@ def exercise(probe, contrast_preview):
     assert footer_position() == footer_top, 'Settings scrolled with the component list'
     save(probe, 'settings-footer-scrolled')
     resize(probe, 1040, height / probe.scale)
-    print('Navigation: hit targets, routing, state retention, icon filters, pinned Settings and theme passed', flush=True)
+    print('Navigation: hit targets, routing, state retention, icon filters, pinned Settings, theme and backdrop passed', flush=True)
 
 
 def main():

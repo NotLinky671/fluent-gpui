@@ -8,6 +8,7 @@ pub mod controls;
 mod dialog;
 pub mod form;
 mod form_demo;
+mod gallery_backdrop;
 mod gallery_icons;
 mod gallery_navigation;
 mod gallery_samples;

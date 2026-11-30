@@ -9,6 +9,7 @@ use nsh_core::{
 
 use crate::{
     accessibility::Palette,
+    gallery_backdrop::BackdropSettings,
     gallery_icons::icon_browser,
     gallery_settings::settings_page,
     icons::{CHROME_APPS_SVG, CHROME_BACK_SVG, CHROME_NAVIGATION_SVG},
@@ -105,7 +106,7 @@ const GROUPS: &[(&str, &[Page])] = &[
     ("Content", &[Page::Carousel, Page::Icons]),
 ];
 
-pub(super) fn window_attributes(palette: Palette) -> WindowAttributes {
+pub(super) fn window_attributes(backdrop: Backdrop) -> WindowAttributes {
     let mut title_bar = TitleBarOptions::default();
     title_bar.style = TitleBarStyle::Hidden;
     title_bar.height = Some(px(TITLE_BAR_HEIGHT));
@@ -113,11 +114,7 @@ pub(super) fn window_attributes(palette: Palette) -> WindowAttributes {
     let mut attributes = WindowAttributes::default();
     attributes.title_bar = Some(title_bar);
     attributes.min_size = Some(Some(size(px(424.0), px(440.0))));
-    attributes.backdrop = Some(if palette.high_contrast {
-        Backdrop::None
-    } else {
-        Backdrop::Window
-    });
+    attributes.backdrop = Some(backdrop);
     attributes
 }
 
@@ -208,7 +205,11 @@ impl Navigation {
     }
 }
 
-pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> View) -> View {
+pub(super) fn gallery_shell(
+    p: Palette,
+    backdrop: BackdropSettings,
+    samples: impl FnOnce(Signal<Page>) -> View,
+) -> View {
     let nav = Navigation {
         page: signal(Page::Overview),
         history: signal(Vec::new()),
@@ -306,14 +307,14 @@ pub(super) fn gallery_shell(p: Palette, samples: impl FnOnce(Signal<Page>) -> Vi
                             ),
                         )
                         .child(samples(nav.page))
-                        .child(settings_page(nav.page, p)),
+                        .child(settings_page(nav.page, backdrop, p)),
                 ),
         );
     view()
         .flex_1()
         .min_h(px(0.0))
         .style_when(
-            move || p.high_contrast || dark(),
+            move || backdrop.effective() == Backdrop::None,
             move |style| style.bg(if p.high_contrast { p.canvas } else { p.surface }),
         )
         .child(gallery_title_bar(nav, first_match, p))

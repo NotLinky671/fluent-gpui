@@ -182,6 +182,14 @@ Windows 150% 浅色和 Gallery 高对比度预览导航探针通过，覆盖宽�
 
 离线锁定构建、fmt、Clippy、7 项 Rust 单测、文档和 19 项图标生成物校验通过。基础控件、表单与统一 Gallery 探针通过。证据位于仓库根的 `target/nsh-settings-check/`。本轮未切换实际 Windows 对比度设置，也未复验讲述人或其他 DPI。
 
+## Window backdrop
+
+以 `fcd659c` 为基准，在 Windows x64 10.0.26200、150% DPI、NSH 0.7.2、系统透明效果开启的环境运行[导航探针](smoke_navigation_windows.py)。探针用 UIA 核对选择器的焦点、展开和选中值，并在同一个 HWND 上通过 DWM 回读 Mica（2）、Mica Alt（4）、Desktop Acrylic（3）和 Solid（1）。高对比度预览启动时以实色显示并禁用选择器，DWM 保持未设置材质的默认值（0）。
+
+浅色窗口的标题栏取样分别为 Mica `(238, 244, 249)`、Mica Alt `(203, 222, 236)`、Acrylic `(226, 226, 227)`、Solid `(255, 255, 255)`，内容区均为 `(245, 245, 245)`。深色 Mica 和 Solid 也保留独立内容区底色。切换后保留 RichEdit 原值和导航历史。截图和 UIA 快照位于仓库根的 `target/nsh-backdrop-check/`。本轮未测试旧版 Windows 或实际更改系统对比度主题。
+
+Apple Silicon macOS 目标以 macOS 14.5 SDK 通过 Rust 交叉检查及 Clippy。AppKit 窗口的渲染及「降低透明度」运行时通知仍需在 macOS 桌面复验。
+
 ## 回归证据和限制
 
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。
