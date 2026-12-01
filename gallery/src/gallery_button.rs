@@ -3,7 +3,7 @@
 
 use nsh_core::{
     LineHeight,
-    element::{ClipboardWrite, ImageSrc, Prop, svg},
+    element::{ClipboardWrite, ImageSrc, svg},
     prelude::*,
 };
 
@@ -273,10 +273,7 @@ fn wrapping_example(p: Palette) -> impl IntoElement {
     )
 }
 
-/// A disclosure that reveals the example's Rust, with a copy button. The
-/// collapsed branch is not built, so its text is not in the Tab order. Both
-/// controls take an accessible name that says which example they belong to:
-/// four identical "Source code" buttons would be ambiguous in a screen reader.
+/// Reveal the example and its Copy action together.
 fn source_panel(
     toggle_label: &'static str,
     copy_label: &'static str,
@@ -284,19 +281,16 @@ fn source_panel(
     p: Palette,
 ) -> impl IntoElement {
     let open = signal(false);
-    let status = signal(String::new());
+    let trigger = element_ref();
+    let status = signal("");
     let copy = move || {
         let answer = set_clipboard(snippet());
-        let status = status;
         spawn(async move {
-            status.set(
-                match answer.await {
-                    ClipboardWrite::Written => "Copied to the clipboard",
-                    ClipboardWrite::Requested => "Clipboard write requested",
-                    ClipboardWrite::Failed => "Could not write to the clipboard",
-                }
-                .to_owned(),
-            );
+            status.set(match answer.await {
+                ClipboardWrite::Written => "Copied to the clipboard",
+                ClipboardWrite::Requested => "Clipboard write requested",
+                ClipboardWrite::Failed => "Could not write to the clipboard",
+            });
         });
     };
     view()
@@ -305,43 +299,68 @@ fn source_panel(
         .child(
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(
-                    fluent_button_with(
-                        // NSH 0.7.2's button carries no `expanded` state, so
-                        // the trigger's name carries it instead: a screen
-                        // reader reads the panel's state with the control.
-                        Prop::bind(move || {
-                            let state = if open.get() { "expanded" } else { "collapsed" };
-                            Some(SharedString::from(format!("{toggle_label}, {state}")))
-                        }),
-                        ButtonAppearance::Subtle,
-                        false,
-                        move || open.update(|open| *open = !*open),
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                view()
-                                    .flex_none()
-                                    .pointer_events(PointerEvents::None)
-                                    // Right when collapsed, down when open.
-                                    .rotate(Radians(-std::f32::consts::FRAC_PI_2))
-                                    .style_when(open, |style| style.rotate(Radians(0.0)))
-                                    .accessibility_elements_hidden(true)
-                                    .child(
-                                        svg(ImageSrc::svg_markup(CHEVRON_ICON))
-                                            .size(px(12.0))
-                                            .flex_none(),
-                                    ),
-                            )
-                            .child(text("Source code").text_size(px(14.0))),
-                    )
-                    .px_2(),
+                    view()
+                        .element_ref(&trigger)
+                        .role(AccessibilityRole::Button)
+                        .label(toggle_label)
+                        .accessibility_state(move || AccessibilityState {
+                            expanded: Some(open.get()),
+                            ..Default::default()
+                        })
+                        .on_press(move || {
+                            if open.get() {
+                                trigger.focus();
+                            }
+                            open.update(|open| *open = !*open);
+                        })
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .min_h(px(32.0))
+                        .px_2()
+                        .rounded(px(4.0))
+                        .border_1()
+                        .border_color(AdaptiveColor::TRANSPARENT)
+                        .text_color(p.ink)
+                        .hover(move |style| {
+                            let style = style.bg(p.hover);
+                            if p.high_contrast {
+                                style.border_color(p.focus)
+                            } else {
+                                style
+                            }
+                        })
+                        .focus_visible(move |style| {
+                            style
+                                .outline(px(2.0))
+                                .outline_offset(px(2.0))
+                                .outline_color(if p.high_contrast { p.focus } else { p.ink })
+                        })
+                        .child(
+                            view()
+                                .flex_none()
+                                .pointer_events(PointerEvents::None)
+                                .rotate(Radians(-std::f32::consts::FRAC_PI_2))
+                                .style_when(open, |style| style.rotate(Radians(0.0)))
+                                .accessibility_elements_hidden(true)
+                                .child(
+                                    svg(ImageSrc::svg_markup(CHEVRON_ICON))
+                                        .size(px(12.0))
+                                        .flex_none(),
+                                ),
+                        )
+                        .child(
+                            text("Source code")
+                                .text_size(px(14.0))
+                                .accessibility_elements_hidden(true),
+                        ),
                 )
-                .child(
+                .child(when(open, move || {
                     fluent_button_with(
                         copy_label.into(),
                         ButtonAppearance::Subtle,
@@ -360,13 +379,13 @@ fn source_panel(
                             .child(text("Copy").text_size(px(14.0))),
                     )
                     .px_2()
-                    .min_w(px(88.0)),
-                )
-                .child(
+                    .min_w(px(88.0))
+                }))
+                .child(when(open, move || {
                     text(move || status.get())
                         .text_size(px(12.0))
-                        .text_color(p.muted),
-                ),
+                        .text_color(p.muted)
+                })),
         )
         .child(when(open, move || {
             view()
@@ -378,8 +397,6 @@ fn source_panel(
                 .bg(p.canvas)
                 .child(
                     text(snippet)
-                        // Cascadia Mono ships with Windows; elsewhere the
-                        // platform's fallback keeps the snippet readable.
                         .font_family("Cascadia Mono")
                         .line_height(LineHeight::Multiple(1.45))
                         .text_size(px(13.0))
@@ -390,58 +407,157 @@ fn source_panel(
 
 fn text_button_snippet(disabled: bool) -> String {
     format!(
-        "let clicks = signal(0_u32);\n\n\
-         fluent_button(\n    \
-             {TEXT_LABEL:?},\n    \
-             ButtonAppearance::Secondary,\n    \
-             {disabled},\n    \
-             move || clicks.update(|count| *count = count.saturating_add(1)),\n\
-         )"
+        r#"use fluent_nsh::controls::{{ButtonAppearance, CheckboxState, fluent_button, fluent_checkbox}};
+use nsh_core::prelude::*;
+
+fn example() -> impl IntoElement {{
+    let disabled = signal({disabled});
+    let clicks = signal(0_u32);
+
+    view()
+        .gap_4()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_4()
+                .child(fluent_button(
+                    {TEXT_LABEL:?},
+                    ButtonAppearance::Secondary,
+                    computed(move || disabled.get()),
+                    move || clicks.update(|count| *count = count.saturating_add(1)),
+                ))
+                .child(fluent_checkbox(
+                    "Disable button",
+                    computed(move || if disabled.get() {{
+                        CheckboxState::Checked
+                    }} else {{
+                        CheckboxState::Unchecked
+                    }}),
+                    false,
+                    move |state| disabled.set(state == CheckboxState::Checked),
+                )),
+        )
+        .child(text(move || match clicks.get() {{
+            0 => "No clicks yet".to_owned(),
+            1 => "You clicked: {TEXT_LABEL}".to_owned(),
+            count => format!("You clicked: {TEXT_LABEL} · {{count}} clicks"),
+        }}))
+}}
+"#
     )
 }
 
 fn graphic_button_snippet() -> String {
     format!(
-        "let clicks = signal(0_u32);\n\n\
-         fluent_button_with(\n    \
-             {GRAPHIC_LABEL:?},\n    \
-             ButtonAppearance::Secondary,\n    \
-             false,\n    \
-             move || clicks.update(|count| *count = count.saturating_add(1)),\n    \
-             svg(ImageSrc::svg_markup(GRAPHIC_ICON))\n        \
-                 .size(px(24.0))\n        \
-                 .accessibility_elements_hidden(true),\n\
-         )\n\
-         .size(px(50.0))"
+        r#"use fluent_nsh::{{
+    controls::{{ButtonAppearance, fluent_button_with}},
+    icons::{{IconStyle, icon_variant}},
+}};
+use nsh_core::{{element::{{ImageSrc, svg}}, prelude::*}};
+
+fn example() -> impl IntoElement {{
+    let clicks = signal(0_u32);
+    let icon = icon_variant("slide_multiple", 20, IconStyle::Regular, None)
+        .expect("the slide icon is bundled")
+        .svg_markup()
+        .expect("the bundled SVG is valid");
+
+    view()
+        .gap_4()
+        .child(
+            fluent_button_with(
+                {GRAPHIC_NAME:?}.into(),
+                ButtonAppearance::Secondary,
+                false,
+                move || clicks.update(|count| *count = count.saturating_add(1)),
+                svg(ImageSrc::svg_markup(&icon))
+                    .size(px(24.0))
+                    .accessibility_elements_hidden(true),
+            )
+            .size(px(50.0)),
+        )
+        .child(text(move || match clicks.get() {{
+            0 => "No clicks yet".to_owned(),
+            1 => "You clicked: {GRAPHIC_LABEL}".to_owned(),
+            count => format!("You clicked: {GRAPHIC_LABEL} · {{count}} clicks"),
+        }}))
+}}
+"#
     )
 }
 
 fn style_snippet() -> String {
     format!(
-        "fluent_button(\n    \
-             {PRIMARY_LABEL:?},\n    \
-             ButtonAppearance::Primary,\n    \
-             false,\n    \
-             move || last.set({PRIMARY_LABEL:?}),\n\
-         )\n\n\
-         fluent_button(\n    \
-             {SUBTLE_LABEL:?},\n    \
-             ButtonAppearance::Subtle,\n    \
-             false,\n    \
-             move || last.set({SUBTLE_LABEL:?}),\n\
-         )"
+        r#"use fluent_nsh::controls::{{ButtonAppearance, fluent_button}};
+use nsh_core::prelude::*;
+
+fn example() -> impl IntoElement {{
+    let last = signal("None yet");
+    view()
+        .gap_4()
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_4()
+                .child(fluent_button(
+                    {PRIMARY_LABEL:?},
+                    ButtonAppearance::Primary,
+                    false,
+                    move || last.set({PRIMARY_LABEL:?}),
+                ))
+                .child(fluent_button(
+                    {SUBTLE_LABEL:?},
+                    ButtonAppearance::Subtle,
+                    false,
+                    move || last.set({SUBTLE_LABEL:?}),
+                )),
+        )
+        .child(text(move || format!("Last activated: {{}}", last.get())))
+}}
+"#
     )
 }
 
 fn wrapping_snippet() -> String {
     format!(
-        "fluent_button({STRETCHED_LABEL:?}, …, press).w_full()\n\n\
-         view()\n    \
-             .flex_row()\n    \
-             .flex_wrap()\n    \
-             .gap_2()\n    \
-             .child(fluent_button({WRAPPED_LABEL:?}, …, press).max_w(px({MAX_BUTTON_WIDTH})))\n    \
-             .child(fluent_button({SECOND_WRAPPED_LABEL:?}, …, press).max_w(px({MAX_BUTTON_WIDTH})))"
+        r#"use fluent_nsh::controls::{{ButtonAppearance, fluent_button}};
+use nsh_core::prelude::*;
+
+fn example() -> impl IntoElement {{
+    view()
+        .gap_4()
+        .child(
+            view()
+                .w_full()
+                .gap_2()
+                .child(fluent_button(
+                    {STRETCHED_LABEL:?},
+                    ButtonAppearance::Secondary, false, || {{}},
+                ).w_full())
+                .child(fluent_button(
+                    {SECOND_WRAPPED_LABEL:?},
+                    ButtonAppearance::Secondary, false, || {{}},
+                ).w_full()),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(fluent_button(
+                    {WRAPPED_LABEL:?},
+                    ButtonAppearance::Secondary, false, || {{}},
+                ).max_w(px({MAX_BUTTON_WIDTH:?})))
+                .child(fluent_button(
+                    {STRETCHED_LABEL:?},
+                    ButtonAppearance::Secondary, false, || {{}},
+                ).max_w(px({MAX_BUTTON_WIDTH:?}))),
+        )
+}}
+"#
     )
 }
 
@@ -455,9 +571,14 @@ mod tests {
         let disabled = text_button_snippet(true);
         assert!(enabled.contains(TEXT_LABEL));
         assert!(enabled.contains("ButtonAppearance::Secondary"));
-        assert!(enabled.contains("\n    false,\n"), "{enabled}");
-        assert!(disabled.contains("\n    true,\n"), "{disabled}");
-        assert!(!disabled.contains("\n    false,\n"), "{disabled}");
+        assert!(
+            enabled.contains("let disabled = signal(false);"),
+            "{enabled}"
+        );
+        assert!(
+            disabled.contains("let disabled = signal(true);"),
+            "{disabled}"
+        );
     }
 
     #[test]
@@ -473,9 +594,9 @@ mod tests {
                 "{snippet}"
             );
         }
-        assert!(graphic_button_snippet().contains(GRAPHIC_LABEL));
+        assert!(graphic_button_snippet().contains(&format!("{GRAPHIC_NAME:?}.into()")));
         assert!(style_snippet().contains("ButtonAppearance::Primary"));
-        assert!(wrapping_snippet().contains(&format!("px({MAX_BUTTON_WIDTH})")));
+        assert!(wrapping_snippet().contains(&format!("px({MAX_BUTTON_WIDTH:?})")));
     }
 
     #[test]

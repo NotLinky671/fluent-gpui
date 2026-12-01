@@ -16,7 +16,7 @@ cargo run -p fluent-nsh-gallery --locked
 
 [Fluent NSH Gallery](gallery/src/component_gallery.rs) 展示默认（Medium）尺寸的 [Button、Checkbox、RadioGroup 和 Switch](src/controls.rs)。按钮提供五种外观和禁用样例；复选框展示受控混合态，单选组展示单一 Tab 停点和方向键换项，两个开关可独立切换。Fluent 层负责样式及受控值接口，NSH 负责基础事件与无障碍语义。交互结果直接显示在样例下方。
 
-[Gallery 导航](gallery/src/gallery_navigation.rs)集成在自定义标题栏中，保留原生窗口按钮。侧栏按组件分组，每个页面入口在名称左侧显示随主题着色的 20 DIP Fluent SVG。展开 **Controls → Basic input** 可进入 **Button**，页面按 WinUI Gallery 展示四组示例：带禁用选项的文字按钮、图形按钮、内置样式与长文本换行，每组都可展开 Rust 片段并复制。有上一页时，返回箭头出现在标题栏导航开关左侧；返回历史用尽时，箭头和占位一同消失。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。客户区宽度达到 1008 DIP 时，320 DIP 侧栏停靠，收起后保留 48 DIP 图标栏。宽度在 641 到不足 1008 DIP 时，保留图标栏，展开的侧栏覆盖页面。低于 641 DIP 时，侧栏收起后完全隐藏。点击侧栏外侧也可关闭浮层。切换页面保留当前进程中的示例状态。
+[Gallery 导航](gallery/src/gallery_navigation.rs)集成在自定义标题栏中，保留原生窗口按钮。侧栏按组件分组，每个页面入口在名称左侧显示随主题着色的 20 DIP Fluent SVG。展开 **Controls → Basic input** 可进入 **Button**，页面按 WinUI Gallery 展示四组示例：带禁用选项的文字按钮、图形按钮、内置样式与长文本换行，每组的 **Source code** 展开后可复制完整 Rust 用法。有上一页时，返回箭头出现在标题栏导航开关左侧；返回历史用尽时，箭头和占位一同消失。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。客户区宽度达到 1008 DIP 时，320 DIP 侧栏停靠，收起后保留 48 DIP 图标栏。宽度在 641 到不足 1008 DIP 时，保留图标栏，展开的侧栏覆盖页面。低于 641 DIP 时，侧栏收起后完全隐藏。点击侧栏外侧也可关闭浮层。切换页面保留当前进程中的示例状态。
 
 标题栏的返回、导航开关和 **Apps** 使用随应用打包、随主题着色的 16 DIP Fluent SVG，不依赖 Segoe 字体。Apps 位于导航开关后，窄窗中与标题一起隐藏；系统窗口按钮与 Windows 任务栏图标不变。侧栏 **Content → Icons** 可浏览 [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons)：按名称、原生尺寸和 Regular / Filled / Light / Color 筛选。点击变体复制 Rust 查找表达式。网格仅挂载可见区域附近的图块；[图标 API](src/icons.rs)只返回精确匹配的变体，不替换尺寸、样式或方向。
 
@@ -44,7 +44,7 @@ cargo run -p fluent-nsh-gallery --bin fluent-nsh --locked
 
 ## 公开 API
 
-[NavigationView](src/navigation_view.rs)接收分组、可嵌套的导航项、图标和由调用方控制的选中值。组件负责响应式侧栏、展开收起、搜索、返回按钮和无障碍语义。[Gallery 的导航接线](gallery/src/gallery_navigation.rs)提供路由和页面内容，并管理历史与页面切换后的焦点。
+[NavigationView](src/navigation_view.rs)接收分组、可嵌套的导航项、图标和由调用方控制的选中值。组件负责响应式侧栏、展开收起、搜索、返回按钮和无障碍语义。需要透出窗口材质时，可以将 `Palette::content_layer()` 传给 `navigation_view_with_content_background`。停靠和紧凑图标栏布局的内容底色从左上圆角描边的内沿开始，高对比度下使用实色和透明描边。浮动侧栏使用窗口内 Acrylic 外观，对背后的页面内容做模糊，再叠加主题着色、细颗粒和柔和阴影。高对比度或系统关闭透明效果时，浮层使用实色。[Gallery 的导航接线](gallery/src/gallery_navigation.rs)提供路由和页面内容，并管理历史与页面切换后的焦点。
 
 [FluentTheme](src/theme.rs)绑定应用配色并提供支持高对比度的颜色。[窗口 API](src/window.rs)封装原生应用启动、窗口创建、标题栏布局和系统背景材质。[Gallery 设置页](gallery/src/gallery_settings.rs)通过这些接口切换配色和当前窗口材质。
 
@@ -65,6 +65,8 @@ cargo build --workspace --bins --locked
 python scripts/windows/smoke_windows.py
 python scripts/windows/smoke_windows.py --mode reduced-motion --out target/windows-smoke-reduced-motion
 python scripts/windows/smoke_windows.py --mode high-contrast --out target/windows-smoke-high-contrast
+python scripts/windows/smoke_button_windows.py
+python scripts/windows/smoke_button_windows.py --contrast-preview --out target/windows-button-contrast
 python scripts/windows/smoke_controls_windows.py
 python scripts/windows/smoke_controls_windows.py --contrast-preview --out target/windows-controls-contrast
 python scripts/windows/smoke_unified_windows.py

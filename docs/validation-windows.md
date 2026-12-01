@@ -234,17 +234,18 @@ Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。工作区格式检
 
 ## Button 专页
 
-以 `d1f9791` 加本轮未提交改动为基准。Basic input → Button 由只含标题改为 WinUI Gallery 的四组示例：文字按钮（配 Disable button 复选框与点击结果）、图形按钮（50 DIP 图画、独立可访问名称）、内置样式（Primary 与 Subtle 并排）、长文本换行（整宽一组、240 DIP 上限一组）。每组有 Source code 折叠区与 Copy；折叠触发器用可访问名称表达展开状态，收起后片段整支退出树与 Tab 顺序。
+以 `d1f9791` 加本轮未提交改动为基准。Basic input → Button 由只含标题改为 WinUI Gallery 的四组示例：文字按钮（配 Disable button 复选框与点击结果）、图形按钮（50 DIP 图画、独立可访问名称）、内置样式（Primary 与 Subtle 并排）、长文本换行（整宽一组、240 DIP 上限一组）。每组有 Source code 折叠区。触发器使用固定名称和 UI Automation 的展开状态。折叠时从可访问树及 Tab 顺序移除 Copy 和源码。
 
 库层新增 `fluent_button_with(accessibility_label, appearance, disabled, press, content)`：任意子元素、显式可访问名称、与其他入口共享外观与 NSH 按钮行为（指针、键盘、焦点、禁用）。`fluent_button` 的签名、96 × 32 DIP 默认尺寸与调用方行为不变。外壳把前景色交给内容继承（`text_color` 与 SVG 的 `currentColor`），图形按钮因此随默认、强调、弱化外观换色。
 
-页面骨架与 WinUI Gallery 对齐：32 DIP 的页标题留在 `36 / 16` DIP 的水平内边距上（不动标题），滚动区内容改用同一内边距并填满面板（去掉原来 1040 DIP 的上限与居中），所以标题、说明与卡片左缘同一条线，右侧不再留一列空白。卡片的最小宽度从 320 降到 300 DIP：1040 DIP 宽的窗口里面板只剩 720 DIP，内容扣掉两侧 36 DIP 后是 648 DIP，`2 × 320 + 16` 放不下两列，Overview 会塌成单列、`Reminders` 掉到视口外；`2 × 300 + 16 = 616` 仍能并排。这一条是被既有探针抓到的回归（`smoke_controls_windows.py` 报 `'Reminders' did not report {'toggle': 'Off'}`），改小后该探针恢复通过。导航探针的 `check_button_header` 也从写死的左边距改为断言标题左缘等于正文首段左缘（容差 1 物理像素），三种面板宽度都通过。
+页面骨架与 WinUI Gallery 对齐：28 DIP 的页标题留在 `36 / 16` DIP 的水平内边距上（不动标题），滚动区内容改用同一内边距并填满面板（去掉原来 1040 DIP 的上限与居中），所以标题、说明与卡片左缘同一条线，右侧不再留一列空白。卡片的最小宽度从 320 降到 300 DIP：1040 DIP 宽的窗口里面板只剩 720 DIP，内容扣掉两侧 36 DIP 后是 648 DIP，`2 × 320 + 16` 放不下两列，Overview 会塌成单列、`Reminders` 掉到视口外；`2 × 300 + 16 = 616` 仍能并排。这一条是被既有探针抓到的回归（`smoke_controls_windows.py` 报 `'Reminders' did not report {'toggle': 'Off'}`），改小后该探针恢复通过。导航探针的 `check_button_header` 也从写死的左边距改为断言标题左缘等于正文首段左缘（容差 1 物理像素），三种面板宽度都通过。
 
-Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[Button 探针](../scripts/windows/smoke_button_windows.py)普通模式通过：文字按钮激活后显示计数，勾选禁用后 UIA 报 `enabled = False` 且点击不再改写结果，取消后计数继续；图形按钮只有一个 UIA 节点（名称 `Graphic button example`，角色 Button），点击与空格都能激活；折叠触发器在 `…, collapsed` 与 `…, expanded` 之间切换，展开时片段文本进入 UIA 树、收起后消失；Copy 写入剪贴板的内容含 `fluent_button(`、`ButtonAppearance::Secondary`，切换禁用后同一操作写出 `true`；样式组的输出随激活更新；离开再返回后计数保留、标题重新获得焦点；560 DIP 宽窗仍可激活。深色主题下页面底色、卡片、代码块与按钮均可读。高对比度预览模式另跑一次，黑底白字、白描边与黄色焦点标记正常。
+Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[Button 探针](../scripts/windows/smoke_button_windows.py)普通模式通过：文字按钮激活后显示计数，勾选禁用后 UIA 报 `enabled = False` 且点击不再改写结果，取消后计数继续；图形按钮只有一个 UIA 节点（名称 `Graphic button example`，角色 Button），点击与空格都能激活；折叠触发器通过 UIA 报告 `Collapsed` 和 `Expanded`，鼠标、空格及 UIA 展开/收起操作均通过。展开时从触发器按 Tab 可到达 Copy，收起后则到达图形按钮。Copy 写入带导入和入口函数的完整 Rust 用法，文字示例以复制时的禁用值初始化；样式组的输出随激活更新；离开再返回后计数保留、标题重新获得焦点；560 DIP 宽窗仍可激活。深色主题下页面底色、卡片、代码块与按钮均可读。高对比度预览模式另跑一次，黑底白字、白描边与黄色焦点标记正常。
 
 同一探针在 d1f9791 的独立 worktree 构建（Button 页只有标题）上运行，停在 'No clicks yet' did not appear，说明断言确实依赖本轮的新内容。
 
-边界：NSH 0.7.2 的按钮不发布 `expanded` 状态（UIA 里该字段为 `None`），展开状态只能由触发器名称表达；剪贴板比对读 `CF_UNICODETEXT`；真实系统高对比度主题、讲述人、其他 DPI、macOS 未复验。截图保存在本地 `target/windows-button-smoke/` 与 `target/windows-button-contrast/`。
+剪贴板通过 `CF_UNICODETEXT` 读取。真实系统高对比度主题、讲述人、其他 DPI 和 macOS 桌面未复验。
+
 ## 按钮边框
 
 对照 WinUI 3 Gallery 的按钮截图核对官方源码：`Button_themeresources.xaml` 的 `ButtonBorderBrush` 指向 `ControlElevationBorderBrush`，`AccentButtonBorderBrush` 指向 `AccentControlElevationBorderBrush`，两者都定义在 `Common_themeresources_any.xaml`：
@@ -254,7 +255,7 @@ Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[Button 探针](..
 - 于是：浅色默认按钮的强边在**底**（16.1% 黑），顶边与两侧是 6%；深色默认按钮的强边在**顶**（9.4% 白），底边与两侧是 7.1%；强调按钮两种主题的强边都在**底**（浅色 40% 黑、深色 13.7% 黑），其余三边 7.8% 白。
 - 浅色 token：`#29000000`（16.1%）、`#0F000000`（5.9%）；强调 `#66000000`（40%）、`#14FFFFFF`（7.8%）。深色：`#18FFFFFF`（9.4%）、`#12FFFFFF`（7.1%）；强调 `#23000000`（13.7%）、`#14FFFFFF`（7.8%）。按下与禁用时普通按钮退成纯色柔端，强调按钮的边框为透明。
 
-第一版实现把强边固定在顶部，相当于把深色字典的行为套到了浅色上——这是看图时被指出"加反了"的地方。现在按字典分开：`Palette` 新增 `control_edge`、`control_edge_strong`、`accent_edge`、`accent_edge_strong`（`src/theme.rs`），`src/controls.rs` 先用浅色字典的顺序铺顶底，再用 `dark(|style| ...)` 变体把两者对调；NSH 的边框只能逐边单色，所以强端独占一条边，三像素的过渡没有画。
+第一版实现把强边固定在顶部，相当于把深色字典的行为套到了浅色上——这是看图时被指出"加反了"的地方。现在按字典分开：[`Palette`](../src/theme.rs) 的内部颜色常量提供普通和强调描边的强弱两端，`src/controls.rs` 先用浅色字典的顺序铺顶底，再用 `dark(|style| ...)` 变体把两者对调；NSH 的边框只能逐边单色，所以强端独占一条边，三像素的过渡没有画。
 
 [Button 探针](../scripts/windows/smoke_button_windows.py)在 150% DPI 下读客户区像素核对合成结果：浅色 Standard button 顶边 `(240, 240, 240)` = 5.9% 黑叠在 `#FFFFFF` 上、底边 `(214, 214, 214)` = 16.1%；Primary 顶边 `(34, 120, 194)` = 7.8% 白、底边 `(9, 65, 113)` = 40% 黑。深色 Standard 顶边 `(61, 61, 61)` = 9.4% 白叠在 `(41, 41, 41)` 上、底边 `(56, 56, 56)` = 7.1%；Primary 底边 `(15, 81, 141)` = 13.7% 黑叠在 `(17, 94, 163)` 上。高对比度预览下边缘为白色墨色、与黑色填充相差 200 以上。这些断言都写进了探针：普通模式、`--contrast-preview`、`smoke_controls_windows.py` 全部通过。
 
@@ -274,10 +275,39 @@ WinUI 的 `Button_themeresources.xaml` 给 Button 样式设的是 `FontWeight="N
 - 值：`LayerFillColorDefault` 浅色 `#80FFFFFF`（50% 白）、深色 `#4C3A3A3A`（30% 的 `#3A3A3A`）；描边 `CardStrokeColorDefault` 浅色 `#0F000000`（6%）、深色 `#19000000`（10%）。
 - 几何：`NavigationViewContentGridBorderThickness` = `1,1,0,0`、`NavigationViewContentGridCornerRadius` = `8,0,0,0`，高对比度字典的描边是 `SystemControlTransparentBrush`。
 
-改法：`Palette` 新增 `content_layer` 与 `card_edge`（`src/theme.rs`），高对比度分别取 `surface` 与 `ink`；`NavigationViewOptions` 新增 `content_background: Option<AdaptiveColor>`（`None` 仍用不透明的 `Palette::canvas`），`src/navigation_view.rs` 在高对比度下强制 `canvas` 并把描边改成透明；Gallery 通过 `gallery/src/gallery_navigation.rs` 传 `Some(p.content_layer)`。原来的内容区是 `.bg(p.canvas)` 加 1 DIP 的 `section_border`，圆角与描边的方向已经和 WinUI 一致，缺的是半透明层与更弱的描边。
+Gallery 通过 [`navigation_view_with_content_background`](../src/navigation_view.rs) 传入 [`Palette::content_layer()`](../src/theme.rs)。默认 `navigation_view` 继续使用不透明的 `Palette::canvas`。高对比度采用同一实色且分割线透明。
 
 像素核对（1560 × 1035 客户区、150% DPI）：内容区 `(247, 250, 252)`，正好是 50% 白叠在 Mica 的 `(238, 244, 249)` 上（`0.5 × 238 + 127.5 = 246.5`、`0.5 × 249 + 127.5 = 252`）；内容区顶边第 72 行 `(232, 235, 237)` 是内容色的 0.94 倍（6% 黑），半覆盖的第 73 行 `(240, 243, 245)`；左边在 `x = 480` 物理像素（320 DIP × 1.5）出现同样的描边。截图 `target/layer-check.png`，左上加倍后的圆角 `target/layer-corner.png`。
 
-探针随之调整（`scripts/windows/smoke_navigation_windows.py`）：`check_docked_content_edge` 不再写死 `(224, 224, 224)`，改为在内容区内部取样、按 `0.94 × 内容` 逐通道推导描边，并断言内容层相对 backdrop 至少差 2；`canvas_is` 同时接受不透明画布与"层叠在 backdrop 上"的结果；`check_sidebar_fill` 的基准点从行右侧外改到行的左侧外边，深色容差放宽到 6——深色 Mica 偏蓝，同一行的底色与旁边的面板会差到 5 个色阶。导航探针、Button 探针、controls 探针与 unified 探针均通过。
+探针随之调整（`scripts/windows/smoke_navigation_windows.py`）：`check_docked_content_edge` 不再写死 `(224, 224, 224)`，改为在内容区内部取样、按 `0.94 × 内容` 逐通道推导描边，并断言浅色 Mica 下内容层相对 backdrop 至少差 2。高对比度预览则核对背景、内容和分割线位置均为黑色；`canvas_is` 同时接受不透明画布与"层叠在 backdrop 上"的结果；`check_sidebar_fill` 的基准点从行右侧外改到行的左侧外边，深色容差放宽到 6——深色 Mica 偏蓝，同一行的底色与旁边的面板会差到 5 个色阶。导航探针、Button 探针、controls 探针与 unified 探针均通过。
 
 边界：左栏仍是透明而非 in-app 亚克力（模糊窗口内容没有实现）；层只有在窗口材质不是 Solid 时才看得出来；深色 Mica 的蓝色偏移让像素断言只能给 6 个色阶的容差；100% DPI、真实系统高对比度与 macOS 未复验。
+
+### 内容底色填充到描边内沿
+
+基于 `8e0b189` 和工作树中的 Button 审核修复，在 Windows x64 10.0.26200、150% DPI、Rust 1.98.0 和 NSH 0.7.2 下验证。停靠和紧凑图标栏布局采用 [WinUI Grid 的 InnerBorderEdge](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.controls.grid.backgroundsizing) 绘制方式。内容底色从 1 DIP 上边和左边的内沿开始，外圆角为 8 DIP，内圆角为 7 DIP。共用 [NavigationView](../src/navigation_view.rs) 绘制路径适用于默认实色和调用方传入的内容底色。
+
+- 深色 Solid 左边取样从窗口底色 `(41, 41, 41)` 到描边 `(37, 37, 37)`，再到内容 `(46, 46, 46)`。修复前第一个描边像素和窗口底色相同。[圆角前后对照](../target/navigation-inner-edge/dark-solid-comparison.png)。
+- [导航探针](../scripts/windows/smoke_navigation_windows.py)普通和高对比度预览通过，覆盖停靠、紧凑图标栏和浮层的导航行为。浅色、深色 Mica 和深色 Solid 取样按相邻窗口像素计算预期描边色。旧版在浅色顶边断言失败，实测 `(232, 235, 237)`，期望 `(225, 230, 234)`。高对比度预览检查内容区和透明描边对应的黑色。浮层图标取样前将真实鼠标移到标题栏，以读取静止态。额外核对了深色紧凑图标栏的圆角和边线。Button 普通及高对比度预览、Unified Gallery 原生探针通过。
+- 工作区构建、格式检查、11 项 Rust 测试、Clippy、文档及离线依赖审计通过。RustSec 缓存为 `05e4504`（2026-11-29），本轮未联网核对更新或撤回。真实系统高对比度、其他 DPI 和 macOS 桌面本轮未复验。
+
+### 浮动侧栏 Acrylic
+
+以 `8e0b189` 加工作树改动为基准。Windows x64 10.0.26200、150% DPI、NSH 0.7.2。浮层跟随 [WinUI NavigationView 的 Acrylic 资源](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/NavigationView/NavigationView_themeresources.xaml#L5)，模糊窗口内页面，再叠加主题着色和 2% 的本地细颗粒。模糊和阴影由 NSH 绘制，混合算法有别于 WinUI Composition。
+
+上一版深色浮层在一块空白区全部为 `(44, 44, 44)`。修复后同一区域约六成相邻像素有 1–4 级亮度差。深色浮层上方空白区和页面标题后方分别平均约 46.3 和 47.2，浅色分别约 250.3 和 245.2。放大对照保留原亮度。[深色前后与 WinUI 对照](../target/navigation-acrylic-grain/dark-grain-comparison.png)
+
+[导航探针](../scripts/windows/smoke_navigation_windows.py)核对纹理、标题的模糊差异、圆角描边、外露页面及阴影。上一版二进制在新增颗粒断言失败。实测关闭 Windows 透明效果时，浅色 `#F9F9F9` 和深色 `#2C2C2C` 均无颗粒，之后恢复系统设置。高对比度预览为纯黑且无阴影。[浅色](../target/navigation-acrylic-grain/normal/overlay.png) · [深色](../target/navigation-acrylic-grain/normal/overlay-dark.png) · [对比度预览](../target/navigation-acrylic-grain/contrast/overlay.png) · [深色实色回退](../target/navigation-acrylic-grain/fallback/dark-fallback.png)
+
+深色浮层分别衰减亮度对比和色度。Windows 原生探针比较同一轮播页面的紫色预览和蓝色卡片。旧版紫色区域平均为 (65.9, 64.9, 66.8)，新版为 (73.4, 59.7, 84.8)。新版蓝色区域平均为 (33.4, 55.5, 72.2)。浅色场景也保留两张浅色卡片的色相。旧版在新增色度断言失败。新版通过标题边缘、圆角、阴影、高对比度预览和关闭透明效果检查。[原生对照](../target/navigation-acrylic-color/carousel-color-comparison.png)
+
+工作区构建、格式检查、Clippy、11 项 Rust 测试、文档生成、离线依赖审计、Apple Silicon 交叉 Clippy 和 Unified Gallery 原生探针均通过。真实 macOS 桌面和真实 Windows 高对比度主题本轮未复验。
+
+## Button 审核修复复验
+
+以 `8e0b189` 加本轮未提交改动为基准。Windows x64 10.0.26200，150% DPI，Rust 1.98.0，NSH 0.7.2。
+
+- 从 Windows Gallery 实际点击 Copy，读取剪贴板导出的文字启用、文字禁用、图形、样式和换行五份 Rust。用 `rustc --edition=2024 --crate-type=lib --emit=metadata` 对公开依赖逐份编译通过。审核基准的图形示例报 `E0308`，换行示例的省略号无法解析。用同一外部编译方式确认旧版 `Palette` 和 `NavigationViewOptions` 的完整结构体字面量仍可用。
+- [Button 探针](../scripts/windows/smoke_button_windows.py)普通和对比度预览通过。普通模式核对固定名称、UIA 展开/收起操作、Tab 顺序、从 Copy 收起后焦点回到触发器及剪贴板内容。旧版二进制在披露状态断言失败。实现采用与导航组相同的 NSH View 展开语义。
+- [导航探针](../scripts/windows/smoke_navigation_windows.py)普通和对比度预览通过。停靠区普通模式仍核对圆角和分割线，高对比度预览核对内容区及分割线位置的系统预览色。Settings 选中底色在真实鼠标离开行后取样，以区分选中与选中加悬停。基础控件、Unified Gallery 和表单探针通过。
+- 工作区格式检查、Clippy、11 项 Rust 测试、文档生成、构建和离线依赖审计通过。RustSec 缓存版本 `05e4504`（2026-11-29），本轮未联网核对更新或撤回。macOS Apple Silicon 目标的跨平台 Clippy 通过（macOS 14.5 SDK）。真实高对比度主题、讲述人和 macOS 桌面未复验。探针输出在 `target/button-review-fix/`。

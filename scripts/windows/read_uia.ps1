@@ -128,16 +128,17 @@ while ($request = [Console]::ReadLine()) {
             'tree' {
                 $result = @($root.FindAll('Descendants', $condition) | ForEach-Object { Read-Element $_ })
             }
-            { $_ -like 'focus *' -or $_ -like 'invoke *' } {
+            { $_ -match '^(focus|invoke|expand|collapse) ' } {
                 $operation, $name = $request.Split(' ', 2)
                 $match = [Windows.Automation.PropertyCondition]::new(
                     [Windows.Automation.AutomationElement]::NameProperty, $name)
                 $element = $root.FindFirst('Descendants', $match)
                 if ($null -eq $element) { throw "No accessible element named '$name'" }
-                if ($operation -eq 'focus') {
-                    $element.SetFocus()
-                } else {
-                    $element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                switch ($operation) {
+                    'focus' { $element.SetFocus() }
+                    'invoke' { $element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+                    'expand' { $element.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
+                    'collapse' { $element.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }
                 }
                 $result = $true
             }

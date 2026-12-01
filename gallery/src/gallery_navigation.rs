@@ -1,7 +1,7 @@
 use fluent_nsh::{
     navigation_view::{
         NavigationBack, NavigationGroup, NavigationItem, NavigationSearch, NavigationViewOptions,
-        navigation_view,
+        navigation_view_with_content_background,
     },
     theme::{Appearance, FluentTheme},
     window::WindowBackdropController,
@@ -175,9 +175,6 @@ pub(super) fn gallery_shell(
     options.title_icon = Some(include_str!("../../assets/apps-16-regular.svg").into());
     options.pane_label = "Component navigation".into();
     options.footer = vec![Page::Settings.item()];
-    // WinUI paints `LayerFillColorDefault` behind the content so the Mica
-    // backdrop shows through; the view draws the 8 DIP corner and the hairline.
-    options.content_background = Some(p.content_layer);
     options.search = Some(NavigationSearch {
         prompt: "Search components".into(),
         empty_message: "No matching components".into(),
@@ -287,5 +284,5 @@ pub(super) fn gallery_shell(
                     ),
                 ),
         );
-    navigation_view(options, content, select)
+    navigation_view_with_content_background(options, p.content_layer(), content, select)
 }

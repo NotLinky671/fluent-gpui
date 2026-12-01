@@ -13,27 +13,10 @@ pub struct Palette {
     pub muted: AdaptiveColor,
     pub border: AdaptiveColor,
     pub section_border: AdaptiveColor,
-    /// The layer WinUI paints behind a navigation view's content
-    /// (`LayerFillColorDefault`): translucent white in light, translucent
-    /// grey in dark, so the window backdrop shows through.
-    pub content_layer: AdaptiveColor,
-    /// The hairline around that content (`CardStrokeColorDefault`).
-    pub card_edge: AdaptiveColor,
     pub focus: AdaptiveColor,
     pub action: AdaptiveColor,
     pub action_text: AdaptiveColor,
     pub action_hover: AdaptiveColor,
-    /// The soft end of the control elevation border: WinUI's
-    /// `ControlStrokeColorDefault`, drawn on the sides and the far edge.
-    pub control_edge: AdaptiveColor,
-    /// The strong end of the control elevation border:
-    /// `ControlStrokeColorSecondary`, drawn on the edge the border starts from.
-    pub control_edge_strong: AdaptiveColor,
-    /// The soft end of an accent control's border (`ControlStrokeColorOnAccentDefault`).
-    pub accent_edge: AdaptiveColor,
-    /// The strong end of an accent control's border
-    /// (`ControlStrokeColorOnAccentSecondary`), drawn along the bottom.
-    pub accent_edge_strong: AdaptiveColor,
     pub hover: AdaptiveColor,
     pub disabled_surface: AdaptiveColor,
     pub disabled_text: AdaptiveColor,
@@ -79,6 +62,23 @@ const fn edge(light: Hsla, dark: Hsla) -> AdaptiveColor {
 }
 
 impl Palette {
+    pub(crate) const CARD_EDGE: AdaptiveColor = edge(shade(15.0 / 255.0), shade(25.0 / 255.0));
+    pub(crate) const CONTROL_EDGE: AdaptiveColor = edge(shade(15.0 / 255.0), veil(18.0 / 255.0));
+    pub(crate) const CONTROL_EDGE_STRONG: AdaptiveColor =
+        edge(shade(41.0 / 255.0), veil(24.0 / 255.0));
+    pub(crate) const ACCENT_EDGE: AdaptiveColor = edge(veil(20.0 / 255.0), veil(20.0 / 255.0));
+    pub(crate) const ACCENT_EDGE_STRONG: AdaptiveColor =
+        edge(shade(102.0 / 255.0), shade(35.0 / 255.0));
+
+    /// WinUI's translucent content layer with an opaque high-contrast fallback.
+    pub const fn content_layer(self) -> AdaptiveColor {
+        if self.high_contrast {
+            self.canvas
+        } else {
+            edge(veil(128.0 / 255.0), grey(58.0 / 255.0, 76.0 / 255.0))
+        }
+    }
+
     /// The default Fluent light and dark palette.
     pub const STANDARD: Self = Self {
         canvas: AdaptiveColor::rgb(0xf5f5f5, 0x1f1f1f),
@@ -87,16 +87,10 @@ impl Palette {
         muted: AdaptiveColor::rgb(0x616161, 0xc7c7c7),
         border: AdaptiveColor::rgb(0xd1d1d1, 0x666666),
         section_border: AdaptiveColor::rgb(0xe0e0e0, 0x424242),
-        content_layer: edge(veil(128.0 / 255.0), grey(58.0 / 255.0, 76.0 / 255.0)),
-        card_edge: edge(shade(15.0 / 255.0), shade(25.0 / 255.0)),
         focus: AdaptiveColor::rgb(0x0f6cbd, 0x77b7f7),
         action: AdaptiveColor::rgb(0x0f6cbd, 0x115ea3),
         action_text: AdaptiveColor::rgb(0xffffff, 0xffffff),
         action_hover: AdaptiveColor::rgb(0x115ea3, 0x0f6cbd),
-        control_edge: edge(shade(15.0 / 255.0), veil(18.0 / 255.0)),
-        control_edge_strong: edge(shade(41.0 / 255.0), veil(24.0 / 255.0)),
-        accent_edge: edge(veil(20.0 / 255.0), veil(20.0 / 255.0)),
-        accent_edge_strong: edge(shade(102.0 / 255.0), shade(35.0 / 255.0)),
         hover: AdaptiveColor::rgb(0xf5f5f5, 0x383838),
         disabled_surface: AdaptiveColor::rgb(0xf0f0f0, 0x333333),
         disabled_text: AdaptiveColor::rgb(0x616161, 0x999999),
@@ -119,16 +113,10 @@ impl Palette {
             muted: ink,
             border: ink,
             section_border: ink,
-            content_layer: surface,
-            card_edge: ink,
             focus: highlight,
             action: highlight,
             action_text: highlight_text,
             action_hover: highlight,
-            control_edge: ink,
-            control_edge_strong: ink,
-            accent_edge: ink,
-            accent_edge_strong: ink,
             hover: surface,
             disabled_surface: surface,
             disabled_text: gray,

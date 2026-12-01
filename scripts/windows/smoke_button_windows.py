@@ -2,8 +2,8 @@
 
 The page is the WinUI 3 Gallery Button page written against Fluent NSH's public
 button entries: a text button with a disable option, a graphic button, the
-built-in styles and long text that wraps. The Source code panel is a
-disclosure whose trigger names its state.
+built-in styles and long text that wraps. The Source code panel exposes a
+stable Button name and the native ExpandCollapse state.
 """
 
 import argparse
@@ -34,8 +34,7 @@ FIRST_CLICK = 'You clicked: Standard button'
 SECOND_CLICK = 'You clicked: Standard button · 2 clicks'
 GRAPHIC_CLICK = 'You clicked: Graphic button'
 GRAPHIC_SECOND = 'You clicked: Graphic button · 2 clicks'
-COLLAPSED = 'Toggle text button source code, collapsed'
-EXPANDED = 'Toggle text button source code, expanded'
+SOURCE = 'Toggle text button source code'
 COPY = 'Copy text button source code'
 COPIED = 'Copied to the clipboard'
 
@@ -250,45 +249,86 @@ def graphic_example(probe):
 
 
 def source_panel(probe):
-    # NSH 0.7.2's button publishes no expanded state, so the trigger carries
-    # it in its name: collapsed and expanded are two names of one button.
-    found = shown(probe, COLLAPSED, 'Button')
-    assert found[0]['expanded'] is None, found[0]
-    click(probe, COLLAPSED)
-    shown(probe, EXPANDED, 'Button')
+    assert disclosure_state(probe, SOURCE, 'Collapsed')['focusable']
+    gone(probe, COPY)
+    probe.automation.request('focus ' + SOURCE)
+    focused(probe, SOURCE)
+    probe.key(0x09)  # Tab must skip the collapsed copy action.
+    focused(probe, GRAPHIC_BUTTON)
+
+    click(probe, SOURCE, 'Button')
+    disclosure_state(probe, SOURCE, 'Expanded')
     has_text(probe, 'fluent_button(')
     save(probe, 'source-open')
-
-    # The trigger takes the keyboard, and Space closes the panel again.
+    focused(probe, SOURCE)
+    probe.key(0x09)
+    focused(probe, COPY)
     probe.key(0x20)
-    shown(probe, COLLAPSED, 'Button')
-    gone(probe, 'fluent_button(')
-
-    click(probe, COLLAPSED)
-    shown(probe, EXPANDED, 'Button')
-    click(probe, COPY)
     shown(probe, COPIED)
-    snippet = eventually(
-        lambda: clipboard_text() if 'fluent_button(' in clipboard_text() else None,
-        'the clipboard did not hold the snippet',
-    )
-    assert 'ButtonAppearance::Secondary,' in snippet, snippet
-    assert 'false,' in snippet, snippet
+    save_snippet(probe, 'text-enabled', 'let disabled = signal(false);')
 
-    # The snippet follows the option: disable the text button, copy again.
+    probe.automation.request('collapse ' + SOURCE)
+    disclosure_state(probe, SOURCE, 'Collapsed')
+    focused(probe, SOURCE)
+    gone(probe, COPY)
+    assert not any('fn example()' in node['name'] for node in tree(probe))
+
     click(probe, DISABLE)
-    eventually(
-        lambda: nodes(probe, TEXT_BUTTON, 'Button')
-        and not nodes(probe, TEXT_BUTTON, 'Button')[0]['enabled'],
-        'the text button stayed enabled',
-    )
-    click(probe, COPY)
-    eventually(
-        lambda: 'true,' in clipboard_text(),
-        'the snippet kept the enabled configuration',
-    )
+    eventually(lambda: not nodes(probe, TEXT_BUTTON, 'Button')[0]['enabled'],
+               'the text button stayed enabled')
+    probe.automation.request('focus ' + SOURCE)
+    focused(probe, SOURCE)
+    probe.key(0x20)
+    disclosure_state(probe, SOURCE, 'Expanded')
+    click(probe, COPY, 'Button')
+    save_snippet(probe, 'text-disabled', 'let disabled = signal(true);')
     click(probe, DISABLE)
     save(probe, 'source-copied')
+    click(probe, SOURCE, 'Button')
+    disclosure_state(probe, SOURCE, 'Collapsed')
+    probe.automation.request('expand ' + SOURCE)
+    disclosure_state(probe, SOURCE, 'Expanded')
+    probe.key(0x20)
+    disclosure_state(probe, SOURCE, 'Collapsed')
+
+
+def focused(probe, name):
+    return eventually(lambda: any(node['focused'] for node in nodes(probe, name, 'Button')),
+                      f'{name!r} did not receive focus')
+
+
+def disclosure_state(probe, name, state):
+    return eventually(lambda: next((node for node in nodes(probe, name, 'Button')
+                                    if node['expanded'] == state), None),
+                      f'{name!r} did not report {state}')
+
+
+def save_snippet(probe, filename, fragment):
+    def copied():
+        snippet = clipboard_text()
+        return snippet if fragment in snippet else None
+
+    snippet = eventually(copied, f'The clipboard did not hold {filename}')
+    (probe.out / f'{filename}.rs').write_text(snippet, encoding='utf-8')
+
+
+def copy_other_examples(probe):
+    for label, filename, fragment in (
+        ('graphic button', 'graphic', '"Graphic button example".into()'),
+        ('built-in styles', 'styles', 'let last = signal('),
+        ('long text', 'wrapping', '.max_w(px(240.0))'),
+    ):
+        toggle = f'Toggle {label} source code'
+        copy = f'Copy {label} source code'
+        scroll_to(probe, toggle, 'Button')
+        click(probe, toggle, 'Button')
+        disclosure_state(probe, toggle, 'Expanded')
+        scroll_to(probe, copy, 'Button')
+        click(probe, copy, 'Button')
+        save_snippet(probe, filename, fragment)
+        click(probe, toggle, 'Button')
+        disclosure_state(probe, toggle, 'Collapsed')
+        gone(probe, copy)
 
 
 def styles_and_wrapping(probe):
@@ -386,6 +426,8 @@ def exercise(probe, mode):
     graphic_example(probe)
     source_panel(probe)
     styles_and_wrapping(probe)
+    scroll_to_top(probe)
+    copy_other_examples(probe)
     navigation(probe)
     narrow(probe)
     dark(probe)

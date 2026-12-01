@@ -74,8 +74,7 @@ pub fn fluent_button(
 /// stretched sentence. It keeps a 32 DIP minimum height, the default Fluent
 /// button height.
 ///
-/// The accessible name may be reactive, so a disclosure trigger can carry the
-/// state it opens (`NSH 0.7.2`'s button has no `expanded` state of its own).
+/// The accessible name can be a constant or a reactive value.
 pub fn fluent_button_with(
     accessibility_label: Prop<Option<SharedString>>,
     appearance: ButtonAppearance,
@@ -128,8 +127,8 @@ fn button_shell(
         if outlined { palette.ink } else { CLEAR }
     } else {
         match appearance {
-            Primary => palette.accent_edge,
-            Secondary => palette.control_edge,
+            Primary => Palette::ACCENT_EDGE,
+            Secondary => Palette::CONTROL_EDGE,
             Outline => palette.border,
             Subtle | Transparent => CLEAR,
         }
@@ -138,9 +137,9 @@ fn button_shell(
     // Light first: the standard button has the soft end up and the strong end
     // down, the accent one keeps its strong end down either way.
     let (top_edge, bottom_edge) = if primary {
-        (palette.accent_edge, palette.accent_edge_strong)
+        (Palette::ACCENT_EDGE, Palette::ACCENT_EDGE_STRONG)
     } else if elevated {
-        (palette.control_edge, palette.control_edge_strong)
+        (Palette::CONTROL_EDGE, Palette::CONTROL_EDGE_STRONG)
     } else {
         (soft, soft)
     };
@@ -218,7 +217,7 @@ fn button_shell(
                     if outlined { palette.ink } else { CLEAR }
                 } else if appearance == Secondary {
                     // A disabled standard button falls back to the solid 6% edge.
-                    palette.control_edge
+                    Palette::CONTROL_EDGE
                 } else if appearance == Outline {
                     palette.disabled_text
                 } else {

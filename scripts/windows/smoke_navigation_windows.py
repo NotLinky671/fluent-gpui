@@ -8,6 +8,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from PIL import ImageFilter, ImageStat
+
 from smoke_unified_windows import GalleryAutomation, client_point, click_node, find_gallery, save
 from smoke_windows import Probe, ROOT, capture, click, close_app, differs, eventually, has_focus, helpers, named, post, u
 
@@ -258,49 +260,139 @@ def check_sidebar_hover(probe, entry, theme, stage, *, selected):
         check_sidebar_fill(probe, entry, theme, selected=selected)
 
 
-def check_docked_content_edge(probe, contrast_preview):
+def check_content_edge(probe, theme, pane_width=PANE_WIDTH):
     frame = capture(probe.hwnd, output_size=None)
-    x, y = (round(value * probe.scale) for value in (PANE_WIDTH, 48))
+    x, y = (round(value * probe.scale) for value in (pane_width, 48))
     inset = round(16 * probe.scale)
-    backdrop = frame.getpixel((x - 1, y))
-    content = frame.getpixel((x + inset, y + inset))
-    # WinUI draws `CardStrokeColorDefault` over the content layer: 6% black in
-    # the light theme, and nothing at all under high contrast.
-    border = backdrop if contrast_preview else tuple(round(0.94 * channel) for channel in content)
+    pixel = frame.getpixel
+    backdrop = pixel((x - 1, y))
+    edge_samples = (
+        ((x + inset, y), (x + inset, y - 1)),
+        ((x, y + inset), (x - 1, y + inset)),
+        ((x, frame.height - inset), (x - 1, frame.height - inset)),
+    )
+    if theme == 'contrast':
+        # The preview uses WindowColor black across the pane, content and divider.
+        for point in ((x - 1, y), (x + inset, y + inset), (x, y),
+                      *(point for point, _ in edge_samples)):
+            assert max(pixel(point)) <= 3, f'High-contrast content edge is not black at {point}'
+        return
 
-    def near_border(px, py, tolerance=8):
-        return max(abs(actual - expected) for actual, expected in
-                   zip(frame.getpixel((px, py)), border)) <= tolerance
+    alpha = 25 if theme == 'dark' else 15
 
-    assert max(abs(a - b) for a, b in zip(content, backdrop)) > 2, 'The content layer is invisible'
-    assert near_border(x + inset, y), 'Missing top edge after the rounded corner'
-    for row in (y + inset, frame.height - inset):
-        assert near_border(x, row), 'Missing vertical divider beside the docked navigation'
-    corner = frame.getpixel((x, y))
-    assert max(abs(a - b) for a, b in zip(corner, backdrop)) <= 6, 'Corner did not expose the backdrop'
-    # Curved strokes blend more with the backdrop than the straight edges do.
-    arc_tolerance = 64 if contrast_preview else 8
+    def distance(first, second):
+        return max(abs(a - b) for a, b in zip(first, second))
+
+    def stroke_over(background):
+        return tuple(round((255 - alpha) * channel / 255) for channel in background)
+
+    # Inner-edge fill lets the stroke blend directly with the adjacent window backdrop.
+    for point, reference in edge_samples:
+        outside, stroke = pixel(reference), pixel(point)
+        expected = stroke_over(outside)
+        assert distance(stroke, expected) <= 2 and sum(stroke) < sum(outside), (
+            f'{theme} content edge at {point} is {stroke}, expected {expected} over {outside}')
+    assert distance(pixel((x, y)), backdrop) <= 2, 'Corner did not expose the backdrop'
     arc_points = range(1, round(5 * probe.scale) + 1)
-    assert any(near_border(x + dx, y + dy, arc_tolerance)
+    assert any(distance(pixel((x + dx, y + dy)), stroke_over(backdrop)) <= 2
                for dx in arc_points for dy in arc_points), 'Border did not follow the corner'
 
 
-def check_overlay_corners(closed, overlay, scale, contrast_preview):
-    right = round(PANE_WIDTH * scale) - 1
-    inset = round(16 * scale)
-    arc = range(1, round(6 * scale) + 1)
-    border = 255 if contrast_preview else 224
-    arc_tolerance = 64 if contrast_preview else 8
+def check_overlay_material(closed, overlay, scale, theme, *, transparent=True):
+    def dip(value):
+        return round(value * scale)
+
+    def distance(a, b):
+        return max(abs(x - y) for x, y in zip(a, b))
+
+    contrast = theme == 'contrast'
+    edge = dip(PANE_WIDTH)
+    exposed = (edge + dip(32), dip(64), overlay.width - dip(20), overlay.height)
+    assert not differs(closed, overlay, exposed), 'The pane changed the exposed page beyond its shadow'
+
+    shadow_point = (edge + dip(3), dip(330))
+    before = closed.getpixel(shadow_point)
+    after = overlay.getpixel(shadow_point)
+    if contrast:
+        assert after == before, 'High contrast pane cast a shadow'
+    else:
+        assert sum(after) <= sum(before) - 6, 'Missing shadow beside the pane'
+
+    right = edge - 1
+    inset = dip(16)
+    arc = range(1, dip(6) + 1)
+    border = {'contrast': 255, 'light': 224, 'dark': 66}[theme]
 
     def near_border(x, y, tolerance=8):
-        return max(abs(channel - border) for channel in overlay.getpixel((x, y))) <= tolerance
+        return distance(overlay.getpixel((x, y)), (border,) * 3) <= tolerance
 
-    for name, y, inward in (('top', round(48 * scale), 1), ('bottom', overlay.height - 1, -1)):
-        assert overlay.getpixel((right, y)) == closed.getpixel((right, y)), f'{name} corner covered the page'
+    for name, y, inward in (('top', dip(48), 1), ('bottom', overlay.height - 1, -1)):
+        cutout = overlay.getpixel((right, y))
+        outside = overlay.getpixel((edge, y))
+        assert distance(cutout, outside) <= 5, f'{name} corner covered the page'
         assert near_border(right - inset, y), f'Missing {name} edge beside the corner'
         assert near_border(right, y + inward * inset), f'Missing right edge beside the {name} corner'
-        assert any(near_border(right - dx, y + inward * dy, arc_tolerance)
+        assert any(near_border(right - dx, y + inward * dy, 64 if contrast else 8)
                    for dx in arc for dy in arc), f'Missing {name} curved border'
+
+    # The right end of the TextInput heading sits behind empty pane space.
+    # Blur must remove its sharp edges, but leave a broad change of tone.
+    title = (dip(124), dip(63), dip(184), dip(100))
+    def gradient(frame):
+        x0, y0, x1, y1 = title
+        return max(distance(frame.getpixel((x, y)), frame.getpixel((x + 1, y)))
+                   for x in range(x0, x1) for y in range(y0, y1))
+
+    assert gradient(closed) >= 60, 'The backdrop probe missed the heading'
+    # Suppress one-pixel grain before checking for a sharp heading edge.
+    assert gradient(overlay.filter(ImageFilter.GaussianBlur(1))) <= 4, (
+        'A sharp page heading showed through the pane')
+    near_title = overlay.getpixel((dip(166), dip(75)))
+    blank = overlay.getpixel((dip(280), dip(75)))
+    # A flat section of the pane must show fine grain only in Acrylic mode.
+    x0, x1 = dip(210), dip(280)
+    y0, y1 = dip(240), dip(260)
+    grain = [distance(overlay.getpixel((x, y)), overlay.getpixel((x + 1, y)))
+             for x in range(x0, x1) for y in range(y0, y1)]
+    if contrast or not transparent:
+        expected = 0 if contrast else (249 if theme == 'light' else 44)
+        assert near_title == blank == (expected,) * 3, 'The solid fallback leaked backdrop content'
+        assert max(grain) == 0, 'The solid fallback has Acrylic grain'
+    else:
+        assert sum(delta > 0 for delta in grain) >= len(grain) / 10, (
+            'Acrylic has no visible grain in a flat part of the pane')
+        assert max(grain) <= 5, 'Acrylic grain is too strong'
+        def sample(x, y):
+            samples = [max(overlay.getpixel((sx, sy)))
+                       for sx in range(dip(x - 4), dip(x + 4))
+                       for sy in range(dip(y - 4), dip(y + 4))]
+            return sum(samples) / len(samples)
+
+        background = sample(280, 75)
+        heading = sample(166, 75)
+        if theme == 'light':
+            assert background - heading >= 3, 'The light Acrylic did not sample the page'
+        else:
+            assert 42 <= background <= 50, 'The dark Acrylic tint is incorrect'
+            assert heading - background >= 0.5, 'The dark Acrylic did not sample the page'
+
+
+def check_overlay_colors(closed, overlay, scale):
+    def sample(frame, area):
+        pixels = frame.crop(tuple(round(value * scale) for value in area))
+        return ImageStat.Stat(pixels).mean[:3]
+
+    purple_area = (52, 214, 99, 253)
+    blue_area = (240, 214, 285, 253)
+    r, g, b = sample(closed, purple_area)
+    assert b > r + 15 and r > g + 25, 'Acrylic probe missed the purple carousel preview'
+    r, g, b = sample(closed, blue_area)
+    assert b > g + 20 and g > r + 30, 'Acrylic probe missed the blue carousel card'
+
+    r, g, b = sample(overlay, purple_area)
+    assert b > g + 9 and r > g + 5, f'Acrylic hid the purple carousel preview: {r:.1f}, {g:.1f}, {b:.1f}'
+    r, g, b = sample(overlay, blue_area)
+    assert b > g + 6 and g > r + 8, f'Acrylic hid the blue carousel card: {r:.1f}, {g:.1f}, {b:.1f}'
 
 
 def exercise(probe, contrast_preview):
@@ -399,7 +491,7 @@ def exercise(probe, contrast_preview):
             area = frame.crop((x - 13, y - 13, x + 13, y + 13))
             visible = any(min(pixel) > 96 for pixel in area.get_flattened_data())
             assert visible, f'Caption glyph at {offset} DIP is invisible in the contrast preview'
-    check_docked_content_edge(probe, contrast_preview)
+    check_content_edge(probe, 'contrast' if contrast_preview else 'light')
     group = shown(BASIC_INPUT, 'Button')[0]
     assert group['expanded'] == 'Collapsed'
     check_basic_input_chevron(probe, group)
@@ -496,6 +588,7 @@ def exercise(probe, contrast_preview):
         client_width(width)
         rail()
         assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
+    check_content_edge(probe, theme, pane_width=RAIL_WIDTH)
     save(probe, 'compact-rail')
     click_node(probe, TOGGLE, 'Button')
     pane_width(PANE_WIDTH)
@@ -576,15 +669,15 @@ def exercise(probe, contrast_preview):
     focused(SETTINGS)
     probe.key(0x09)
     focused(TOGGLE)
-    save(probe, 'overlay')
-    check_sidebar_icons(probe, tree(), 'TextInput', contrast_preview)
-    check_sidebar_fill(probe, shown('Show TextInput samples', 'Button')[0],
-                       'contrast' if contrast_preview else 'light')
-    overlay_frame = capture(probe.hwnd, output_size=None)
-    right_of_pane = (round((PANE_WIDTH + 10) * probe.scale), round(64 * probe.scale),
-                     overlay_frame.width - round(20 * probe.scale), overlay_frame.height)
-    assert not differs(closed_frame, overlay_frame, right_of_pane), 'The pane changed the exposed page'
-    check_overlay_corners(closed_frame, overlay_frame, probe.scale, contrast_preview)
+    # Keep the desktop cursor off the sidebar while sampling its resting colors.
+    ox, oy = helpers.client_origin(probe.hwnd)
+    outside = (ox + round(closed_frame.width * 0.77), oy + round(24 * probe.scale))
+    with desktop_hover(probe, outside, outside):
+        save(probe, 'overlay')
+        check_sidebar_icons(probe, tree(), 'TextInput', contrast_preview)
+        check_sidebar_fill(probe, shown('Show TextInput samples', 'Button')[0], theme)
+        overlay_frame = capture(probe.hwnd, output_size=None)
+    check_overlay_material(closed_frame, overlay_frame, probe.scale, theme)
     probe.key(0x1b)
     hidden(PANE)
     focused(TOGGLE)
@@ -696,9 +789,8 @@ def exercise(probe, contrast_preview):
     pane_width(PANE_WIDTH)
     footer_position()
     settings_entry = shown(SETTINGS, 'Button')[0]
-    check_sidebar_fill(probe, settings_entry, theme)
-    save(probe, 'settings-docked')
     check_sidebar_hover(probe, settings_entry, theme, 'settings-hover', selected=True)
+    save(probe, 'settings-docked')
 
     def canvas_is(channel):
         def matches():
@@ -781,11 +873,13 @@ def exercise(probe, contrast_preview):
             assert_native_backdrop('Mica')
             eventually(lambda: all(max(pixel) < 70 for pixel in chrome_pixels()),
                        'Mica chrome did not switch to dark')
+            check_content_edge(probe, 'dark')
             save(probe, 'settings-mica-dark')
             choose_backdrop('Mica', 'Solid')
             eventually(lambda: chrome_pixels() == ((41, 41, 41), (41, 41, 41)),
                        'Solid dark chrome is not opaque')
             canvas_is(31)
+            check_content_edge(probe, 'dark')
             save(probe, 'settings-solid-dark')
             choose_backdrop('Solid', 'Mica')
         settings_entry = shown(SETTINGS, 'Button')[0]
@@ -794,12 +888,55 @@ def exercise(probe, contrast_preview):
         check_sidebar_hover(probe, shown('Show TextInput samples', 'Button')[0],
                             'dark', 'sidebar-hover-dark', selected=False)
         check_sidebar_hover(probe, settings_entry, 'dark', 'settings-hover-dark', selected=True)
+        if supports_material:
+            choose_backdrop('Mica', 'Solid')
+        select('Carousel')
+        resize(probe, 560)
+        client_width(560)
+        hidden(PANE)
+        ox, oy = helpers.client_origin(probe.hwnd)
+        outside = (ox + round(455 * probe.scale), oy + round(24 * probe.scale))
+        with desktop_hover(probe, outside, outside):
+            closed_colors = capture(probe.hwnd, output_size=None)
+        click_node(probe, TOGGLE, 'Button')
+        shown(PANE)
+        with desktop_hover(probe, outside, outside):
+            overlay_colors = capture(probe.hwnd, output_size=None)
+        closed_colors.save(probe.out / 'acrylic-colors-closed.png')
+        overlay_colors.save(probe.out / 'acrylic-colors-open.png')
+        check_overlay_colors(closed_colors, overlay_colors, probe.scale)
+        probe.key(0x1b)
+        hidden(PANE)
+        resize(probe, 1040)
+        client_width(1040)
+        click_node(probe, BACK, 'Button')
+        focused(SETTINGS)
+        if supports_material:
+            choose_backdrop('Solid', 'Mica')
         select('TextInput')
         canvas_is(31)
         assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
         save(probe, 'text-input-dark')
         for button in (BACK, TOGGLE):
             check_chrome_hover(probe, shown(button, 'Button')[0], 'dark')
+        resize(probe, 560)
+        client_width(560)
+        hidden(PANE)
+        dark_closed = capture(probe.hwnd, output_size=None)
+        click_node(probe, TOGGLE, 'Button')
+        shown(PANE)
+        hidden(EDITOR)
+        ox, oy = helpers.client_origin(probe.hwnd)
+        outside = (ox + round(dark_closed.width * 0.77), oy + round(24 * probe.scale))
+        with desktop_hover(probe, outside, outside):
+            save(probe, 'overlay-dark')
+            dark_overlay = capture(probe.hwnd, output_size=None)
+        check_overlay_material(dark_closed, dark_overlay, probe.scale, 'dark')
+        probe.key(0x1b)
+        hidden(PANE)
+        focused(TOGGLE)
+        resize(probe, 1040)
+        client_width(1040)
         click_node(probe, BACK, 'Button')
         focused(SETTINGS)
         click_node(probe, THEME_DARK, 'ComboBox')
