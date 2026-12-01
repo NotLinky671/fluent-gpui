@@ -35,9 +35,74 @@ pub fn fluent_button(
     disabled: impl Into<Prop<bool>>,
     press: impl Fn() + 'static,
 ) -> nsh_base::ButtonElement {
-    use ButtonAppearance::*;
     let palette = FluentTheme::current().palette;
     let disabled = disabled.into();
+    let ink = if appearance == ButtonAppearance::Primary {
+        palette.action_text
+    } else {
+        palette.ink
+    };
+    button_shell(palette, appearance, disabled, label.into(), press)
+        .min_w(px(96.0))
+        .min_h(px(32.0))
+        .px_3()
+        .child(
+            text(label)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(14.0))
+                .text_color(move || {
+                    if disabled.get() {
+                        palette.disabled_text
+                    } else {
+                        ink
+                    }
+                })
+                .accessibility_elements_hidden(true),
+        )
+}
+
+/// A button whose content is any element — an icon, a picture, a row of text —
+/// with an accessible name of its own. Native NSH owns pointer and keyboard
+/// activation, exactly as for [`fluent_button`], and the look and the states
+/// are the same.
+///
+/// The content owns its size and its padding: the shell leaves both to the
+/// caller (a graphic button sets `size`, a long-text button `max_w` or
+/// `w_full` and `px_*`), so the same call serves a 50 DIP icon tile and a
+/// stretched sentence. It keeps a 32 DIP minimum height, the default Fluent
+/// button height.
+///
+/// The accessible name may be reactive, so a disclosure trigger can carry the
+/// state it opens (`NSH 0.7.2`'s button has no `expanded` state of its own).
+pub fn fluent_button_with(
+    accessibility_label: Prop<Option<SharedString>>,
+    appearance: ButtonAppearance,
+    disabled: impl Into<Prop<bool>>,
+    press: impl Fn() + 'static,
+    content: impl IntoElement,
+) -> nsh_base::ButtonElement {
+    let palette = FluentTheme::current().palette;
+    button_shell(
+        palette,
+        appearance,
+        disabled.into(),
+        accessibility_label,
+        press,
+    )
+    .min_h(px(32.0))
+    .child(content)
+}
+
+/// The look and the behavior both round button entries share. The content
+/// belongs to the caller.
+fn button_shell(
+    palette: Palette,
+    appearance: ButtonAppearance,
+    disabled: Prop<bool>,
+    accessibility_label: Prop<Option<SharedString>>,
+    press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    use ButtonAppearance::*;
     let primary = appearance == Primary;
     let filled = matches!(appearance, Primary | Secondary);
     let outlined = matches!(appearance, Secondary | Outline);
@@ -71,16 +136,20 @@ pub fn fluent_button(
 
     nsh_base::button()
         .disabled(disabled)
-        .accessibility_label(label)
-        .min_w(px(96.0))
-        .min_h(px(32.0))
-        .px_3()
+        .accessibility_label(accessibility_label)
         .items_center()
         .justify_center()
         .rounded(px(4.0))
         .border_1()
         .border_color(stroke)
         .bg(resting)
+        .text_color(move || {
+            if disabled.get() {
+                palette.disabled_text
+            } else {
+                ink
+            }
+        })
         .hover(move |style| {
             let style = style.bg(hover);
             if palette.high_contrast {
@@ -112,19 +181,6 @@ pub fn fluent_button(
                 })
         })
         .on_press(press)
-        .child(
-            text(label)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(14.0))
-                .text_color(move || {
-                    if disabled.get() {
-                        palette.disabled_text
-                    } else {
-                        ink
-                    }
-                })
-                .accessibility_elements_hidden(true),
-        )
 }
 
 /// A checkbox's controlled value. Activating a mixed box requests Checked.

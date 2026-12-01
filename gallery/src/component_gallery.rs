@@ -124,6 +124,10 @@ fn sample_cards(page: Signal<Page>, p: Palette, dialog_trigger: View) -> View {
             p,
             feedback_form(p),
         )))
+        .child(crate::gallery_button::button_page(
+            move || page.get() == Button,
+            p,
+        ))
 }
 
 fn description(label: &'static str, p: Palette) -> impl IntoElement {
@@ -157,7 +161,9 @@ fn demo(
     let heading_hidden = move || active_page.get() != Page::Overview;
     view()
         .flex_1()
-        .min_w(px(320.0))
+        // Two cards still share a row in a 720 DIP pane once the page takes
+        // the same 36 DIP inset as its heading: 2 * 300 + 16 gap < 648.
+        .min_w(px(300.0))
         .gap_3()
         .p_4()
         .rounded(px(8.0))

@@ -64,7 +64,9 @@ def client_point(probe, name, role=None):
 def show_samples(probe):
     w, h = helpers.client_size(probe.hwnd)
     ox, oy = helpers.client_origin(probe.hwnd)
-    x, y = w // 2, h // 2
+    # Wheel in the scrollbar column: cards and the carousel sit under most of
+    # the page body and consume the wheel for themselves.
+    x, y = int(w * 0.985), h // 2
     post(probe.hwnd, 0x0200, 0, x | (y << 16))  # Establish the wheel target.
     where = ((ox + x) & 0xffff) | (((oy + y) & 0xffff) << 16)
     def visible():
@@ -75,11 +77,13 @@ def show_samples(probe):
     def scroll_until_visible():
         if visible():
             return True
-        post(probe.hwnd, 0x020a, (-120 & 0xffff) << 16, where)
+        # Each poll costs a UIA tree walk, so scroll a few lines per check.
+        for _ in range(3):
+            post(probe.hwnd, 0x020a, (-120 & 0xffff) << 16, where)
         return False
 
     try:
-        eventually(scroll_until_visible, 'Scrolled samples did not become visible')
+        eventually(scroll_until_visible, 'Scrolled samples did not become visible', 20)
     except AssertionError:
         save(probe, 'scroll-failure')
         raise

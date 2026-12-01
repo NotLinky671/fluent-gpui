@@ -123,6 +123,8 @@ pub(super) fn gallery_shell(
             if destination == Page::Icons {
                 icon_heading.focus();
             } else if destination == Page::Button {
+                // The page is long: open it at its heading.
+                scroll_area.scroll_to_offset(px(0.0), false);
                 button_heading.focus();
             } else {
                 scroll_area.scroll_to_offset(px(0.0), false);
@@ -180,13 +182,17 @@ pub(super) fn gallery_shell(
     options.back = Some(back);
 
     let icons_active = move || page.get() == Page::Icons;
-    let button_hidden = move || page.get() != Page::Button;
+    let on_button_page = move || page.get() == Page::Button;
+    let button_hidden = move || !on_button_page();
     let narrow_item_page = || window().width < px(ITEM_PAGE_WIDE_WIDTH);
-    let samples_hidden = move || icons_active() || !button_hidden();
+    // Icons takes the whole pane; every other page scrolls inside it.
+    let samples_hidden = move || icons_active();
     let content = view()
         .size_full()
         .child(icon_browser(icon_heading, icons_active, p))
         .child(
+            // The heading keeps the page inset; the samples below line up with
+            // it rather than the other way round.
             view()
                 .flex_none()
                 .px(move || {
@@ -217,35 +223,65 @@ pub(super) fn gallery_shell(
                 ),
         )
         .child(
-            scroll()
-                .element_ref(&scroll_area)
-                .size_full()
+            // The Button page's heading sits above the samples, so the samples
+            // get a positioned box of their own under it: a native scroll view
+            // fills its containing block, and it must not reach up behind the
+            // heading.
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .relative()
                 .style_when(samples_hidden, |style| style.hidden().invisible())
                 .accessibility_elements_hidden(samples_hidden)
                 .child(
-                    view()
-                        .w_full()
-                        .max_w(px(1040.0))
-                        .self_center()
-                        .p_6()
-                        .gap_4()
-                        .child(
-                            view().gap_1().pb_2().child(
-                                text(move || match page.get() {
-                                    Page::Overview => TITLE,
-                                    page => page.name(),
-                                })
-                                .element_ref(&heading)
-                                .focusable(true)
-                                .role(AccessibilityRole::Header)
-                                .accessibility_level(1_u32)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(32.0))
-                                .text_color(p.ink),
-                            ),
-                        )
-                        .child(samples(page))
-                        .child(settings_page(page, appearance, backdrop, theme)),
+                    scroll().element_ref(&scroll_area).size_full().child(
+                        view()
+                            .w_full()
+                            // The same inset as the heading above, so the page
+                            // body starts on the heading's edge and fills the
+                            // pane rather than leaving a column to itself.
+                            .px(move || {
+                                if narrow_item_page() {
+                                    px(16.0)
+                                } else {
+                                    px(36.0)
+                                }
+                            })
+                            .pt(move || {
+                                if narrow_item_page() {
+                                    px(12.0)
+                                } else {
+                                    px(24.0)
+                                }
+                            })
+                            .pb(px(24.0))
+                            .gap_4()
+                            .child(
+                                view()
+                                    .gap_1()
+                                    .pb_2()
+                                    // The Button page carries its own heading above
+                                    // the scroll area, so this one stays out of the
+                                    // way (and out of the accessibility tree).
+                                    .style_when(on_button_page, |style| style.hidden().invisible())
+                                    .accessibility_elements_hidden(on_button_page)
+                                    .child(
+                                        text(move || match page.get() {
+                                            Page::Overview => TITLE,
+                                            page => page.name(),
+                                        })
+                                        .element_ref(&heading)
+                                        .focusable(true)
+                                        .role(AccessibilityRole::Header)
+                                        .accessibility_level(1_u32)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_size(px(32.0))
+                                        .text_color(p.ink),
+                                    ),
+                            )
+                            .child(samples(page))
+                            .child(settings_page(page, appearance, backdrop, theme)),
+                    ),
                 ),
         );
     navigation_view(options, content, select)

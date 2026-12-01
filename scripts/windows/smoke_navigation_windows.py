@@ -310,20 +310,28 @@ def exercise(probe, contrast_preview):
         click_node(probe, f'Show {page} samples', 'Button')
         focused('Fluent NSH Gallery' if page == 'Overview' else page)
 
-    def check_button_header(pane_inset, left_margin, top_margin):
+    def check_button_header(pane_inset, top_margin):
         def bounds():
             title = next((node for node in named(tree(), 'Button') if node['focused']), None)
-            return title and title['bounds']
+            body = next(
+                (node for node in tree() if node['name'].startswith('A button starts an action')),
+                None,
+            )
+            return title and body and (title['bounds'], body['bounds'])
 
-        left, top, _, _ = eventually(bounds, 'Button heading did not receive focus')
+        (left, top, _, _), (body_left, _, _, _) = eventually(
+            bounds, 'Button heading did not receive focus')
         ox, oy = helpers.client_origin(probe.hwnd)
         # The docked and rail layouts add a 1 DIP content border.
         border = 1 if pane_inset else 0
         x = (left - ox) / probe.scale - pane_inset - border
+        body_x = (body_left - ox) / probe.scale - pane_inset - border
         y = (top - oy) / probe.scale - 48 - border
         pixel = 1 / probe.scale
-        assert abs(x - left_margin) <= pixel and abs(y - top_margin) <= pixel, (
-            f'Button heading inset is ({x:.1f}, {y:.1f}) DIP, expected ({left_margin}, {top_margin}) DIP')
+        assert abs(x - body_x) <= pixel, (
+            f'Button heading starts at {x:.1f} DIP but its body starts at {body_x:.1f} DIP')
+        assert abs(y - top_margin) <= pixel, (
+            f'Button heading top inset is {y:.1f} DIP, expected {top_margin} DIP')
 
     def footer_position():
         button = shown(SETTINGS, 'Button')[0]
@@ -423,7 +431,7 @@ def exercise(probe, contrast_preview):
     check_sidebar_hover(probe, overview, theme, 'sidebar-selected-hover', selected=True)
 
     click(probe.hwnd, *sidebar_icon_point(probe, 'Button', nodes))
-    check_button_header(PANE_WIDTH, 36, 24)
+    check_button_header(PANE_WIDTH, 24)
     hidden('Primary')
     hidden('Actions and visual emphasis')
     shown(BACK, 'Button')
@@ -509,12 +517,12 @@ def exercise(probe, contrast_preview):
     probe.key(0x0d)
     hidden('Primary')
     rail()
-    check_button_header(RAIL_WIDTH, 36, 24)
+    check_button_header(RAIL_WIDTH, 24)
     save(probe, 'button-compact')
     resize(probe, 640)
     client_width(640)
     hidden(PANE)
-    check_button_header(0, 16, 12)
+    check_button_header(0, 12)
     save(probe, 'button-narrow')
     resize(probe, 641)
     client_width(641)

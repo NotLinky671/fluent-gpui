@@ -231,3 +231,17 @@ Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。工作区格式检
 对照早期实现时，重建已聚焦的 RichEdit 在绘制期间触发 `RefCell already borrowed`。保留编辑器但省略显式恢复选区时，切换遮罩后光标落到末尾。Dialog 省略触发器焦点恢复时，在退出后的 UIA 断言失败。
 
 原型的 NSH 模态窗口在退出动画结束时卸载，期间仍隔离背景输入。Carousel 的 UIA `Group` 在 Windows 报告 `IsKeyboardFocusable=false`，其实际键盘焦点及方向键路径已通过原生探针验证。运行中切换动画偏好、使用其他系统对比度主题及其他屏幕阅读器尚待复验。深色、其他 DPI、粘贴、只读及禁用交互也没有进行原生验证。
+
+## Button 专页
+
+以 `d1f9791` 加本轮未提交改动为基准。Basic input → Button 由只含标题改为 WinUI Gallery 的四组示例：文字按钮（配 Disable button 复选框与点击结果）、图形按钮（50 DIP 图画、独立可访问名称）、内置样式（Primary 与 Subtle 并排）、长文本换行（整宽一组、240 DIP 上限一组）。每组有 Source code 折叠区与 Copy；折叠触发器用可访问名称表达展开状态，收起后片段整支退出树与 Tab 顺序。
+
+库层新增 `fluent_button_with(accessibility_label, appearance, disabled, press, content)`：任意子元素、显式可访问名称、与其他入口共享外观与 NSH 按钮行为（指针、键盘、焦点、禁用）。`fluent_button` 的签名、96 × 32 DIP 默认尺寸与调用方行为不变。外壳把前景色交给内容继承（`text_color` 与 SVG 的 `currentColor`），图形按钮因此随默认、强调、弱化外观换色。
+
+页面骨架与 WinUI Gallery 对齐：32 DIP 的页标题留在 `36 / 16` DIP 的水平内边距上（不动标题），滚动区内容改用同一内边距并填满面板（去掉原来 1040 DIP 的上限与居中），所以标题、说明与卡片左缘同一条线，右侧不再留一列空白。卡片的最小宽度从 320 降到 300 DIP：1040 DIP 宽的窗口里面板只剩 720 DIP，内容扣掉两侧 36 DIP 后是 648 DIP，`2 × 320 + 16` 放不下两列，Overview 会塌成单列、`Reminders` 掉到视口外；`2 × 300 + 16 = 616` 仍能并排。这一条是被既有探针抓到的回归（`smoke_controls_windows.py` 报 `'Reminders' did not report {'toggle': 'Off'}`），改小后该探针恢复通过。导航探针的 `check_button_header` 也从写死的左边距改为断言标题左缘等于正文首段左缘（容差 1 物理像素），三种面板宽度都通过。
+
+Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[Button 探针](../scripts/windows/smoke_button_windows.py)普通模式通过：文字按钮激活后显示计数，勾选禁用后 UIA 报 `enabled = False` 且点击不再改写结果，取消后计数继续；图形按钮只有一个 UIA 节点（名称 `Graphic button example`，角色 Button），点击与空格都能激活；折叠触发器在 `…, collapsed` 与 `…, expanded` 之间切换，展开时片段文本进入 UIA 树、收起后消失；Copy 写入剪贴板的内容含 `fluent_button(`、`ButtonAppearance::Secondary`，切换禁用后同一操作写出 `true`；样式组的输出随激活更新；离开再返回后计数保留、标题重新获得焦点；560 DIP 宽窗仍可激活。深色主题下页面底色、卡片、代码块与按钮均可读。高对比度预览模式另跑一次，黑底白字、白描边与黄色焦点标记正常。
+
+同一探针在 d1f9791 的独立 worktree 构建（Button 页只有标题）上运行，停在 'No clicks yet' did not appear，说明断言确实依赖本轮的新内容。
+
+边界：NSH 0.7.2 的按钮不发布 `expanded` 状态（UIA 里该字段为 `None`），展开状态只能由触发器名称表达；剪贴板比对读 `CF_UNICODETEXT`；真实系统高对比度主题、讲述人、其他 DPI、macOS 未复验。截图保存在本地 `target/windows-button-smoke/` 与 `target/windows-button-contrast/`。

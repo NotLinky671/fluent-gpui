@@ -2,6 +2,7 @@
 
 mod component_gallery;
 mod form_demo;
+mod gallery_button;
 mod gallery_icons;
 mod gallery_navigation;
 mod gallery_samples;
