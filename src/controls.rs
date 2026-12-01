@@ -48,7 +48,9 @@ pub fn fluent_button(
         .px_3()
         .child(
             text(label)
-                .font_weight(FontWeight::SEMIBOLD)
+                // WinUI's Button style sets FontWeight="Normal" (with
+                // ControlContentThemeFontSize, 14 DIP) for every appearance.
+                .font_weight(FontWeight::NORMAL)
                 .text_size(px(14.0))
                 .text_color(move || {
                     if disabled.get() {
@@ -113,7 +115,36 @@ fn button_shell(
     } else {
         CLEAR
     };
-    let stroke = if outlined { palette.border } else { CLEAR };
+    // WinUI paints the border as a vertical gradient over a three-pixel band:
+    // `ControlStrokeColorSecondary` (16% black in the light theme) inside the
+    // band, `ControlStrokeColorDefault` (6%) everywhere else. The light theme
+    // dictionary flips that brush with `ScaleTransform ScaleY="-1"`, so in the
+    // light theme the band lands on the bottom edge; the dark dictionary leaves
+    // it alone, so there it stays on top. The accent brush carries the flip in
+    // both dictionaries, so an accent button always has its 40% edge below.
+    // NSH borders take one colour per side, so the strong end gets its own side
+    // and the other three take the soft end; the three-pixel fade is not drawn.
+    let soft = if palette.high_contrast {
+        if outlined { palette.ink } else { CLEAR }
+    } else {
+        match appearance {
+            Primary => palette.accent_edge,
+            Secondary => palette.control_edge,
+            Outline => palette.border,
+            Subtle | Transparent => CLEAR,
+        }
+    };
+    let elevated = !palette.high_contrast && matches!(appearance, Primary | Secondary);
+    // Light first: the standard button has the soft end up and the strong end
+    // down, the accent one keeps its strong end down either way.
+    let (top_edge, bottom_edge) = if primary {
+        (palette.accent_edge, palette.accent_edge_strong)
+    } else if elevated {
+        (palette.control_edge, palette.control_edge_strong)
+    } else {
+        (soft, soft)
+    };
+    let flipped = elevated && !primary;
     let hover = if primary {
         palette.action_hover
     } else if appearance == Transparent {
@@ -134,14 +165,14 @@ fn button_shell(
         palette.ink
     };
 
-    nsh_base::button()
+    let mut shell = nsh_base::button()
         .disabled(disabled)
         .accessibility_label(accessibility_label)
         .items_center()
         .justify_center()
         .rounded(px(4.0))
         .border_1()
-        .border_color(stroke)
+        .border_color(soft)
         .bg(resting)
         .text_color(move || {
             if disabled.get() {
@@ -162,25 +193,66 @@ fn button_shell(
             let style = style.bg(pressed);
             if palette.high_contrast {
                 style.border_color(palette.focus)
+            } else if primary {
+                // The accent border is transparent while pressed, so the strong
+                // bottom line goes with it.
+                style.border_color(CLEAR)
+            } else if elevated {
+                // Pressing collapses the gradient: every side takes the soft end.
+                style.border_t_color(soft).border_b_color(soft)
             } else {
                 style
             }
         })
         .focus_visible(move |style| focus(style, palette))
         .disabled_style(move |style| {
-            style
+            let style = style
                 .bg(if filled {
                     palette.disabled_surface
                 } else {
                     CLEAR
                 })
-                .border_color(if outlined || palette.high_contrast {
+                .border_color(if primary {
+                    CLEAR
+                } else if palette.high_contrast {
+                    if outlined { palette.ink } else { CLEAR }
+                } else if appearance == Secondary {
+                    // A disabled standard button falls back to the solid 6% edge.
+                    palette.control_edge
+                } else if appearance == Outline {
                     palette.disabled_text
                 } else {
                     CLEAR
-                })
+                });
+            if primary {
+                style.border_color(CLEAR)
+            } else {
+                style
+            }
         })
-        .on_press(press)
+        .on_press(press);
+    if elevated {
+        let disabled_edges = disabled;
+        shell = shell
+            .border_t_color(move || if disabled.get() { soft } else { top_edge })
+            .border_b_color(move || if disabled.get() { soft } else { bottom_edge });
+        if flipped {
+            // The dark dictionary leaves the gradient unflipped, so the band
+            // climbs back to the top there.
+            shell = shell.dark(move |style| {
+                style
+                    .border_t_color(move || {
+                        if disabled_edges.get() {
+                            soft
+                        } else {
+                            bottom_edge
+                        }
+                    })
+                    .border_b_color(move || if disabled_edges.get() { soft } else { top_edge })
+            });
+        }
+    }
+    shell
 }
 
 /// A checkbox's controlled value. Activating a mixed box requests Checked.

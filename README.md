@@ -18,7 +18,7 @@ The [Gallery](gallery/src/component_gallery.rs) includes Button, Checkbox, Radio
 
 At a client width of 1008 DIP or more, the 320 DIP sidebar docks and can collapse to a 48 DIP icon rail. From 641 DIP to just under 1008 DIP, the rail is the default and the full sidebar opens over the page. Below 641 DIP, the toggle opens the overlay from a fully hidden sidebar. Expand **Controls → Basic input** to open **Button**, which shows the WinUI Gallery examples: a text button with a disable option, a graphic button, the built-in styles, and long text that wraps, each with an expandable Rust snippet and a Copy action. Press Ctrl+K to focus search and Enter to open the first result. **Settings** opens from the bottom of the sidebar. The Gallery remembers navigation and sample values during the session.
 
-**App theme** switches between Light and Dark. **Window backdrop** offers Mica, Mica Alt, Desktop Acrylic and Solid on Windows 11 22H2 or later. Earlier Windows versions and high-contrast mode use a solid surface. On macOS the choices are System material and Solid, with a solid fallback while Reduce Transparency is enabled. Settings apply to the current session.
+**App theme** switches between Light and Dark. **Window backdrop** offers Mica, Mica Alt, Desktop Acrylic and Solid on Windows 11 22H2 or later. Earlier Windows versions and high-contrast mode use a solid surface. On macOS the choices are System material and Solid, with a solid fallback while Reduce Transparency is enabled. The content area shows that material through WinUI's `LayerFillColorDefault` layer (50 % white in Light, 30 % `#3A3A3A` in Dark), under an 8 DIP top-left corner and a 1 DIP `CardStrokeColorDefault` edge; high-contrast mode fills it solid and drops the edge. Settings apply to the current session.
 
 ## Public APIs
 
@@ -26,7 +26,7 @@ At a client width of 1008 DIP or more, the 320 DIP sidebar docks and can collaps
 
 [FluentTheme](src/theme.rs) binds the app’s color scheme and provides accessible colors. [The window API](src/window.rs) launches the native backend, creates themed windows, and supplies caption layout and system backdrop controls. The [Gallery settings page](gallery/src/gallery_settings.rs) uses these public APIs for theme and material selection.
 
-[Controls](src/controls.rs) provides the Fluent button, checkbox, radio group and switch. `fluent_button` is the text entry (96 × 32 DIP by default); `fluent_button_with` takes any content and an accessible name of its own, and shares the appearance, the states and the native button behaviour.
+[Controls](src/controls.rs) provides the Fluent button, checkbox, radio group and switch. `fluent_button` is the text entry (96 × 32 DIP by default); `fluent_button_with` takes any content and an accessible name of its own, and shares the appearance, the states and the native button behaviour. Borders follow WinUI's elevation stroke: a standard button carries the stronger edge at the bottom in the light theme and at the top in the dark one, while an accent button keeps it at the bottom in both.
 
 ## Design sources
 

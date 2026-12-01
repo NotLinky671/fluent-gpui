@@ -169,6 +169,11 @@ pub struct NavigationViewOptions<K: 'static> {
     pub selected: Prop<Option<K>>,
     pub search: Option<NavigationSearch>,
     pub back: Option<NavigationBack>,
+    /// Painted behind the page. `None` keeps the opaque [Palette::canvas].
+    /// [Palette::content_layer] is WinUI's translucent layer, which lets the
+    /// window backdrop show through. High contrast always paints an opaque
+    /// surface, as WinUI's contrast dictionary does.
+    pub content_background: Option<AdaptiveColor>,
 }
 
 impl<K: Copy + Eq + 'static> NavigationViewOptions<K> {
@@ -186,6 +191,7 @@ impl<K: Copy + Eq + 'static> NavigationViewOptions<K> {
             selected: selected.into(),
             search: None,
             back: None,
+            content_background: None,
         }
     }
 }
@@ -339,6 +345,17 @@ pub fn navigation_view<K: Copy + Eq + 'static>(
         on_select,
         palette: p,
     };
+    let content_background = if p.high_contrast {
+        p.canvas
+    } else {
+        options.content_background.unwrap_or(p.canvas)
+    };
+    // WinUI leaves the content grid's border transparent in high contrast.
+    let content_edge = if p.high_contrast {
+        AdaptiveColor::TRANSPARENT
+    } else {
+        p.card_edge
+    };
     view().flex_1().min_h(px(0.0)).child(title_bar).child(
         view()
             .relative()
@@ -348,7 +365,7 @@ pub fn navigation_view<K: Copy + Eq + 'static>(
             .child(
                 view()
                     .size_full()
-                    .bg(p.canvas)
+                    .bg(content_background)
                     .style_when(
                         move || nav.content_inset() > px(0.0),
                         move |style| {
@@ -356,7 +373,7 @@ pub fn navigation_view<K: Copy + Eq + 'static>(
                                 .rounded_tl(px(8.0))
                                 .border_t_1()
                                 .border_l_1()
-                                .border_color(p.section_border)
+                                .border_color(content_edge)
                         },
                     )
                     .style_when(

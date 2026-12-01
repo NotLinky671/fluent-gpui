@@ -245,3 +245,39 @@ Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[Button 探针](..
 同一探针在 d1f9791 的独立 worktree 构建（Button 页只有标题）上运行，停在 'No clicks yet' did not appear，说明断言确实依赖本轮的新内容。
 
 边界：NSH 0.7.2 的按钮不发布 `expanded` 状态（UIA 里该字段为 `None`），展开状态只能由触发器名称表达；剪贴板比对读 `CF_UNICODETEXT`；真实系统高对比度主题、讲述人、其他 DPI、macOS 未复验。截图保存在本地 `target/windows-button-smoke/` 与 `target/windows-button-contrast/`。
+## 按钮边框
+
+对照 WinUI 3 Gallery 的按钮截图核对官方源码：`Button_themeresources.xaml` 的 `ButtonBorderBrush` 指向 `ControlElevationBorderBrush`，`AccentButtonBorderBrush` 指向 `AccentControlElevationBorderBrush`，两者都定义在 `Common_themeresources_any.xaml`：
+
+- 形状：`LinearGradientBrush`，`MappingMode="Absolute"`、`StartPoint="0,0"`、`EndPoint="0,3"`，因此只有控件顶部（或翻转后的底部）三个像素处于渐变里；`0.33` 处是 `ControlStrokeColorSecondary`，`1.0` 处是 `ControlStrokeColorDefault`。
+- 翻转：**浅色字典**的 `ControlElevationBorderBrush`（第 382 行）带 `RelativeTransform` 的 `ScaleTransform ScaleY="-1" CenterY="0.5"`，深色字典的同一笔刷（第 186 行）**不带**。`AccentControlElevationBorderBrush` 两套字典都带翻转（第 198、397 行）。高对比度字典把两者都换成 `SystemColorWindowTextColor` 的纯色（第 506、508 行）。
+- 于是：浅色默认按钮的强边在**底**（16.1% 黑），顶边与两侧是 6%；深色默认按钮的强边在**顶**（9.4% 白），底边与两侧是 7.1%；强调按钮两种主题的强边都在**底**（浅色 40% 黑、深色 13.7% 黑），其余三边 7.8% 白。
+- 浅色 token：`#29000000`（16.1%）、`#0F000000`（5.9%）；强调 `#66000000`（40%）、`#14FFFFFF`（7.8%）。深色：`#18FFFFFF`（9.4%）、`#12FFFFFF`（7.1%）；强调 `#23000000`（13.7%）、`#14FFFFFF`（7.8%）。按下与禁用时普通按钮退成纯色柔端，强调按钮的边框为透明。
+
+第一版实现把强边固定在顶部，相当于把深色字典的行为套到了浅色上——这是看图时被指出"加反了"的地方。现在按字典分开：`Palette` 新增 `control_edge`、`control_edge_strong`、`accent_edge`、`accent_edge_strong`（`src/theme.rs`），`src/controls.rs` 先用浅色字典的顺序铺顶底，再用 `dark(|style| ...)` 变体把两者对调；NSH 的边框只能逐边单色，所以强端独占一条边，三像素的过渡没有画。
+
+[Button 探针](../scripts/windows/smoke_button_windows.py)在 150% DPI 下读客户区像素核对合成结果：浅色 Standard button 顶边 `(240, 240, 240)` = 5.9% 黑叠在 `#FFFFFF` 上、底边 `(214, 214, 214)` = 16.1%；Primary 顶边 `(34, 120, 194)` = 7.8% 白、底边 `(9, 65, 113)` = 40% 黑。深色 Standard 顶边 `(61, 61, 61)` = 9.4% 白叠在 `(41, 41, 41)` 上、底边 `(56, 56, 56)` = 7.1%；Primary 底边 `(15, 81, 141)` = 13.7% 黑叠在 `(17, 94, 163)` 上。高对比度预览下边缘为白色墨色、与黑色填充相差 200 以上。这些断言都写进了探针：普通模式、`--contrast-preview`、`smoke_controls_windows.py` 全部通过。
+
+边界：我们只复刻"一条强边 + 三条柔边"，没有那三个像素的竖直渐变，所以 100% DPI 下强边是一行而不是三行由深到浅；Fluent 2 Web 的按钮本来就是四边同色（`colorNeutralStroke1`），改完后不再与 Web 一致，这是向 WinUI 靠拢的有意取舍。真实系统高对比度主题、其他 DPI 与 100% 缩放未复验。
+
+## 按钮字重
+
+WinUI 的 `Button_themeresources.xaml` 给 Button 样式设的是 `FontWeight="Normal"`、`FontSize="{ThemeResource ControlContentThemeFontSize}"`（14 DIP）与 `FontFamily="{ThemeResource ContentControlThemeFontFamily}"`，五种外观都不改字重。我们的文字入口原来用 `FontWeight::SEMIBOLD`（600），所以标签偏粗、按钮也随之略宽；图形与其他内容入口本来不吃这个字重，两个入口因此也不一致。
+
+改为 `FontWeight::NORMAL`（400），字号仍是 14 DIP。150% DPI 下量 Standard button：半粗时按钮宽 214 物理像素（143 DIP）、内部 1071 个暗像素；改成常规后宽 205（137 DIP）、738 个暗像素。探针新增 `label_ink()`，裁掉边框后统计暗像素并断言 `600 < ink < 900`，这样再有人把字重调粗就会红。
+
+## 内容区材质
+
+对照 WinUI 3 的 `controls/dev/NavigationView/NavigationView_themeresources.xaml`：内容区不是一种独立材质，而是在窗口材质上叠一层半透明的层。
+
+- 键：`NavigationViewContentBackground` = `LayerFillColorDefaultBrush`（浅色、深色字典第 8、74 行）；左栏是 `NavigationViewDefaultPaneBackground` = `AcrylicInAppFillColorDefaultBrush`（in-app 亚克力），展开时换成 `SolidBackgroundFillColorTransparent`（透明）；高对比度字典把内容区换成 `SystemColorWindowColor` 实色。
+- 值：`LayerFillColorDefault` 浅色 `#80FFFFFF`（50% 白）、深色 `#4C3A3A3A`（30% 的 `#3A3A3A`）；描边 `CardStrokeColorDefault` 浅色 `#0F000000`（6%）、深色 `#19000000`（10%）。
+- 几何：`NavigationViewContentGridBorderThickness` = `1,1,0,0`、`NavigationViewContentGridCornerRadius` = `8,0,0,0`，高对比度字典的描边是 `SystemControlTransparentBrush`。
+
+改法：`Palette` 新增 `content_layer` 与 `card_edge`（`src/theme.rs`），高对比度分别取 `surface` 与 `ink`；`NavigationViewOptions` 新增 `content_background: Option<AdaptiveColor>`（`None` 仍用不透明的 `Palette::canvas`），`src/navigation_view.rs` 在高对比度下强制 `canvas` 并把描边改成透明；Gallery 通过 `gallery/src/gallery_navigation.rs` 传 `Some(p.content_layer)`。原来的内容区是 `.bg(p.canvas)` 加 1 DIP 的 `section_border`，圆角与描边的方向已经和 WinUI 一致，缺的是半透明层与更弱的描边。
+
+像素核对（1560 × 1035 客户区、150% DPI）：内容区 `(247, 250, 252)`，正好是 50% 白叠在 Mica 的 `(238, 244, 249)` 上（`0.5 × 238 + 127.5 = 246.5`、`0.5 × 249 + 127.5 = 252`）；内容区顶边第 72 行 `(232, 235, 237)` 是内容色的 0.94 倍（6% 黑），半覆盖的第 73 行 `(240, 243, 245)`；左边在 `x = 480` 物理像素（320 DIP × 1.5）出现同样的描边。截图 `target/layer-check.png`，左上加倍后的圆角 `target/layer-corner.png`。
+
+探针随之调整（`scripts/windows/smoke_navigation_windows.py`）：`check_docked_content_edge` 不再写死 `(224, 224, 224)`，改为在内容区内部取样、按 `0.94 × 内容` 逐通道推导描边，并断言内容层相对 backdrop 至少差 2；`canvas_is` 同时接受不透明画布与"层叠在 backdrop 上"的结果；`check_sidebar_fill` 的基准点从行右侧外改到行的左侧外边，深色容差放宽到 6——深色 Mica 偏蓝，同一行的底色与旁边的面板会差到 5 个色阶。导航探针、Button 探针、controls 探针与 unified 探针均通过。
+
+边界：左栏仍是透明而非 in-app 亚克力（模糊窗口内容没有实现）；层只有在窗口材质不是 Solid 时才看得出来；深色 Mica 的蓝色偏移让像素断言只能给 6 个色阶的容差；100% DPI、真实系统高对比度与 macOS 未复验。

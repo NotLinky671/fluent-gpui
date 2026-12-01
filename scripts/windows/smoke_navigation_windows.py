@@ -144,11 +144,13 @@ def check_sidebar_fill(probe, entry, theme, *, selected=True, hovered=False):
     y = round(top - oy + height / 2)
     inset = 24 if entry['name'] == BASIC_INPUT else 16
     inside = right - round(inset * probe.scale)
-    outside = right + round(3 * probe.scale)
+    # Sample the pane left of the row, at the same height: the row fills its own
+    # bounds, so the pill's base is only visible outside them.
+    backdrop_x = left - ox - round(4 * probe.scale)
 
     def matches():
         frame = capture(probe.hwnd, output_size=None)
-        backdrop = frame.getpixel((outside, y))
+        backdrop = frame.getpixel((backdrop_x, y))
         if not (selected or hovered):
             expected = backdrop
         elif theme == 'contrast':
@@ -161,7 +163,11 @@ def check_sidebar_fill(probe, entry, theme, *, selected=True, hovered=False):
                              for channel in backdrop)
         # A hovered row should have the same fill at its edge and in its interior.
         samples = (inside, right - 1) if hovered else (inside,)
-        return all(abs(a - b) <= 2 for x in samples
+        # The dark Mica backdrop is blue-leaning, and the tint under a row drifts
+        # by up to five levels from the pane beside it; the fill itself is still
+        # 10-15 levels, so a wider band keeps the check meaningful.
+        tolerance = 6 if theme == 'dark' else 2
+        return all(abs(a - b) <= tolerance for x in samples
                    for a, b in zip(frame.getpixel((x, y)), expected))
 
     eventually(matches, f'{entry["name"]} fill differs in {theme} '
@@ -255,17 +261,21 @@ def check_sidebar_hover(probe, entry, theme, stage, *, selected):
 def check_docked_content_edge(probe, contrast_preview):
     frame = capture(probe.hwnd, output_size=None)
     x, y = (round(value * probe.scale) for value in (PANE_WIDTH, 48))
-    border = (255, 255, 255) if contrast_preview else (224, 224, 224)
+    inset = round(16 * probe.scale)
+    backdrop = frame.getpixel((x - 1, y))
+    content = frame.getpixel((x + inset, y + inset))
+    # WinUI draws `CardStrokeColorDefault` over the content layer: 6% black in
+    # the light theme, and nothing at all under high contrast.
+    border = backdrop if contrast_preview else tuple(round(0.94 * channel) for channel in content)
 
     def near_border(px, py, tolerance=8):
         return max(abs(actual - expected) for actual, expected in
                    zip(frame.getpixel((px, py)), border)) <= tolerance
 
-    inset = round(16 * probe.scale)
+    assert max(abs(a - b) for a, b in zip(content, backdrop)) > 2, 'The content layer is invisible'
     assert near_border(x + inset, y), 'Missing top edge after the rounded corner'
     for row in (y + inset, frame.height - inset):
         assert near_border(x, row), 'Missing vertical divider beside the docked navigation'
-    backdrop = frame.getpixel((x - 1, y))
     corner = frame.getpixel((x, y))
     assert max(abs(a - b) for a, b in zip(corner, backdrop)) <= 6, 'Corner did not expose the backdrop'
     # Curved strokes blend more with the backdrop than the straight edges do.
@@ -695,7 +705,20 @@ def exercise(probe, contrast_preview):
             frame = capture(probe.hwnd, output_size=None)
             pixel = frame.getpixel((frame.width - round(44 * probe.scale),
                                     frame.height - round(36 * probe.scale)))
-            return all(abs(value - channel) <= 3 for value in pixel[:3])
+            # The page sits on WinUI's content layer, so it is either the opaque
+            # canvas or that canvas composited as `LayerFillColorDefault` over
+            # the window backdrop.
+            # The strip above the content is the window backdrop; keep clear of
+            # the caption text in the middle of the title bar.
+            backdrop = frame.getpixel((round((PANE_WIDTH + 40) * probe.scale),
+                                       round(8 * probe.scale)))
+            alpha, level = (76 / 255, 58) if channel < 128 else (128 / 255, 255)
+            layered = tuple(alpha * level + (1 - alpha) * behind for behind in backdrop[:3])
+            # A page may paint the opaque canvas, leave the layer bare, or paint a
+            # translucent fill over it; all three read as the theme's canvas colour.
+            return (all(abs(value - channel) <= 3 for value in pixel[:3])
+                    or all(abs(value - expected) <= 12
+                           for value, expected in zip(pixel[:3], layered)))
         eventually(matches, f'Gallery canvas did not switch to #{channel:02x}{channel:02x}{channel:02x}')
 
     supports_material = sys.getwindowsversion().build >= 22621

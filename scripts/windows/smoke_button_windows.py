@@ -96,6 +96,17 @@ def wheel_over(probe, x_share, y_share, notches):
         time.sleep(0.03)
 
 
+def scroll_to_top(probe):
+    """`wheel` only turns downwards, so the page needs its own rewind."""
+    width, height = helpers.client_size(probe.hwnd)
+    x, y = round(width * 0.72), round(height * 0.55)
+    where = (x & 0xffff) | ((y & 0xffff) << 16)
+    post(probe.hwnd, 0x0200, 0, x | (y << 16))
+    for _ in range(10):
+        post(probe.hwnd, 0x020a, (120 & 0xffff) << 16, where)
+        time.sleep(0.03)
+
+
 def scroll_pane_to(probe, name, role=None):
     for _ in range(24):
         if client_point(probe, name, role):
@@ -141,6 +152,37 @@ def clipboard_text():
         user32.CloseClipboard()
 
 
+def blend(base, overlay, alpha):
+    """The Fluent border is an alpha stroke, so it blends with what it covers."""
+    return tuple(round(base[i] * (1 - alpha) + overlay[i] * alpha) for i in range(3))
+
+
+def check_border(probe, label, top, bottom, top_over, bottom_over, tolerance=3):
+    scroll_to_top(probe)
+    scroll_to(probe, label, 'Button')
+    time.sleep(0.2)
+    image = capture(probe.hwnd, output_size=None)
+    origin = helpers.client_origin(probe.hwnd)
+    node = shown(probe, label, 'Button')[0]
+    x, y, width, height = node['bounds']
+    left, top_row = x - origin[0], y - origin[1]
+    middle = left + width // 2
+    fill = image.getpixel((left + 8, top_row + 8))
+    for edge, rows, alpha, over in (
+        ('top', range(top_row - 1, top_row + 3), top, top_over),
+        ('bottom', range(top_row + height - 1, top_row + height + 3), bottom, bottom_over),
+    ):
+        want = blend(fill, over, alpha)
+        seen = [(row, image.getpixel((middle, row))) for row in rows]
+        # A 1 DIP stroke sits on a fractional device row, so it may spread over
+        # two rows; the token colour has to show up on one of them.
+        if not any(all(abs(got[i] - want[i]) <= tolerance for i in range(3)) for _, got in seen):
+            raise AssertionError(
+                f'{label} {edge} edge is {seen}, expected {want} '
+                f'({alpha * 100:.1f}% over {fill})'
+            )
+
+
 def pixels(probe, point):
     return capture(probe.hwnd, output_size=None).getpixel(point)
 
@@ -156,9 +198,24 @@ def open_page(probe):
     )
 
 
+def label_ink(probe, label):
+    """Dark pixels inside a button, the probe's way to see the font weight."""
+    image = capture(probe.hwnd, output_size=None)
+    origin = helpers.client_origin(probe.hwnd)
+    x, y, width, height = shown(probe, label, 'Button')[0]['bounds']
+    left, top = x - origin[0], y - origin[1]
+    interior = image.crop((left + 6, top + 6, left + width - 6, top + height - 6))
+    raw = interior.tobytes()
+    return sum(1 for i in range(0, len(raw), 3) if raw[i] + raw[i + 1] + raw[i + 2] < 3 * 128)
+
+
 def text_example(probe):
     shown(probe, NO_CLICKS)
     assert nodes(probe, TEXT_BUTTON, 'Button'), 'the text button is not a Button'
+    # WinUI's Button style sets FontWeight="Normal" at 14 DIP. Semibold used to
+    # paint 1071 dark pixels here; the normal weight paints 738.
+    ink = label_ink(probe, TEXT_BUTTON)
+    assert 600 < ink < 900, f'the standard label paints {ink} dark pixels'
     click(probe, TEXT_BUTTON)
     shown(probe, FIRST_CLICK)
 
@@ -247,6 +304,13 @@ def styles_and_wrapping(probe):
     scroll_until_text(probe, 'capped button')
     save(probe, 'wrapping')
 
+    # WinUI draws the border as ControlElevationBorderBrush: a 16% black band
+    # that the light dictionary flips onto the bottom edge and the dark one
+    # leaves along the top. The accent brush carries the flip in both themes,
+    # so its 40% edge always lands along the bottom.
+    check_border(probe, PRIMARY_BUTTON, 20 / 255, 102 / 255, (255, 255, 255), (0, 0, 0))
+    check_border(probe, TEXT_BUTTON, 15 / 255, 41 / 255, (0, 0, 0), (0, 0, 0))
+
 
 def navigation(probe):
     click(probe, 'Show Checkbox samples', 'Button')
@@ -286,6 +350,8 @@ def dark(probe):
     click(probe, 'Show Button samples', 'Button')
     eventually(lambda: max(pixels(probe, (700, 900))) < 90, 'the page stayed light')
     save(probe, 'dark')
+    check_border(probe, TEXT_BUTTON, 24 / 255, 18 / 255, (255, 255, 255), (255, 255, 255))
+    check_border(probe, PRIMARY_BUTTON, 20 / 255, 35 / 255, (255, 255, 255), (0, 0, 0))
     scroll_pane_to(probe, 'Settings', 'Button')
     click(probe, 'Settings', 'Button')
     click(probe, 'App theme, Dark', 'ComboBox')
@@ -297,6 +363,14 @@ def dark(probe):
 def contrast(probe):
     shown(probe, TEXT_BUTTON, 'Button')
     assert max(pixels(probe, (700, 900))) < 40, 'the high contrast page is not black'
+    # In a high contrast theme the elevation border gives way to the text ink,
+    # so the edge is white against a black button rather than a faint veil.
+    image = capture(probe.hwnd, output_size=None)
+    origin = helpers.client_origin(probe.hwnd)
+    node = shown(probe, TEXT_BUTTON, 'Button')[0]
+    x, y, width, height = node['bounds']
+    edge = image.getpixel((x - origin[0] + width // 2, y - origin[1] + 1))
+    assert min(edge) > 200, f'the high contrast edge is {edge}, expected the ink'
     click(probe, TEXT_BUTTON)
     shown(probe, FIRST_CLICK)
     save(probe, 'contrast')
@@ -306,6 +380,7 @@ def exercise(probe, mode):
     open_page(probe)
     if mode == 'contrast':
         contrast(probe)
+        print('Button: the high contrast preview passed', flush=True)
         return
     text_example(probe)
     graphic_example(probe)

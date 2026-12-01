@@ -22,7 +22,7 @@ cargo run -p fluent-nsh-gallery --locked
 
 侧栏底部的 **Settings** 固定在组件列表下方，窄窗展开侧栏时也可以访问。在 [Settings → App theme](gallery/src/gallery_settings.rs) 可切换整个 Gallery 的 Light / Dark 配色，已输入的内容和导航历史会保留。普通模式每次启动默认 Light，所选主题仅在当前进程生效。Windows 对比度主题启用时优先使用系统颜色，App theme 选择器会禁用。
 
-在同一页的 **Window backdrop** 更换标题栏和停靠侧栏下方的材质。Windows 11 22H2（22621）及以上提供 **Mica**（默认）、**Mica Alt**、**Acrylic**（Desktop Acrylic）和 **Solid**。较早版本和高对比度模式使用实色并禁用选择器。macOS 提供 **System material**（AppKit Window Background，默认）和 **Solid**。开启系统的「降低透明度」会立即切换为实色，关掉后恢复此前选择。内容区使用独立底色。材质在当前窗口内更新，并只在本次运行期间保留。
+在同一页的 **Window backdrop** 更换标题栏和停靠侧栏下方的材质。Windows 11 22H2（22621）及以上提供 **Mica**（默认）、**Mica Alt**、**Acrylic**（Desktop Acrylic）和 **Solid**。较早版本和高对比度模式使用实色并禁用选择器。macOS 提供 **System material**（AppKit Window Background，默认）和 **Solid**。开启系统的「降低透明度」会立即切换为实色，关掉后恢复此前选择。内容区用 WinUI 的 `LayerFillColorDefault` 层透出同一材质（浅色 50% 白、深色 30% 的 `#3A3A3A`），左上角 8 DIP 圆角、外沿 1 DIP 的 `CardStrokeColorDefault` 描边；高对比度模式改为实色并去掉描边。材质在当前窗口内更新，并只在本次运行期间保留。
 
 图标来自 Microsoft 的 MIT 许可快照 [a3de6324](https://github.com/microsoft/fluentui-system-icons/tree/a3de63245b4fa49c30e20d9838593a105affe774)，收录 3,004 个名称、20,957 个 SVG 变体。许可随资源附带，使用 [生成器](scripts/generate_icons.py) 和 [固定版本归档](https://codeload.github.com/microsoft/fluentui-system-icons/tar.gz/a3de63245b4fa49c30e20d9838593a105affe774) 重建，或用 `python scripts/generate_icons.py <archive.tar.gz> --check` 核对生成物。
 
@@ -48,7 +48,7 @@ cargo run -p fluent-nsh-gallery --bin fluent-nsh --locked
 
 [FluentTheme](src/theme.rs)绑定应用配色并提供支持高对比度的颜色。[窗口 API](src/window.rs)封装原生应用启动、窗口创建、标题栏布局和系统背景材质。[Gallery 设置页](gallery/src/gallery_settings.rs)通过这些接口切换配色和当前窗口材质。
 
-[控件](src/controls.rs)提供 Fluent 按钮、复选框、单选组和开关。文字按钮用 `fluent_button`（默认 96 × 32 DIP）；图形或其他内容用 `fluent_button_with`，由调用方给出可访问名称，外观、状态与原生按钮行为与文字入口一致。
+[控件](src/controls.rs)提供 Fluent 按钮、复选框、单选组和开关。文字按钮用 `fluent_button`（默认 96 × 32 DIP）；图形或其他内容用 `fluent_button_with`，由调用方给出可访问名称，外观、状态与原生按钮行为与文字入口一致。边框按 WinUI 的抬升描边绘制：普通按钮的强边在浅色主题落到下沿、深色主题回到上沿；强调按钮两种主题都在下沿。
 
 ## 验证
 
