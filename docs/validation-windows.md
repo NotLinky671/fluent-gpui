@@ -369,3 +369,65 @@ Gallery 通过 [`navigation_view_with_content_background`](../src/navigation_vie
 - 探针加了字体证据：[案例程序探针](../scripts/windows/smoke_button_specimen.py) 的 `label_ink()` 断言 `Standard button` 的墨迹宽度等于 `round(149 × scale / 1.5) ± 5`；[Button 探针](../scripts/windows/smoke_button_windows.py) 的暗像素数从 738（YaHei）降到 538，界改为 470–620，并记录加粗（766）会越界。
 - 差异与边界：只给一个族名，没有 Win11 Variable 字体的 optical size 轴；中文缺字仍由 DirectWrite 回退（与 WinUI 相同）；系统级"文字大小"缩放未验证；macOS/Linux 的字形与度量由各自系统字体决定，本仓库只有 Windows 的原生验证，macOS 仅 Apple Silicon 交叉 Clippy，因此"macOS 跟随 SF Pro"是读 NSH 源码得出的结论，未经真实窗口测量。
 - 探针校准：换字体后页面变短，`smoke_navigation_windows.py` 的浅色 Acrylic 幽灵对比从约 3.2 降到 1.3（更亮的 `surface` 与分层墨色），阈值从 3 调到 1，并注明不透明窗格会量到 0.0。
+
+## 按钮填充过渡：WinUI 的 83 ms
+
+用户要求把按钮的动画也按 WinUI 做。官方 `Button_themeresources.xaml` 里，模板的 `ContentPresenter` 带 `<BrushTransition Duration="0:0:0.083" />`；四个视觉状态用 `DiscreteObjectKeyFrame KeyTime="0"` 同时赋 Background、BorderBrush、Foreground，本身没有时长。也就是说：**只有填充在过渡，其余是瞬切**。
+
+- 改动：`src/controls.rs` 新增 `FILL_TRANSITION_MS: f32 = 83.0`，在 `button_shell` 的 `.bg(resting)` 之后接入 `.transition_colors().duration(FILL_TRANSITION_MS)`。全仓只有这一处构造 `nsh_base::button()`，`fluent_button` 与 `fluent_button_with` 都会经过它。
+- 行为：三套外观的填充改为 83 ms 淡到新值，终值不变（`check_styles` 的六个静止/悬停断言仍全部通过）。
+- 现场采样（150% DPI，浅色，`PrintWindow` 逐帧取按钮左侧内 5 px）：默认 `251 → 250@58ms → 248@70ms → 246@88ms`；强调 `(0,103,192) → (8,108,194)@58ms → (16,112,195)@71ms → (23,116,197)@85ms → (24,117,197)@102ms`。
+- 回归证据：探针新增 `check_transition()`，要求末帧等于悬停终值、且样本中出现严格处于两个端点之间的中间值，并打印全部样本。定向破坏（删掉 `.transition_colors()` 与 `.duration(...)` 两行、重建、只跑该检查）报
+  `'Default style button' jumped from (251, 251, 251) to (246, 246, 246) with no frame between: [(0, (251, 251, 251)), (20, (246, 246, 246)), …]`，三组采样全部首帧即终值；还原后重新通过。
+- 时长复核（临时实验，未入库）：把常量临时改成 `830.0` 重建，同样的采样间隔下 `251 → 250@240ms → 249@300ms → 248@360–421ms → 246@481ms`，而 83 ms 版本在 120 ms 已到位。说明淡变长度确实由该常量决定，而不是碰巧命中了别的默认值。
+- 精度边界：`PrintWindow` 每帧约 15 ms，且 251→246 只有 5 个灰阶，淡变尾部在量化后与终值不可分。因此本记录只能证明"过渡存在、长度随常量变化"，不能反推 easing 曲线或 83 ms 的精确落点。
+- 已知偏差：NSH 的颜色过渡是一个整体（`TransitionProps::COLORS` 覆盖背景、边框、描边、阴影、文字），而 WinUI 只过渡背景。后果是边框与焦点环也会淡 83 ms。要拆开需要在按钮上再叠一层只做填充的元素，约 20 行且会改变命中与绘制顺序，本次不做，写进[样式规范](winui-style-guide.md#动效)的偏差说明。
+- 验证矩阵（按用户要求不运行 gallery 测试）：`cargo fmt --all --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --workspace --exclude fluent-nsh-gallery --locked`（12 passed）、`cargo doc --workspace --no-deps --locked`、`cargo check -p fluent-nsh-gallery --locked` 全部通过；[案例程序探针](../scripts/windows/smoke_button_specimen.py) 的 light、dark、contrast 三组渲染全部通过。
+- 未验证：深色与高对比度下的过渡采样（只采了浅色）、系统"关闭动画效果"时的实际表现（NSH 的 `reduce_motion` 分支决定瞬切，但探针没有切系统开关去断言）、边框与焦点环一起淡的观感是否可以接受、macOS 与 Linux。
+
+### 按下时标签的变化
+
+用户提出"按钮一直按住的时候字体透明度好像也变化了"，于是回头核对了官方模板。
+
+- 官方：`ButtonForegroundPressed` 是 `TextFillColorSecondaryBrush`（浅色 `#9E000000`、深色 `#C5FFFFFF`），强调按钮是 `TextOnAccentFillColorSecondaryBrush`（浅色 `#B3FFFFFF`、深色 `#80000000`）；这些是 Pressed 状态里的 `DiscreteObjectKeyFrame KeyTime="0"`，**不参与** `BrushTransition`。也就是说：按住时文字一下子变淡、松手一下子回来，只有填充在过渡。
+- 改前的实测（临时脚本逐帧取标签笔画的中心像素）：`fluent_button` 的标签在按住 280 ms 内一直是 `(26, 26, 26)`，完全不变——它的标签自己设了静止的 `ink`，把外壳 `.active` 里的按下色挡住了；而 `fluent_button_with` 的内容因为继承外壳颜色会变淡。同样是按钮，两条路径行为不一致，且前者与 WinUI 不符。
+- 改法：`fluent_button` 的标签去掉自己的 `.text_color(...)`，改为继承外壳（外壳本来就有静止、禁用和 `.active` 的按下色），并删掉随之无用的 `ink` 绑定。
+- 改后实测：默认 `(26, 26, 26)` → `(93, 93, 93)`（`#9E000000` 叠在 245 的按下填充上），强调 `(255, 255, 255)` → `(193, 218, 239)`（70% 白叠在按下填充上）；按住后的第一帧（38 ms）就已是终值，中间没有渐变帧——与"离散赋值"一致。
+- 回归：[案例程序探针](../scripts/windows/smoke_button_specimen.py) 新增 `check_press_label()`，真实按下鼠标、连采 6 帧，要求每一帧都落在"静止"或"按下"两端（20% / 80% 分界），并打印两端值。定向破坏（把标签颜色钉回 `palette.ink`）报 `'Default style button' keeps its label at (26, 26, 26) while held: [(26, 26, 26), …]`；复原后探针重新通过。
+- 未验证：深色下的按下标签、系统"关闭动画效果"时按下态的表现、键盘 Space 按住的像素。
+
+### 弱化按钮的悬停动画：与官方逐帧对照
+
+用户要求核对 WinUI 的 subtle button 悬停动画。官方模板里弱化按钮走的是同一个 `BrushTransition`（83 ms），起点 `SubtleFillColorTransparent`、终点 `SubtleFillColorSecondary`（浅色 `#09000000`，落在页面 `#F3F3F3` 上是 234）；文字在悬停时不换色。
+
+两边都用"抬起窗口 + 真实绝对指针移动"逐帧采样按钮左侧内 5 px（150% DPI、浅色）：
+
+| 时间 | 官方 Gallery | 本库 |
+| --- | --- | --- |
+| 静止 | 243 | 243 |
+| ~50 ms | 240 | 240（58 ms） |
+| ~72 ms | 238 | 237（70 ms） |
+| 到位 | 234（91 ms） | 234（94 ms） |
+
+结论：**终点值、淡变方向、时长与可见窗口都一致，不需要改代码**。两边的中间帧对齐在 1 个灰阶以内；`PrintWindow` 每帧约 15 ms、整段只有 9 个灰阶，无法据此区分 easing 曲线，只能说明"同样是 83 ms 的填充淡入"。
+
+方法上的一个坑值得记下：只调 `SetCursorPos` 不会让 WinUI 的按钮进入悬停态，必须再发一次 `mouse_event(MOUSEEVENTF_MOVE|MOUSEEVENTF_ABSOLUTE)`（按虚拟屏幕尺寸归一化坐标）；本库的探针用 `SetCursorPos` 就够，两边机制不同。
+
+回归方面：[案例程序探针](../scripts/windows/smoke_button_specimen.py) 的 `check_transition()` 现在覆盖三套外观（默认 251→246、强调 `(0,103,192)`→`(24,117,197)`、弱化 243→234），每一组都要求出现严格介于两端的中间帧且末帧等于终值；删掉 `.transition_colors()` 后三组同时失败。
+
+### 反向淡出：官方有没有、我们要不要
+
+用户问鼠标离开时是否也该有动画。官方仓库的答案是"有，但没有单独的离场动画"：`Button_themeresources.xaml` 把 `BrushTransition`（83 ms）挂在 `ContentPresenter.BackgroundTransition` 上，指针离开时进 `Normal` 状态，`Background` 被设回 `ControlFillColorDefaultBrush`——隐式过渡对两个方向一视同仁，于是同一段 83 ms 反向播一次。模板里没有 `PointerExited` 触发器、没有 `ExitThemeAnimation`，也没有缩放或位移。
+
+我们的实现本来就是这条路（`src/controls.rs` 的 `.transition_colors().duration(83.0)` 挂在同一个元素上，状态变化时由 NSH 的 `transition::restyle` 驱动），实测也确实淡回去：
+
+| 外观 | 悬停值 | 离开后逐帧 |
+| --- | --- | --- |
+| 默认 | 246 | `248@52ms → 249@73ms → 250@96ms → 251@120ms` |
+| 强调 | (24,117,197) | `(19,114,196)@45ms → (5,106,193)@63ms → (2,104,192)@80ms → (0,103,192)@103ms` |
+| 弱化 | 234 | `235@44ms → 237@59ms → 242@80ms → 243@102ms` |
+
+所以不需要改产品代码；这一轮做的是把它写进回归，防止以后退化成瞬跳。
+
+- `check_leave()`（[案例程序探针](../scripts/windows/smoke_button_specimen.py)）对三套外观各取离开后的 10 帧，要求末帧等于静止值、且样本里出现严格介于悬停值与静止值之间的中间帧；它排在进入检查之前，删掉 `.transition_colors()` 后先在这里失败：`'Default style button' jumped back from (246, 246, 246) to (251, 251, 251) with no frame between: [...]`。
+- 探针自身修了一个坑：窗口刚出现时第一次把指针挪到按钮上可能被吞掉（读回静止值），现在 `hover_fill()` 会先把指针移开再移回、最多重试四次，直到读数变化为止。

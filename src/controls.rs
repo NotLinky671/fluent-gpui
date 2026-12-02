@@ -18,6 +18,13 @@ pub enum ButtonAppearance {
 
 const CLEAR: AdaptiveColor = AdaptiveColor::TRANSPARENT;
 
+/// WinUI's `Button_themeresources.xaml` runs `<BrushTransition Duration="0:0:0.083" />`
+/// on the content presenter, so the fill fades to its new value in 83 ms instead
+/// of snapping. Upstream transitions the background alone; the border and the
+/// focus ring switch at once. NSH's `TransitionProps::COLORS` is one group, so
+/// those two fade with it — see `docs/winui-style-guide.md` for the deviation.
+const FILL_TRANSITION_MS: f32 = 83.0;
+
 fn focus(style: StyleRefinement, palette: Palette) -> StyleRefinement {
     style
         .outline(px(2.0))
@@ -38,11 +45,6 @@ pub fn fluent_button(
 ) -> nsh_base::ButtonElement {
     let palette = FluentTheme::current().palette;
     let disabled = disabled.into();
-    let ink = if appearance == ButtonAppearance::Accent {
-        palette.on_accent
-    } else {
-        palette.ink
-    };
     button_shell(palette, appearance, disabled, label.into(), press)
         // WinUI's Button style: `Padding="11,5,11,6"` and no minimum width —
         // the button is as wide as its text plus that padding.
@@ -56,13 +58,10 @@ pub fn fluent_button(
                 // ControlContentThemeFontSize, 14 DIP) for every appearance.
                 .font_weight(FontWeight::NORMAL)
                 .text_size(px(14.0))
-                .text_color(move || {
-                    if disabled.get() {
-                        palette.disabled_text
-                    } else {
-                        ink
-                    }
-                })
+                // No colour of its own: the label takes the shell's, so it
+                // steps with the states the way WinUI's `Foreground` does —
+                // primary while resting or hovered, `TextFillColorSecondary`
+                // while pressed, the accent's own pair on an accent button.
                 .accessibility_elements_hidden(true),
         )
 }
@@ -196,6 +195,12 @@ fn button_shell(
         .border_1()
         .border_color(soft)
         .bg(resting)
+        // The fill cross-fades over 83 ms, the way WinUI's `BrushTransition`
+        // does. The transition covers this element's own colour properties;
+        // the label inherits the state colour rather than carrying one, so it
+        // still steps at once, as upstream's `Foreground` does.
+        .transition_colors()
+        .duration(FILL_TRANSITION_MS)
         .text_color(move || if disabled.get() { disabled_ink } else { ink })
         .hover(move |style| {
             let style = style.bg(hover);

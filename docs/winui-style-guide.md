@@ -56,6 +56,16 @@ WinUI 以中性的窗口底色、内容层、控件填充和描边建立层级�
 
 主窗口的 Mica、Mica Alt、Desktop Acrylic 由系统处理。NavigationView 停靠时透出窗口底材，浮动时使用窗口内 Acrylic，模糊背后的应用内容。官方浮层画刷的浅色参数为着色 `#FCFCFC`、TintOpacity 0、TintLuminosityOpacity 0.85，实色回退 `#F9F9F9`。深色为 `#2C2C2C`、0.15、0.96，实色回退 `#2C2C2C`。两种透明度各自参与不同的混合。复核 NSH 的近似效果时，用相同背景比较文字边缘、控件色相和实色回退。[Acrylic 资源](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/Materials/Acrylic/AcrylicBrush_themeresources.xaml) · [Acrylic 混合实现](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/Materials/Acrylic/AcrylicBrush.cpp#L500-L548) · [Windows 系统材质](https://learn.microsoft.com/windows/apps/develop/ui/system-backdrops)
 
+## 动效
+
+按钮的动效只有一处：内容呈现器的 `<BrushTransition Duration="0:0:0.083" />`，填充色在 83 ms 内淡到新值。Normal、PointerOver、Pressed、Disabled 四个视觉状态本身用 `DiscreteObjectKeyFrame KeyTime="0"` 赋值，没有时长；文字在 PointerOver 不变、按下才换次级文本色。强调、弱化、重复、超链接按钮共四种模板都用同一个 83 ms，ToggleButton 的状态更多（Checked、Indeterminate 及各自的指针态）但规则相同。`BrushTransition` 只对 `SolidColorBrush` 生效，且必须是新的笔刷实例，改同一个笔刷的颜色不会触发；系统关闭动画时按瞬切处理。[按钮过渡](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/Button_themeresources.xaml#L152-L318) · [隐式过渡](https://learn.microsoft.com/windows/apps/develop/motion/implicit-transitions)
+
+按钮里的 `AnimatedIcon` 由同一组视觉状态驱动（Normal、PointerOver、Pressed），模板已接好 `AnimatedIcon.State`，禁用时回到 Normal，交给控件自己表达。系统关闭动画时显示该状态转换的最后一帧。[AnimatedIcon](https://learn.microsoft.com/windows/apps/develop/ui/controls/animated-icon)
+
+文字在按下时从 `TextFillColorPrimary` 换成 `TextFillColorSecondary`（强调按钮从 `TextOnAccentFillColorPrimary` 换成 `…Secondary`，即 70% 白）。这是 `Foreground` 的离散赋值，不在过渡范围内：按住时文字会**一下子**变淡，松手再一下子回来，中间没有渐变。标签在 Fluent NSH 里不设自己的颜色、继承外壳的文字色，所以它跟着状态瞬切，而外壳那 83 ms 的过渡只作用于填充。
+
+Fluent NSH 对应用 `src/controls.rs` 的 `FILL_TRANSITION_MS` 与 `.transition_colors()`，只覆盖按钮填充。NSH 的颜色过渡是一个整体（背景、边框、描边、阴影、文字），因此边框与焦点环会跟着淡 83 ms，而上游是瞬切；这是已知偏差，不另外加一层元素去拆。
+
 ## 几何、间距与图标
 
 - 页面布局优先使用 4 DIP 网格。Gallery 的常用间距示例为 4、8、12、16、24、36、48。具体控件沿用对应模板的内边距与描边。[Gallery Spacing](https://github.com/microsoft/WinUI-Gallery/blob/6da9e3ab57e4bdfd00082d47b151ac96b5d7ce9a/WinUIGallery/Samples/Spacing/SpacingPage.xaml#L136-L179)

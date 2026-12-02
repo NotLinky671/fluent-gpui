@@ -168,15 +168,77 @@ def hover_fill(probe, name):
     ]
     set_window_pos(probe.hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_TOPMOST
     try:
-        # Automation bounds are screen coordinates, so the client origin is
-        # already folded in; adding it again would park the pointer outside.
-        u.SetCursorPos(x + width // 2, y + height // 2)
-        time.sleep(0.8)
-        return fill(probe, name)
+        # A window that has just appeared can swallow the first pointer move, so
+        # the pointer is taken away and brought back until the fill changes.
+        u.SetCursorPos(2, 2)
+        time.sleep(0.2)
+        resting = fill(probe, name)
+        read = resting
+        for _ in range(4):
+            u.SetCursorPos(2, 2)
+            time.sleep(0.15)
+            # Automation bounds are screen coordinates, so the client origin is
+            # already folded in; adding it again would park the pointer outside.
+            u.SetCursorPos(x + width // 2, y + height // 2)
+            time.sleep(0.45)
+            read = fill(probe, name)
+            if read != resting:
+                break
+        return read
     finally:
         u.SetCursorPos(2, 2)
         set_window_pos(probe.hwnd, -2, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_NOTOPMOST
         time.sleep(0.2)
+
+
+def topmost(hwnd, on):
+    """Lift the specimen above the harness window, which covers the desktop."""
+    set_window_pos = c.windll.user32.SetWindowPos
+    set_window_pos.argtypes = [
+        c.c_void_p, c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int, c.c_uint,
+    ]
+    if on:
+        set_window_pos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_TOPMOST
+    else:
+        set_window_pos(hwnd, -2, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_NOTOPMOST
+
+
+def fill_samples(probe, name, samples=8, interval=0.0):
+    """The fill of the first frames after the pointer lands, with their times.
+
+    `PrintWindow` takes tens of milliseconds, so the 83 ms fade can slip past
+    every sample; the caller retries rather than trusting one run. A spacing
+    (`interval`, in seconds) stretches the window when the fade is slow.
+    """
+    x, y, width, height = exactly(probe, name, 'Button')['bounds']
+    origin = helpers.client_origin(probe.hwnd)
+    point = (x - origin[0] + 5, y - origin[1] + height // 2)
+    topmost(probe.hwnd, True)
+    try:
+        u.SetCursorPos(x + width // 2, y + height // 2)
+        out, started, deadline = [], time.perf_counter(), time.perf_counter()
+        for _ in range(samples):
+            out.append((
+                (time.perf_counter() - started) * 1000,
+                capture(probe.hwnd, output_size=None).getpixel(point),
+            ))
+            if interval:
+                deadline += interval
+                time.sleep(max(0.0, deadline - time.perf_counter()))
+        return out
+    finally:
+        u.SetCursorPos(2, 2)
+        topmost(probe.hwnd, False)
+        time.sleep(0.2)
+
+
+def between(actual, resting, settled):
+    """True while a sample sits strictly inside the fade from resting to settled."""
+    inside = []
+    for start, end, seen in zip(resting, settled, actual[:3]):
+        low, high = sorted((start, end))
+        inside.append(low < seen < high if low != high else seen == low)
+    return all(inside)
 
 
 def near(actual, expected, tolerance=2):
@@ -215,6 +277,152 @@ def check_styles(probe):
     clear_hover(probe.hwnd)
 
 
+def glyph_point(image, bounds, origin):
+    """A stroke core in the label: the pixel that differs most from the fill.
+
+    Picking by distance rather than by darkness works for both ends of the
+    palette — dark text on a light fill, white text on the accent.
+    """
+    x, y, width, height = bounds
+    fill = image.getpixel((x - origin[0] + 5, y - origin[1] + height // 2))
+    best, spot = -1, None
+    for row in range(int(height * 0.3), int(height * 0.7)):
+        for column in range(int(width * 0.15), int(width * 0.85)):
+            pixel = image.getpixel((x - origin[0] + column, y - origin[1] + row))
+            distance = sum(abs(a - b) for a, b in zip(pixel[:3], fill[:3]))
+            if distance > best:
+                best, spot = distance, (column, row)
+    return spot
+
+
+def hold_label(probe, name, samples=6):
+    """The label's stroke colour across a held press, from the rest sample."""
+    x, y, width, height = exactly(probe, name, 'Button')['bounds']
+    origin = helpers.client_origin(probe.hwnd)
+    topmost(probe.hwnd, True)
+    try:
+        u.SetCursorPos(x + width // 2, y + height // 2)
+        time.sleep(0.3)
+        image = capture(probe.hwnd, output_size=None)
+        spot = glyph_point(image, (x, y, width, height), origin)
+        point = (x - origin[0] + spot[0], y - origin[1] + spot[1])
+        resting = image.getpixel(point)
+        u.mouse_event(0x0002, 0, 0, 0, None)  # MOUSEEVENTF_LEFTDOWN
+        try:
+            held = [
+                capture(probe.hwnd, output_size=None).getpixel(point)
+                for _ in range(samples)
+            ]
+        finally:
+            u.mouse_event(0x0004, 0, 0, 0, None)  # MOUSEEVENTF_LEFTUP
+        return resting, held
+    finally:
+        u.SetCursorPos(2, 2)
+        topmost(probe.hwnd, False)
+        time.sleep(0.2)
+
+
+def check_press_label(probe):
+    """WinUI steps the label to `TextFillColorSecondary` while it is pressed.
+
+    Only the fill is transitioned upstream, so every frame of a held press must
+    show the label at one end or the other; a frame in the middle would mean we
+    are fading the label too.
+    """
+    for name in (STYLES[0], STYLES[1]):
+        resting, held = hold_label(probe, name)
+        settled = held[-1]
+        span = abs(sum(settled[:3]) - sum(resting[:3]))
+        assert span > 40, f'{name!r} keeps its label at {resting} while held: {held}'
+        for pixel in held:
+            distance = abs(sum(pixel[:3]) - sum(resting[:3]))
+            assert distance <= span * 0.2 or distance >= span * 0.8, (
+                f'{name!r} fades its label instead of stepping: {resting} -> {held}'
+            )
+        print(f'{name}: label {resting} -> {settled} while held')
+
+
+def check_transition(probe):
+    """WinUI fades the fill over 83 ms instead of snapping to the next value.
+
+    A sample strictly between the resting and the hovered value proves the fade;
+    only ever seeing the two end points means the fill jumped. The subtle button
+    fades from the bare page to 3.5% black, which is nine levels of grey — the
+    same window the official gallery shows.
+    """
+    for name, resting, settled in [
+        (STYLES[0], (251, 251, 251), (246, 246, 246)),
+        (STYLES[1], (0, 103, 192), (24, 117, 197)),
+        (STYLES[2], (243, 243, 243), (234, 234, 234)),
+    ]:
+        runs = []
+        for _ in range(3):
+            runs.append(fill_samples(probe, name))
+            if any(between(actual, resting, settled) for _, actual in runs[-1]):
+                break
+        samples = [(round(ms), actual) for run in runs for ms, actual in run]
+        assert near(runs[-1][-1][1], settled), (
+            f'{name!r} settles on {runs[-1][-1][1]}, not {settled}: {samples}'
+        )
+        assert any(between(actual, resting, settled) for _, actual in samples), (
+            f'{name!r} jumped from {resting} to {settled} with no frame between: '
+            f'{samples}'
+        )
+        print(f'{name}: {samples}')
+    clear_hover(probe.hwnd)
+
+
+def leave_samples(probe, name, samples=10):
+    """The fill of the first frames after the pointer leaves, with their times."""
+    x, y, width, height = exactly(probe, name, 'Button')['bounds']
+    origin = helpers.client_origin(probe.hwnd)
+    point = (x - origin[0] + 5, y - origin[1] + height // 2)
+    topmost(probe.hwnd, True)
+    try:
+        u.SetCursorPos(x + width // 2, y + height // 2)
+        time.sleep(0.4)
+        u.SetCursorPos(2, 2)
+        out, started = [], time.perf_counter()
+        for _ in range(samples):
+            out.append((
+                (time.perf_counter() - started) * 1000,
+                capture(probe.hwnd, output_size=None).getpixel(point),
+            ))
+    finally:
+        topmost(probe.hwnd, False)
+        u.SetCursorPos(2, 2)
+    return out
+
+
+def check_leave(probe):
+    """The same transition runs backwards: the fill fades back when the pointer leaves.
+
+    WinUI attaches `BrushTransition` to the background, so the Normal state that
+    restoring the resting brush plays is animated too. Only seeing the hovered
+    value and then the resting one means the fade back was skipped.
+    """
+    for name, resting, hovered in [
+        (STYLES[0], (251, 251, 251), (246, 246, 246)),
+        (STYLES[1], (0, 103, 192), (24, 117, 197)),
+        (STYLES[2], (243, 243, 243), (234, 234, 234)),
+    ]:
+        runs = []
+        for _ in range(3):
+            runs.append(leave_samples(probe, name))
+            if any(between(actual, resting, hovered) for _, actual in runs[-1]):
+                break
+        samples = [(round(ms), actual) for run in runs for ms, actual in run]
+        assert near(runs[-1][-1][1], resting), (
+            f'{name!r} stays on {runs[-1][-1][1]} after the pointer leaves, not '
+            f'{resting}: {samples}'
+        )
+        assert any(between(actual, resting, hovered) for _, actual in samples), (
+            f'{name!r} jumped back from {hovered} to {resting} with no frame '
+            f'between: {samples}'
+        )
+        print(f'{name} leaving: {samples}')
+
+
 def exercise(probe):
     for name in [STANDARD, GRAPHIC, DISABLE, *STYLES, *STRETCHED, *WRAPPED]:
         exactly(probe, name)
@@ -223,6 +431,9 @@ def exercise(probe):
     )
 
     check_styles(probe)
+    check_leave(probe)
+    check_transition(probe)
+    check_press_label(probe)
 
     press(probe, STANDARD, 'Button')
     shows(probe, FIRST_CLICK)
@@ -310,3 +521,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+
