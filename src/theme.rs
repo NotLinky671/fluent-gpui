@@ -18,6 +18,26 @@ pub struct Palette {
     pub action_text: AdaptiveColor,
     pub action_hover: AdaptiveColor,
     pub hover: AdaptiveColor,
+    /// WinUI's button fills: `ControlFillColorDefault`, `…Secondary` under the
+    /// pointer, `…Tertiary` while pressed and `…Disabled`. Each one is
+    /// translucent, so the page shows through the way it does in WinUI.
+    pub control_fill: AdaptiveColor,
+    pub control_fill_hover: AdaptiveColor,
+    pub control_fill_pressed: AdaptiveColor,
+    pub control_fill_disabled: AdaptiveColor,
+    /// `SubtleFillColorSecondary` and `…Tertiary`, the fills a subtle button
+    /// shows under the pointer and while pressed.
+    pub subtle_fill_hover: AdaptiveColor,
+    pub subtle_fill_pressed: AdaptiveColor,
+    /// `AccentFillColorDefault` with its 90% hover and 80% pressed variants.
+    pub accent_fill: AdaptiveColor,
+    pub accent_fill_hover: AdaptiveColor,
+    pub accent_fill_pressed: AdaptiveColor,
+    pub accent_fill_disabled: AdaptiveColor,
+    /// `TextOnAccentFillColorPrimary` and its pressed and disabled variants.
+    pub on_accent: AdaptiveColor,
+    pub on_accent_pressed: AdaptiveColor,
+    pub on_accent_disabled: AdaptiveColor,
     pub disabled_surface: AdaptiveColor,
     pub disabled_text: AdaptiveColor,
     pub high_contrast: bool,
@@ -44,6 +64,19 @@ const fn veil(alpha: f32) -> Hsla {
         a: alpha,
     }
 }
+
+/// A colour from hue, saturation and lightness, so a WinUI token can keep one
+/// hue at another alpha: the accent fills are the accent at 90% and 80%.
+const fn hue(h: f32, s: f32, l: f32, a: f32) -> Hsla {
+    Hsla { h, s, l, a }
+}
+
+/// `SystemAccentColorDark1` of the default Windows blue, which is what WinUI
+/// paints an accent button with in light (#0067C0).
+const ACCENT_FILL: Hsla = hue(0.577_255, 1.0, 0.376_471, 1.0);
+
+/// `SystemAccentColorLight2`, the dark-theme accent fill (#4CC2FF).
+const ACCENT_FILL_DARK: Hsla = hue(0.556_796, 1.0, 0.649_020, 1.0);
 
 /// A translucent grey: WinUI's dark-theme layer is 30% of `#3A3A3A`
 /// (`LayerFillColorDefault`).
@@ -117,6 +150,43 @@ impl Palette {
         action_text: AdaptiveColor::rgb(0xffffff, 0xffffff),
         action_hover: AdaptiveColor::rgb(0x115ea3, 0x0f6cbd),
         hover: AdaptiveColor::rgb(0xf5f5f5, 0x383838),
+        // `ControlFillColorDefault` / `…Secondary` / `…Tertiary` / `…Disabled`:
+        // translucent, so the page behind the button shows through as in WinUI.
+        control_fill: edge(veil(179.0 / 255.0), veil(15.0 / 255.0)),
+        control_fill_hover: edge(grey(249.0 / 255.0, 128.0 / 255.0), veil(21.0 / 255.0)),
+        control_fill_pressed: edge(grey(249.0 / 255.0, 77.0 / 255.0), veil(8.0 / 255.0)),
+        control_fill_disabled: edge(grey(249.0 / 255.0, 77.0 / 255.0), veil(11.0 / 255.0)),
+        // `SubtleFillColorSecondary` / `…Tertiary`.
+        subtle_fill_hover: edge(shade(9.0 / 255.0), veil(15.0 / 255.0)),
+        subtle_fill_pressed: edge(shade(6.0 / 255.0), veil(10.0 / 255.0)),
+        // `AccentFillColorDefault`: hover and pressed only drop the alpha, so
+        // the button reads lighter over a light page, exactly as in WinUI.
+        accent_fill: edge(ACCENT_FILL, ACCENT_FILL_DARK),
+        accent_fill_hover: edge(
+            Hsla {
+                a: 0.9,
+                ..ACCENT_FILL
+            },
+            Hsla {
+                a: 0.9,
+                ..ACCENT_FILL_DARK
+            },
+        ),
+        accent_fill_pressed: edge(
+            Hsla {
+                a: 0.8,
+                ..ACCENT_FILL
+            },
+            Hsla {
+                a: 0.8,
+                ..ACCENT_FILL_DARK
+            },
+        ),
+        accent_fill_disabled: edge(shade(55.0 / 255.0), veil(40.0 / 255.0)),
+        // `TextOnAccentFillColorPrimary` and its pressed and disabled variants.
+        on_accent: edge(veil(1.0), shade(1.0)),
+        on_accent_pressed: edge(veil(179.0 / 255.0), shade(128.0 / 255.0)),
+        on_accent_disabled: edge(veil(1.0), veil(135.0 / 255.0)),
         disabled_surface: AdaptiveColor::rgb(0xf0f0f0, 0x333333),
         disabled_text: AdaptiveColor::rgb(0x616161, 0x999999),
         high_contrast: false,
@@ -143,6 +213,21 @@ impl Palette {
             action_text: highlight_text,
             action_hover: highlight,
             hover: surface,
+            // High contrast forbids translucency: every fill is the system
+            // button face, and only the accent keeps the system highlight.
+            control_fill: surface,
+            control_fill_hover: gray,
+            control_fill_pressed: gray,
+            control_fill_disabled: surface,
+            subtle_fill_hover: gray,
+            subtle_fill_pressed: gray,
+            accent_fill: highlight,
+            accent_fill_hover: highlight,
+            accent_fill_pressed: highlight,
+            accent_fill_disabled: surface,
+            on_accent: highlight_text,
+            on_accent_pressed: highlight_text,
+            on_accent_disabled: gray,
             disabled_surface: surface,
             disabled_text: gray,
             high_contrast: true,
@@ -342,6 +427,49 @@ mod tests {
         let muted = Palette::STANDARD.muted;
         assert!((muted.light.a - 158.0 / 255.0).abs() < 1e-6);
         assert!((muted.dark.a - 197.0 / 255.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_button_fills_are_the_winui_translucent_layers() {
+        let palette = Palette::STANDARD;
+        // `ControlFillColorDefault` is white at 70 % in light and 6 % in dark;
+        // `…Secondary` (hover) is #F9F9F9 at 50 % / white at 8 %, and
+        // `…Tertiary` (pressed) #F9F9F9 at 30 % / white at 3 %.
+        assert!((palette.control_fill.light.a - 179.0 / 255.0).abs() < 1e-6);
+        assert!((palette.control_fill_hover.light.a - 128.0 / 255.0).abs() < 1e-6);
+        assert!((palette.control_fill_pressed.light.a - 77.0 / 255.0).abs() < 1e-6);
+        assert!((palette.control_fill.dark.a - 15.0 / 255.0).abs() < 1e-6);
+        assert!((palette.control_fill_hover.dark.a - 21.0 / 255.0).abs() < 1e-6);
+        assert!((palette.control_fill_pressed.dark.a - 8.0 / 255.0).abs() < 1e-6);
+        // A subtle button has no fill of its own, only the pointer and pressed
+        // layers: `SubtleFillColorSecondary` 3.5 % black / 6 % white.
+        assert!((palette.subtle_fill_hover.light.a - 9.0 / 255.0).abs() < 1e-6);
+        assert!((palette.subtle_fill_pressed.light.a - 6.0 / 255.0).abs() < 1e-6);
+        assert!((palette.subtle_fill_hover.dark.a - 15.0 / 255.0).abs() < 1e-6);
+        assert!((palette.subtle_fill_pressed.dark.a - 10.0 / 255.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_accent_fill_is_the_default_windows_blue() {
+        let palette = Palette::STANDARD;
+        // `SystemAccentColorDark1` of #0078D4 in light, `…Light2` in dark.
+        assert_eq!(palette.accent_fill.light.to_hex(), "#0067C0");
+        assert_eq!(palette.accent_fill.dark.to_hex(), "#4CC2FF");
+        // Hover and pressed keep the hue and only drop the alpha, so an accent
+        // button reads lighter over a light page instead of darker.
+        for (variant, alpha) in [
+            (palette.accent_fill_hover, 0.9),
+            (palette.accent_fill_pressed, 0.8),
+        ] {
+            assert!((variant.light.a - alpha).abs() < 1e-6);
+            assert!((variant.dark.a - alpha).abs() < 1e-6);
+            assert!((variant.light.h - palette.accent_fill.light.h).abs() < 1e-6);
+            assert!((variant.light.l - palette.accent_fill.light.l).abs() < 1e-6);
+            assert!((variant.dark.h - palette.accent_fill.dark.h).abs() < 1e-6);
+        }
+        // `TextOnAccentFillColorPrimary`: white in light, black in dark.
+        assert_eq!(palette.on_accent.light.to_hex(), "#FFFFFF");
+        assert_eq!(palette.on_accent.dark.to_hex(), "#000000");
     }
 
     #[test]

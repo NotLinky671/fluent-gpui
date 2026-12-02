@@ -263,7 +263,7 @@ Windows x64 10.0.26200、150% DPI、Rust 1.98.0、NSH 0.7.2。[Button 探针](..
 
 ## 按钮字重
 
-WinUI 的 `Button_themeresources.xaml` 给 Button 样式设的是 `FontWeight="Normal"`、`FontSize="{ThemeResource ControlContentThemeFontSize}"`（14 DIP）与 `FontFamily="{ThemeResource ContentControlThemeFontFamily}"`，五种外观都不改字重。我们的文字入口原来用 `FontWeight::SEMIBOLD`（600），所以标签偏粗、按钮也随之略宽；图形与其他内容入口本来不吃这个字重，两个入口因此也不一致。
+WinUI 的 `Button_themeresources.xaml` 给 Button 样式设的是 `FontWeight="Normal"`、`FontSize="{ThemeResource ControlContentThemeFontSize}"`（14 DIP）与 `FontFamily="{ThemeResource ContentControlThemeFontFamily}"`，三套内置外观都不改字重。我们的文字入口原来用 `FontWeight::SEMIBOLD`（600），所以标签偏粗、按钮也随之略宽；图形与其他内容入口本来不吃这个字重，两个入口因此也不一致。
 
 改为 `FontWeight::NORMAL`（400），字号仍是 14 DIP。150% DPI 下量 Standard button：半粗时按钮宽 214 物理像素（143 DIP）、内部 1071 个暗像素；改成常规后宽 205（137 DIP）、738 个暗像素。探针新增 `label_ink()`，裁掉边框后统计暗像素并断言 `600 < ink < 900`，这样再有人把字重调粗就会红。
 
@@ -329,11 +329,11 @@ Gallery 通过 [`navigation_view_with_content_background`](../src/navigation_vie
 
 以当前未提交改动为基准，Windows x64 10.0.26200，150% DPI，NSH 0.7.2。新增 `showcase` 包，只渲染一个组件、不带 Gallery 外壳，用来逐项对照 WinUI Gallery 的 `ButtonPage.xaml`。
 
-- 内容取自官方 `ButtonPage.xaml`（`6da9e3ab`）：`ButtonSimple`（文字按钮加 `Disable button` 与点击输出）、`ButtonWithImage`（50 × 50）、`ButtonBuiltInStyles`（Accent 与 Subtle，另加本库的 Outline 与 Transparent）、`ButtonWrapping`（两条整宽长文本加两条 `MaxWidth=240` 换行按钮）。被官方注释掉的 `ButtonRevealStyle` 不实现。
+- 内容取自官方 `ButtonPage.xaml`（`6da9e3ab`）：`ButtonSimple`（文字按钮加 `Disable button` 与点击输出）、`ButtonWithImage`（50 × 50）、`ButtonBuiltInStyles`（WinUI 的三套内置样式 Default、Accent、Subtle）、`ButtonWrapping`（两条整宽长文本加两条 `MaxWidth=240` 换行按钮）。被官方注释掉的 `ButtonRevealStyle` 不实现。
 - `specimen_theme` 支持 `--light`、`--dark`、`--high-contrast-preview`、`--reduced-motion`，探针据此产出三张渲染。
 - [案例探针](../scripts/windows/smoke_button_specimen.py)通过：六个按钮与两条输出节点齐全；点文字按钮得到 `You clicked: Standard button`，第二次点击得到 `· 2 clicks`；勾选 `Disable button` 后按钮 `IsEnabled=False` 且点击不改变输出；取消勾选后再点得到 `· 3 clicks`；图形按钮点击与空格激活都生效；两个 240 DIP 上限的按钮宽度不超过 240 × 缩放且高度增长到三行，两条整宽按钮宽度不小于面板宽减 74 × 缩放；浅色、深色、高对比度三张截图的背景分别落在 `(243, 243, 243)`、`(32, 32, 32)`、`(0, 0, 0)`。
 - 截图前把指针移出窗口并重发 `WM_MOUSEMOVE`，否则 `PrintWindow` 可能抓到悬停淡出的中间帧，第一条整宽按钮会显示成 `(245, 245, 245)`。
-- 边界：案例程序只覆盖 Button；Outline 与 Transparent 是本库补充的外观，官方 Button 页没有这两项；真实系统高对比度、讲述人与 macOS 未在此程序上复验。
+- 边界：案例程序只覆盖 Button；三套外观都是 WinUI 的内置样式，官方 Button 页同样只有这三项；真实系统高对比度、讲述人与 macOS 未在此程序上复验。
 
 ## 按钮下沿：与官方逐像素对照
 
@@ -345,7 +345,18 @@ Gallery 通过 [`navigation_view_with_content_background`](../src/navigation_vie
 - 浅色的两档按**墨量**而非像素值配平：1 DIP 在 150% 下是 1.5 设备像素，我们只能画一整行加一行半覆盖（例如 222 与 238），官方是两整行 229 / 204。按 `Σ(255−值)` 计墨量，官方上沿 52、下沿 102；取上沿 `#DEDEDE`（222/238，墨量 50，96%）与下沿 `#B6B6B6`（182/218，墨量 112，110%）最接近，深色下沿 48。
 - 探针改为断言绝对像素：[Button 探针](../scripts/windows/smoke_button_windows.py) `check_border` 浅色断言 222 / 182、深色 53 / 48，强调按钮断言 `(34, 120, 194)` / `(9, 65, 113)` 与深色 `(36, 107, 170)` / `(15, 81, 141)`；普通与高对比度预览通过。浅色页面变短后，`check_border` 会先把目标滚到整块进入客户区再截图，否则采到的是滚动前的坐标。
 - 新增单测 `the_elevation_edges_render_the_winui_pixels`（`src/theme.rs`）。
-- 仍存的差异：我们的按钮填充是不透明 `#FFFFFF`，WinUI 的 `ControlFillColorDefault` 是 `#B3FFFFFF` 叠在卡片上得到 251；本轮只对齐描边，未改填充。
+- 需要说明的是：本轮之后填充改为 WinUI 的 `ControlFillColorDefault`（`#B3FFFFFF` 叠在页面上即为 251），所以"我们是不透明 `#FFFFFF`"这条差异已经消失；剩下的差别只在描边内沿的合成顺序（见上一段）。
+
+## 按钮配色与悬停：改按 WinUI 的令牌
+
+用户看过官方 Gallery 的悬停效果后提出三条：用 WinUI 的命名（不要 Fluent Web 的 `primary/secondary/outline/subtle/transparent`）、按 WinUI 的 Button 颜色做（强调色不做系统读取，就用 WinUI 的蓝）、悬停也照 WinUI。
+
+- 命名：`ButtonAppearance` 收成正交的三值 `Default`、`Accent`、`Subtle`，分别对应 `DefaultButtonStyle`、`AccentButtonStyle`、`SubtleButtonStyle`。原来的 `Primary/Secondary/Outline/Transparent` 全部移除，调用方同步改名。
+- 填充：不再存不透明色号，改为存 WinUI 的不透明度图层——`ControlFillColorDefault #B3FFFFFF`、`…Secondary #80F9F9F9`、`…Tertiary #4DF9F9F9`、`…Disabled #4DF9F9F9`（深色 `#0FFFFFFF`／`#15FFFFFF`／`#08FFFFFF`／`#0BFFFFFF`），悬停与按压时与按钮背后的页面合成。强调色取 `SystemAccentColorDark1` 的默认值 `#0067C0`（深色取 `Light2` `#4CC2FF`），悬停／按压只把同一颜色降到 90%／80% 不透明度，文字用 `TextOnAccentFillColorPrimary`（浅色白、深色黑）。
+- 实测（150% DPI，`showcase` 的 Button 案例程序，指针真实进入按钮）：浅色默认样式静止 `(251,251,251)` → 悬停 `(246,246,246)`；强调样式静止 `(0,103,192)` → 悬停 `(24,117,197)`；弱化样式静止页面 `(243,243,243)` → 悬停 `(234,234,234)`。深色分别为 `(45,45,45)` → `(50,50,50)`、`(76,194,255)` → `(72,178,233)`、`(32,32,32)` → `(45,45,45)`。与官方 Gallery 上量到的 251/246 和 `(0,103,192)`/`(25,117,197)` 一致（强调悬停差 1 个色阶，来自 90% 合成时的取整）。
+- 探针：[`smoke_button_specimen.py`](../scripts/windows/smoke_button_specimen.py) 的 `check_styles` 现在同时断言静止与悬停六个数，`hover_fill` 会先把窗口抬到最前、再用 `SetCursorPos` 把指针放进按钮中心，量完移开。
+- 排查记录：悬停一开始量不到，六种做法（`PostMessage`/`SendMessage` 的 `WM_MOUSEMOVE`、`SetCursorPos`、`SetForegroundWindow`、`mouse_event` 绝对移动、先移出再移入、每步等 1.5 秒）都只读到静止值。根因是坐标算错：UIA 的 `bounds` 已经是屏幕坐标，脚本又加了一次客户区原点，指针实际落在按钮外。改成直接使用 `bounds` 后一次通过。这条也写进了 `hover_fill` 的注释。
+- 未验证：真实系统强调色（`HKCU\…\DWM\ColorizationColor` 变化后按钮不会跟着变，因为读不到系统色）、系统高对比度下的强调按钮、按下态与禁用态的像素（本轮只覆盖静止与悬停）、macOS 与 Linux。
 
 ## 界面字体
 

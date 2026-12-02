@@ -167,7 +167,7 @@ pub(crate) fn feedback_form(palette: Palette) -> impl IntoElement {
         ))
         .child(view().items_start().child(fluent_button(
             "Submit feedback",
-            ButtonAppearance::Primary,
+            ButtonAppearance::Accent,
             false,
             submit,
         )))

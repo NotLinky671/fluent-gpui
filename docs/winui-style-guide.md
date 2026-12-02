@@ -39,8 +39,18 @@ WinUI 以中性的窗口底色、内容层、控件填充和描边建立层级�
 | `TextFillColorSecondary` | `#9E000000` | `#C5FFFFFF` |
 | `SubtleFillColorSecondary` | `#09000000` | `#0FFFFFFF` |
 | `SubtleFillColorTertiary` | `#06000000` | `#0AFFFFFF` |
+| `ControlFillColorDefault` | `#B3FFFFFF` | `#0FFFFFFF` |
+| `ControlFillColorSecondary` | `#80F9F9F9` | `#15FFFFFF` |
+| `ControlFillColorTertiary` | `#4DF9F9F9` | `#08FFFFFF` |
+| `ControlFillColorDisabled` | `#4DF9F9F9` | `#0BFFFFFF` |
 | `AccentFillColorDefaultBrush` | `SystemAccentColorDark1` | `SystemAccentColorLight2` |
+| `AccentFillColorSecondaryBrush` | 同色的 90% | 同色的 90% |
+| `AccentFillColorTertiaryBrush` | 同色的 80% | 同色的 80% |
+| `AccentFillColorDisabled` | `#37000000` | `#28FFFFFF` |
 | `TextOnAccentFillColorPrimary` | `#FFFFFF` | `#000000` |
+| `TextOnAccentFillColorSecondary` | `#B3FFFFFF` | `#80000000` |
+
+控件填充只给不透明度，颜色本身来自按钮背后，因此悬停不是换一个色号，而是把同一层更深的半透明色叠上去。浅色页面上，标准按钮因此从 251 走到 246，强调按钮把 `#0067C0` 降到 90% 不透明度后变浅到 `(25, 117, 197)`。用不透明色模拟时，必须按按钮实际背后的底色预先合成，否则换到底材、卡片或深色页面上就会偏。[Button 状态资源](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/Button_themeresources.xaml#L152-L318)
 
 按控件模板核对默认、悬停、按压、禁用和键盘焦点。有选中或混合态时同时覆盖状态组合。强调底色和前景一起验证。以左侧 NavigationView 为例，普通悬停和选中静止用 Secondary 填充，选中悬停和未选中按压用 Tertiary，选中按压用 Secondary，按压文字用次级文本资源，选中竖条用系统强调色。高对比度使用模板对应的系统色对。[NavigationView 状态资源](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/NavigationView/NavigationView_themeresources.xaml#L5-L49)
 
@@ -56,7 +66,7 @@ WinUI 以中性的窗口底色、内容层、控件填充和描边建立层级�
 
 | 控件 | WinUI 默认值 | 官方模板 |
 | --- | --- | --- |
-| Button | 14 Regular，内边距左／上／右／下为 11／5／11／6，圆角 4。默认样式未设统一的 96 DIP 最小宽度。Default、Accent、Subtle 采用各自的状态资源。 | [Button](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/Button_themeresources.xaml#L152-L318) |
+| Button | 14 Regular，内边距左／上／右／下为 11／5／11／6，圆角 4。默认样式未设统一的 96 DIP 最小宽度。Default、Accent、Subtle 三套外观各自用上表的填充与状态资源；Accent 的填充是不透明的 `SystemAccentColorDark1`（深色 `Light2`），悬停与按压只降不透明度。 | [Button](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/Button_themeresources.xaml#L152-L318) |
 | CheckBox | 标记框 20，默认最小宽 120、最小高 32。核对未选中、选中、混合态及其交互状态。 | [CheckBox](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/CheckBox_themeresources.xaml#L270-L324) |
 | RadioButton | 外圈 20，默认最小宽 120。外圈尺寸独立于整行可交互区域。 | [RadioButton](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/RadioButton_themeresources.xaml#L194) · [标记模板](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/RadioButton_themeresources.xaml#L367-L376) |
 | ToggleSwitch | 轨道 40×20，静止滑块直径 12。 | [ToggleSwitch](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/ToggleSwitch_themeresources.xaml#L507-L515) |

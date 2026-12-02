@@ -37,10 +37,9 @@ THIRD_CLICK = 'You clicked: Standard button · 3 clicks'
 GRAPHIC_CLICK = 'You clicked: Graphic button'
 GRAPHIC_FIRST = 'You clicked: Graphic button · 2 clicks'
 STYLES = [
-    'Primary style button',
+    'Default style button',
+    'Accent style button',
     'Subtle style button',
-    'Outline style button',
-    'Transparent style button',
 ]
 STRETCHED = [
     'This is some text that is too long and will get cut off',
@@ -147,12 +146,83 @@ def label_ink(probe, name):
     return max(columns) - min(columns) + 1
 
 
+def fill(probe, name):
+    """The painted fill just inside a button's left edge, clear of its label."""
+    image = capture(probe.hwnd, output_size=None)
+    origin = helpers.client_origin(probe.hwnd)
+    x, y, width, height = exactly(probe, name, 'Button')['bounds']
+    return image.getpixel((x - origin[0] + 5, y - origin[1] + height // 2))
+
+
+def hover_fill(probe, name):
+    """The fill while the pointer rests on the button, as WinUI composites it.
+
+    WinUI only lights a button up for a real pointer, and the harness window
+    covers the desktop, so the specimen is lifted above it for the measurement
+    and put back afterwards.
+    """
+    x, y, width, height = exactly(probe, name, 'Button')['bounds']
+    set_window_pos = c.windll.user32.SetWindowPos
+    set_window_pos.argtypes = [
+        c.c_void_p, c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int, c.c_uint,
+    ]
+    set_window_pos(probe.hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_TOPMOST
+    try:
+        # Automation bounds are screen coordinates, so the client origin is
+        # already folded in; adding it again would park the pointer outside.
+        u.SetCursorPos(x + width // 2, y + height // 2)
+        time.sleep(0.8)
+        return fill(probe, name)
+    finally:
+        u.SetCursorPos(2, 2)
+        set_window_pos(probe.hwnd, -2, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_NOTOPMOST
+        time.sleep(0.2)
+
+
+def near(actual, expected, tolerance=2):
+    return all(abs(a - b) <= tolerance for a, b in zip(actual[:3], expected))
+
+
+def check_styles(probe):
+    """WinUI's three button fills, at rest and under the pointer.
+
+    The page behind the specimen is `#F3F3F3`, so a translucent fill composites
+    to a value this probe can predict: `ControlFillColorDefault` is white at
+    70 % (251), its hover layer #F9F9F9 at 50 % (246), the accent fill is
+    `#0067C0` and its hover layer is that same colour at 90 % (24, 117, 197).
+    """
+    default, accent, subtle = STYLES
+    assert near(fill(probe, default), (251, 251, 251)), (
+        f'the default button rests on {fill(probe, default)}, not ControlFillColorDefault'
+    )
+    assert near(fill(probe, accent), (0, 103, 192)), (
+        f'the accent button rests on {fill(probe, accent)}, not AccentFillColorDefault'
+    )
+    assert near(fill(probe, subtle), (243, 243, 243)), (
+        f'the subtle button rests on {fill(probe, subtle)}, not the page'
+    )
+    assert near(hover_fill(probe, default), (246, 246, 246)), (
+        f'the default button hovers to {hover_fill(probe, default)}, '
+        'not ControlFillColorSecondary'
+    )
+    assert near(hover_fill(probe, accent), (24, 117, 197)), (
+        f'the accent button hovers to {hover_fill(probe, accent)}, not the accent at 90%'
+    )
+    assert near(hover_fill(probe, subtle), (234, 234, 234)), (
+        f'the subtle button hovers to {hover_fill(probe, subtle)}, '
+        'not SubtleFillColorSecondary'
+    )
+    clear_hover(probe.hwnd)
+
+
 def exercise(probe):
     for name in [STANDARD, GRAPHIC, DISABLE, *STYLES, *STRETCHED, *WRAPPED]:
         exactly(probe, name)
     assert named(probe.automation.request('tree'), STANDARD, 'Button')[0]['enabled'], (
         'the text button starts disabled'
     )
+
+    check_styles(probe)
 
     press(probe, STANDARD, 'Button')
     shows(probe, FIRST_CLICK)

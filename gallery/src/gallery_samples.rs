@@ -20,7 +20,7 @@ pub(crate) fn with_dialog_demo<T: IntoElement>(
     let trigger = view().items_start().child(
         fluent_button(
             DIALOG_TRIGGER_LABEL,
-            ButtonAppearance::Primary,
+            ButtonAppearance::Accent,
             false,
             move || {
                 dialog_returned.set(false);
@@ -108,7 +108,7 @@ pub(crate) fn text_input_demo() -> impl IntoElement {
                 .items_center()
                 .child(fluent_button(
                     "Toggle masking",
-                    ButtonAppearance::Secondary,
+                    ButtonAppearance::Default,
                     false,
                     move || masked.update(|masked| *masked = !*masked),
                 ))

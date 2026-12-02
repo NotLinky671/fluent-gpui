@@ -22,7 +22,7 @@ At a client width of 1008 DIP or more, the 320 DIP sidebar docks and can collaps
 
 ## Run the showcase
 
-The [showcase](showcase/Cargo.toml) renders one component on its own — no sidebar, no page header, no sample chrome — so a component can be compared with its WinUI page case by case. It starts with Button, following WinUI Gallery's `ButtonPage.xaml`: a text button with its disable switch, a 50 DIP graphic button, the built-in styles (Accent and Subtle, plus this library's Outline and Transparent), and the two wrapping layouts.
+The [showcase](showcase/Cargo.toml) renders one component on its own — no sidebar, no page header, no sample chrome — so a component can be compared with its WinUI page case by case. It starts with Button, following WinUI Gallery's `ButtonPage.xaml`: a text button with its disable switch, a 50 DIP graphic button, WinUI's three built-in styles (Default, Accent and Subtle), and the two wrapping layouts.
 
 ```sh
 cargo run -p fluent-nsh-showcase --bin button --locked

@@ -18,7 +18,7 @@ const TEXT_LABEL: &str = "Standard button";
 const GRAPHIC_LABEL: &str = "Graphic button";
 // The card heading says the same words: the button needs its own name.
 const GRAPHIC_NAME: &str = "Graphic button example";
-const PRIMARY_LABEL: &str = "Primary style button";
+const ACCENT_LABEL: &str = "Accent style button";
 const SUBTLE_LABEL: &str = "Subtle style button";
 const STRETCHED_LABEL: &str = "This is some text that is too long to sit on one line beside the \
      page's margin";
@@ -127,7 +127,7 @@ fn text_example(p: Palette) -> impl IntoElement {
                     .gap_4()
                     .child(fluent_button(
                         TEXT_LABEL,
-                        ButtonAppearance::Secondary,
+                        ButtonAppearance::Default,
                         computed(move || disabled.get()),
                         move || clicks.update(|count| *count = count.saturating_add(1)),
                     ))
@@ -167,7 +167,7 @@ fn graphic_example(p: Palette) -> impl IntoElement {
                 view().flex_row().items_center().gap_4().child(
                     fluent_button_with(
                         GRAPHIC_NAME.into(),
-                        ButtonAppearance::Secondary,
+                        ButtonAppearance::Default,
                         false,
                         move || clicks.update(|count| *count = count.saturating_add(1)),
                         svg(ImageSrc::svg_markup(GRAPHIC_ICON))
@@ -191,7 +191,7 @@ fn style_example(p: Palette) -> impl IntoElement {
     let last = signal("None yet");
     example(
         "Built-in styles",
-        "Primary carries the page's main action; Subtle stays out of the way until the pointer \
+        "Accent carries the page's main action; Subtle stays out of the way until the pointer \
          reaches it.",
         p,
         view()
@@ -202,10 +202,10 @@ fn style_example(p: Palette) -> impl IntoElement {
                     .flex_wrap()
                     .gap_4()
                     .child(fluent_button(
-                        PRIMARY_LABEL,
-                        ButtonAppearance::Primary,
+                        ACCENT_LABEL,
+                        ButtonAppearance::Accent,
                         false,
-                        move || last.set(PRIMARY_LABEL),
+                        move || last.set(ACCENT_LABEL),
                     ))
                     .child(fluent_button(
                         SUBTLE_LABEL,
@@ -237,13 +237,13 @@ fn wrapping_example(p: Palette) -> impl IntoElement {
                     .w_full()
                     .gap_2()
                     .child(
-                        fluent_button(STRETCHED_LABEL, ButtonAppearance::Secondary, false, || {})
+                        fluent_button(STRETCHED_LABEL, ButtonAppearance::Default, false, || {})
                             .w_full(),
                     )
                     .child(
                         fluent_button(
                             SECOND_WRAPPED_LABEL,
-                            ButtonAppearance::Secondary,
+                            ButtonAppearance::Default,
                             false,
                             || {},
                         )
@@ -256,11 +256,11 @@ fn wrapping_example(p: Palette) -> impl IntoElement {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        fluent_button(WRAPPED_LABEL, ButtonAppearance::Secondary, false, || {})
+                        fluent_button(WRAPPED_LABEL, ButtonAppearance::Default, false, || {})
                             .max_w(px(MAX_BUTTON_WIDTH)),
                     )
                     .child(
-                        fluent_button(STRETCHED_LABEL, ButtonAppearance::Secondary, false, || {})
+                        fluent_button(STRETCHED_LABEL, ButtonAppearance::Default, false, || {})
                             .max_w(px(MAX_BUTTON_WIDTH)),
                     ),
             )
@@ -424,7 +424,7 @@ fn example() -> impl IntoElement {{
                 .gap_4()
                 .child(fluent_button(
                     {TEXT_LABEL:?},
-                    ButtonAppearance::Secondary,
+                    ButtonAppearance::Default,
                     computed(move || disabled.get()),
                     move || clicks.update(|count| *count = count.saturating_add(1)),
                 ))
@@ -469,7 +469,7 @@ fn example() -> impl IntoElement {{
         .child(
             fluent_button_with(
                 {GRAPHIC_NAME:?}.into(),
-                ButtonAppearance::Secondary,
+                ButtonAppearance::Default,
                 false,
                 move || clicks.update(|count| *count = count.saturating_add(1)),
                 svg(ImageSrc::svg_markup(&icon))
@@ -503,10 +503,10 @@ fn example() -> impl IntoElement {{
                 .flex_wrap()
                 .gap_4()
                 .child(fluent_button(
-                    {PRIMARY_LABEL:?},
-                    ButtonAppearance::Primary,
+                    {ACCENT_LABEL:?},
+                    ButtonAppearance::Accent,
                     false,
-                    move || last.set({PRIMARY_LABEL:?}),
+                    move || last.set({ACCENT_LABEL:?}),
                 ))
                 .child(fluent_button(
                     {SUBTLE_LABEL:?},
@@ -535,11 +535,11 @@ fn example() -> impl IntoElement {{
                 .gap_2()
                 .child(fluent_button(
                     {STRETCHED_LABEL:?},
-                    ButtonAppearance::Secondary, false, || {{}},
+                    ButtonAppearance::Default, false, || {{}},
                 ).w_full())
                 .child(fluent_button(
                     {SECOND_WRAPPED_LABEL:?},
-                    ButtonAppearance::Secondary, false, || {{}},
+                    ButtonAppearance::Default, false, || {{}},
                 ).w_full()),
         )
         .child(
@@ -549,11 +549,11 @@ fn example() -> impl IntoElement {{
                 .gap_2()
                 .child(fluent_button(
                     {WRAPPED_LABEL:?},
-                    ButtonAppearance::Secondary, false, || {{}},
+                    ButtonAppearance::Default, false, || {{}},
                 ).max_w(px({MAX_BUTTON_WIDTH:?})))
                 .child(fluent_button(
                     {STRETCHED_LABEL:?},
-                    ButtonAppearance::Secondary, false, || {{}},
+                    ButtonAppearance::Default, false, || {{}},
                 ).max_w(px({MAX_BUTTON_WIDTH:?}))),
         )
 }}
@@ -570,7 +570,7 @@ mod tests {
         let enabled = text_button_snippet(false);
         let disabled = text_button_snippet(true);
         assert!(enabled.contains(TEXT_LABEL));
-        assert!(enabled.contains("ButtonAppearance::Secondary"));
+        assert!(enabled.contains("ButtonAppearance::Default"));
         assert!(
             enabled.contains("let disabled = signal(false);"),
             "{enabled}"
@@ -595,7 +595,7 @@ mod tests {
             );
         }
         assert!(graphic_button_snippet().contains(&format!("{GRAPHIC_NAME:?}.into()")));
-        assert!(style_snippet().contains("ButtonAppearance::Primary"));
+        assert!(style_snippet().contains("ButtonAppearance::Accent"));
         assert!(wrapping_snippet().contains(&format!("px({MAX_BUTTON_WIDTH:?})")));
     }
 

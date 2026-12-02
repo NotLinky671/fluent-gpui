@@ -203,19 +203,15 @@ fn buttons(p: Palette) -> impl IntoElement {
                 .flex_row()
                 .flex_wrap()
                 .gap_2()
-                .child(sample("Primary", Primary, false))
-                .child(sample("Secondary", Secondary, false))
-                .child(sample("Outline", Outline, false)),
+                .child(sample("Default", Default, false))
+                .child(sample("Accent", Accent, false))
+                .child(sample("Subtle", Subtle, false)),
         )
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_2()
-                .child(sample("Subtle", Subtle, false))
-                .child(sample("Transparent", Transparent, false))
-                .child(sample("Disabled button", Secondary, true)),
-        )
+        .child(view().flex_row().flex_wrap().gap_2().child(sample(
+            "Disabled button",
+            Default,
+            true,
+        )))
         .child(status(
             move || {
                 format!(

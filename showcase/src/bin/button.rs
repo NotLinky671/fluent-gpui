@@ -33,7 +33,7 @@ fn text_case(palette: Palette) -> impl IntoElement {
         .gap_2()
         .child(fluent_button(
             "Standard button",
-            ButtonAppearance::Secondary,
+            ButtonAppearance::Default,
             computed(move || disabled.get()),
             move || clicks.set(clicks.get() + 1),
         ))
@@ -69,7 +69,7 @@ fn graphic_case(palette: Palette) -> impl IntoElement {
         .child(
             fluent_button_with(
                 "Graphic button".into(),
-                ButtonAppearance::Secondary,
+                ButtonAppearance::Default,
                 false,
                 move || clicks.set(clicks.get() + 1),
                 svg(ImageSrc::svg_markup(GRAPHIC))
@@ -89,7 +89,7 @@ fn graphic_case(palette: Palette) -> impl IntoElement {
         )
 }
 
-/// The built-in appearances, side by side.
+/// The three WinUI button styles, side by side.
 fn styles_case() -> impl IntoElement {
     view()
         .flex_row()
@@ -97,8 +97,14 @@ fn styles_case() -> impl IntoElement {
         .items_center()
         .gap(px(16.0))
         .child(fluent_button(
-            "Primary style button",
-            ButtonAppearance::Primary,
+            "Default style button",
+            ButtonAppearance::Default,
+            false,
+            || {},
+        ))
+        .child(fluent_button(
+            "Accent style button",
+            ButtonAppearance::Accent,
             false,
             || {},
         ))
@@ -108,36 +114,24 @@ fn styles_case() -> impl IntoElement {
             false,
             || {},
         ))
-        .child(fluent_button(
-            "Outline style button",
-            ButtonAppearance::Outline,
-            false,
-            || {},
-        ))
-        .child(fluent_button(
-            "Transparent style button",
-            ButtonAppearance::Transparent,
-            false,
-            || {},
-        ))
 }
 
 /// Long text: stretched buttons that grow downwards, then capped ones that wrap.
 fn wrapping_case() -> impl IntoElement {
     view()
         .gap_2()
-        .child(fluent_button(STRETCHED_TEXT, ButtonAppearance::Secondary, false, || {}).w_full())
-        .child(fluent_button(STRETCHED_OTHER, ButtonAppearance::Secondary, false, || {}).w_full())
+        .child(fluent_button(STRETCHED_TEXT, ButtonAppearance::Default, false, || {}).w_full())
+        .child(fluent_button(STRETCHED_OTHER, ButtonAppearance::Default, false, || {}).w_full())
         .child(
             view()
                 .flex_row()
                 .gap(px(8.0))
                 .child(
-                    fluent_button(WRAPPED_TEXT, ButtonAppearance::Secondary, false, || {})
+                    fluent_button(WRAPPED_TEXT, ButtonAppearance::Default, false, || {})
                         .max_w(px(240.0)),
                 )
                 .child(
-                    fluent_button(WRAPPED_OTHER, ButtonAppearance::Secondary, false, || {})
+                    fluent_button(WRAPPED_OTHER, ButtonAppearance::Default, false, || {})
                         .max_w(px(240.0)),
                 ),
         )

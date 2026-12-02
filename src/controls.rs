@@ -4,15 +4,16 @@ use nsh_core::{element::StyleRefinement, prelude::*};
 
 use crate::theme::{FluentTheme, Palette};
 
-/// Visual treatment of a text button at the default (medium) size.
+/// Visual treatment of a button, named the way WinUI names its button styles.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ButtonAppearance {
-    Primary,
+    /// `DefaultButtonStyle`: the standard button.
     #[default]
-    Secondary,
-    Outline,
+    Default,
+    /// `AccentButtonStyle`: the emphasized button, on the accent fill.
+    Accent,
+    /// `SubtleButtonStyle`: no fill until the pointer is on it.
     Subtle,
-    Transparent,
 }
 
 const CLEAR: AdaptiveColor = AdaptiveColor::TRANSPARENT;
@@ -37,8 +38,8 @@ pub fn fluent_button(
 ) -> nsh_base::ButtonElement {
     let palette = FluentTheme::current().palette;
     let disabled = disabled.into();
-    let ink = if appearance == ButtonAppearance::Primary {
-        palette.action_text
+    let ink = if appearance == ButtonAppearance::Accent {
+        palette.on_accent
     } else {
         palette.ink
     };
@@ -107,15 +108,17 @@ fn button_shell(
     press: impl Fn() + 'static,
 ) -> nsh_base::ButtonElement {
     use ButtonAppearance::*;
-    let primary = appearance == Primary;
-    let filled = matches!(appearance, Primary | Secondary);
-    let outlined = matches!(appearance, Secondary | Outline);
-    let resting = if primary {
-        palette.action
-    } else if filled {
-        palette.surface
-    } else {
+    let accent = appearance == Accent;
+    let subtle = appearance == Subtle;
+    // WinUI's fills are translucent layers, not solid colours: the button keeps
+    // one fill and swaps to `ControlFillColorSecondary` / `…Tertiary` under the
+    // pointer and while pressed, so whatever sits behind it shows through.
+    let resting = if accent {
+        palette.accent_fill
+    } else if subtle {
         CLEAR
+    } else {
+        palette.control_fill
     };
     // WinUI paints the border as a vertical gradient over a three-pixel band:
     // `ControlStrokeColorSecondary` (16% black in the light theme) inside the
@@ -127,44 +130,61 @@ fn button_shell(
     // NSH borders take one colour per side, so the strong end gets its own side
     // and the other three take the soft end; the three-pixel fade is not drawn.
     let soft = if palette.high_contrast {
-        if outlined { palette.ink } else { CLEAR }
+        if accent || subtle { CLEAR } else { palette.ink }
     } else {
         match appearance {
-            Primary => Palette::ACCENT_EDGE,
-            Secondary => Palette::CONTROL_EDGE,
-            Outline => palette.border,
-            Subtle | Transparent => CLEAR,
+            Accent => Palette::ACCENT_EDGE,
+            Default => Palette::CONTROL_EDGE,
+            Subtle => CLEAR,
         }
     };
-    let elevated = !palette.high_contrast && matches!(appearance, Primary | Secondary);
+    let elevated = !palette.high_contrast && !subtle;
     // Light first: the standard button has the soft end up and the strong end
     // down, the accent one keeps its strong end down either way.
-    let (top_edge, bottom_edge) = if primary {
+    let (top_edge, bottom_edge) = if accent {
         (Palette::ACCENT_EDGE, Palette::ACCENT_EDGE_STRONG)
     } else if elevated {
         (Palette::CONTROL_EDGE, Palette::CONTROL_EDGE_STRONG)
     } else {
         (soft, soft)
     };
-    let flipped = elevated && !primary;
-    let hover = if primary {
-        palette.action_hover
-    } else if appearance == Transparent {
-        CLEAR
-    } else {
-        palette.hover
+    let flipped = elevated && !accent;
+    // `ControlFillColorSecondary` / `…Tertiary`, `SubtleFillColorSecondary` /
+    // `…Tertiary`, or the accent at 90% / 80% — one layer each, over the page.
+    let hover = match appearance {
+        Accent => palette.accent_fill_hover,
+        Subtle => palette.subtle_fill_hover,
+        Default => palette.control_fill_hover,
     };
-    let pressed = if palette.high_contrast || appearance == Transparent {
-        hover
-    } else if primary {
-        AdaptiveColor::rgb(0x0f548c, 0x0c3b5e)
-    } else {
-        AdaptiveColor::rgb(0xe0e0e0, 0x454545)
+    let pressed = match appearance {
+        Accent => palette.accent_fill_pressed,
+        Subtle => palette.subtle_fill_pressed,
+        Default => palette.control_fill_pressed,
     };
-    let ink = if primary {
-        palette.action_text
+    // WinUI keeps the label at `TextFillColorPrimary` while the pointer is on
+    // the button and only steps it down to `…Secondary` while pressed; the
+    // accent button wears `TextOnAccentFillColorPrimary` throughout.
+    let ink = if accent {
+        palette.on_accent
     } else {
         palette.ink
+    };
+    let ink_pressed = if accent {
+        palette.on_accent_pressed
+    } else {
+        palette.muted
+    };
+    let disabled_fill = if accent {
+        palette.accent_fill_disabled
+    } else if subtle {
+        CLEAR
+    } else {
+        palette.control_fill_disabled
+    };
+    let disabled_ink = if accent {
+        palette.on_accent_disabled
+    } else {
+        palette.disabled_text
     };
 
     let mut shell = nsh_base::button()
@@ -176,13 +196,7 @@ fn button_shell(
         .border_1()
         .border_color(soft)
         .bg(resting)
-        .text_color(move || {
-            if disabled.get() {
-                palette.disabled_text
-            } else {
-                ink
-            }
-        })
+        .text_color(move || if disabled.get() { disabled_ink } else { ink })
         .hover(move |style| {
             let style = style.bg(hover);
             if palette.high_contrast {
@@ -192,10 +206,10 @@ fn button_shell(
             }
         })
         .active(move |style| {
-            let style = style.bg(pressed);
+            let style = style.bg(pressed).text_color(ink_pressed);
             if palette.high_contrast {
                 style.border_color(palette.focus)
-            } else if primary {
+            } else if accent {
                 // The accent border is transparent while pressed, so the strong
                 // bottom line goes with it.
                 style.border_color(CLEAR)
@@ -208,25 +222,15 @@ fn button_shell(
         })
         .focus_visible(move |style| focus(style, palette))
         .disabled_style(move |style| {
-            let style = style
-                .bg(if filled {
-                    palette.disabled_surface
-                } else {
-                    CLEAR
-                })
-                .border_color(if primary {
-                    CLEAR
-                } else if palette.high_contrast {
-                    if outlined { palette.ink } else { CLEAR }
-                } else if appearance == Secondary {
-                    // A disabled standard button falls back to the solid 6% edge.
-                    Palette::CONTROL_EDGE
-                } else if appearance == Outline {
-                    palette.disabled_text
-                } else {
-                    CLEAR
-                });
-            if primary {
+            let style = style.bg(disabled_fill).border_color(if accent || subtle {
+                CLEAR
+            } else if palette.high_contrast {
+                palette.ink
+            } else {
+                // A disabled standard button falls back to the solid 6% edge.
+                Palette::CONTROL_EDGE
+            });
+            if accent {
                 style.border_color(CLEAR)
             } else {
                 style

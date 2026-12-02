@@ -14,7 +14,7 @@ Fluent NSH 是以 Microsoft Fluent 2 为设计参考的 Rust 原生组件库，�
 cargo run -p fluent-nsh-gallery --locked
 ```
 
-[Fluent NSH Gallery](gallery/src/component_gallery.rs) 展示默认（Medium）尺寸的 [Button、Checkbox、RadioGroup 和 Switch](src/controls.rs)。按钮提供五种外观和禁用样例；复选框展示受控混合态，单选组展示单一 Tab 停点和方向键换项，两个开关可独立切换。Fluent 层负责样式及受控值接口，NSH 负责基础事件与无障碍语义。交互结果直接显示在样例下方。
+[Fluent NSH Gallery](gallery/src/component_gallery.rs) 展示默认（Medium）尺寸的 [Button、Checkbox、RadioGroup 和 Switch](src/controls.rs)。按钮提供 WinUI 的三套外观（Default、Accent、Subtle）和禁用样例；复选框展示受控混合态，单选组展示单一 Tab 停点和方向键换项，两个开关可独立切换。Fluent 层负责样式及受控值接口，NSH 负责基础事件与无障碍语义。交互结果直接显示在样例下方。
 
 [Gallery 导航](gallery/src/gallery_navigation.rs)集成在自定义标题栏中，保留原生窗口按钮。侧栏按组件分组，每个页面入口在名称左侧显示随主题着色的 20 DIP Fluent SVG。展开 **Controls → Basic input** 可进入 **Button**，页面按 WinUI Gallery 展示四组示例：带禁用选项的文字按钮、图形按钮、内置样式与长文本换行，每组的 **Source code** 展开后可复制完整 Rust 用法。有上一页时，返回箭头出现在标题栏导航开关左侧；返回历史用尽时，箭头和占位一同消失。搜索按名称和关键词筛选，Ctrl+K 聚焦搜索框，Enter 打开首个结果，Escape 清除筛选或关闭窄窗侧栏。客户区宽度达到 1008 DIP 时，320 DIP 侧栏停靠，收起后保留 48 DIP 图标栏。宽度在 641 到不足 1008 DIP 时，保留图标栏，展开的侧栏覆盖页面。低于 641 DIP 时，侧栏收起后完全隐藏。点击侧栏外侧也可关闭浮层。切换页面保留当前进程中的示例状态。
 
@@ -44,7 +44,7 @@ cargo run -p fluent-nsh-gallery --bin fluent-nsh --locked
 
 ## 运行案例程序
 
-[showcase](showcase/Cargo.toml) 把一个组件单独渲染出来：没有侧栏、没有页标题、没有示例外壳，便于逐项对照 WinUI 对应页面的案例。目前从 Button 开始，内容取自 WinUI Gallery 的 `ButtonPage.xaml`：带禁用开关的文字按钮、50 DIP 图形按钮、内置样式（Accent 与 Subtle，另加本库的 Outline 与 Transparent），以及两种换行布局。
+[showcase](showcase/Cargo.toml) 把一个组件单独渲染出来：没有侧栏、没有页标题、没有示例外壳，便于逐项对照 WinUI 对应页面的案例。目前从 Button 开始，内容取自 WinUI Gallery 的 `ButtonPage.xaml`：带禁用开关的文字按钮、50 DIP 图形按钮、WinUI 的三套内置样式（Default、Accent、Subtle），以及两种换行布局。
 
 ```sh
 cargo run -p fluent-nsh-showcase --bin button --locked
