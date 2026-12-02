@@ -324,3 +324,37 @@ Gallery 通过 [`navigation_view_with_content_background`](../src/navigation_vie
 - [Button 探针](../scripts/windows/smoke_button_windows.py)普通与高对比度预览通过；[导航探针](../scripts/windows/smoke_navigation_windows.py)连续两次通过，新增真实鼠标按住的按下态取样；[基础控件](../scripts/windows/smoke_controls_windows.py)与 [Unified Gallery](../scripts/windows/smoke_unified_windows.py) 探针通过。
 - 探针口径同步改为从相邻像素推导期望值：内容描边由 `0.94 × 内容色` 推出，浮层描边由局部填充色按 6% / 9.8% 推出，不再写死旧调色板的数值。
 - 边界：强调色仍是固定蓝色而非系统强调色（NSH 无读取 API）；卡片表面保持不透明，规范表未列 `CardBackgroundFillColorDefault`；未实现文字缩放；浮动侧栏的模糊由 NSH 绘制，混合算法与 WinUI Composition 不同。100% DPI 与其他缩放、真实系统高对比度、讲述人与 macOS 桌面本轮未复验。
+
+## Button 案例程序（showcase）
+
+以当前未提交改动为基准，Windows x64 10.0.26200，150% DPI，NSH 0.7.2。新增 `showcase` 包，只渲染一个组件、不带 Gallery 外壳，用来逐项对照 WinUI Gallery 的 `ButtonPage.xaml`。
+
+- 内容取自官方 `ButtonPage.xaml`（`6da9e3ab`）：`ButtonSimple`（文字按钮加 `Disable button` 与点击输出）、`ButtonWithImage`（50 × 50）、`ButtonBuiltInStyles`（Accent 与 Subtle，另加本库的 Outline 与 Transparent）、`ButtonWrapping`（两条整宽长文本加两条 `MaxWidth=240` 换行按钮）。被官方注释掉的 `ButtonRevealStyle` 不实现。
+- `specimen_theme` 支持 `--light`、`--dark`、`--high-contrast-preview`、`--reduced-motion`，探针据此产出三张渲染。
+- [案例探针](../scripts/windows/smoke_button_specimen.py)通过：六个按钮与两条输出节点齐全；点文字按钮得到 `You clicked: Standard button`，第二次点击得到 `· 2 clicks`；勾选 `Disable button` 后按钮 `IsEnabled=False` 且点击不改变输出；取消勾选后再点得到 `· 3 clicks`；图形按钮点击与空格激活都生效；两个 240 DIP 上限的按钮宽度不超过 240 × 缩放且高度增长到三行，两条整宽按钮宽度不小于面板宽减 74 × 缩放；浅色、深色、高对比度三张截图的背景分别落在 `(243, 243, 243)`、`(32, 32, 32)`、`(0, 0, 0)`。
+- 截图前把指针移出窗口并重发 `WM_MOUSEMOVE`，否则 `PrintWindow` 可能抓到悬停淡出的中间帧，第一条整宽按钮会显示成 `(245, 245, 245)`。
+- 边界：案例程序只覆盖 Button；Outline 与 Transparent 是本库补充的外观，官方 Button 页没有这两项；真实系统高对比度、讲述人与 macOS 未在此程序上复验。
+
+## 按钮下沿：与官方逐像素对照
+
+用户反馈"白色为底的按钮下面那条灰色的线没有官方的深"。本轮直接打开本机安装的 WinUI 3 Gallery（`Microsoft.WinUI3ControlsGallery` 3.0.4，150% DPI）在 Button 页取像素，再与我们对齐。
+
+- 官方实测（`Standard XAML` 按钮，UIA 屏幕坐标 `[681, 631, 248, 48]`，客户区原点 `(125, 186)`）：按钮填充 `(251, 251, 251)`，上沿与左右各两行 `(229, 229, 229)`，**下沿两行 `(204, 204, 204)`**，周围卡片 `(243, 243, 243)`。
+- 差值来源：WinUI 的样式设 `BackgroundSizing="InnerBorderEdge"`，填充止于描边内沿，描边与**页面**做 alpha 合成——`ControlStrokeColorSecondary` 16.1% 黑叠在 243 上正好是 204。NSH 把描边画在填充**之上**，同样的 16.1% 白底合成得到 214，因此我们的线比官方浅 10 个色阶，正是用户看到的现象。
+- 改法：`Palette::CONTROL_EDGE` / `CONTROL_EDGE_STRONG` 不再存原始 alpha，改存"WinUI 的描边色在页面底色上合成后的像素"，深色 `#303030`（48）与 `#353535`（53）。强调按钮的描边本来就叠在自己的强调色填充上，保持 alpha 不变。
+- 浅色的两档按**墨量**而非像素值配平：1 DIP 在 150% 下是 1.5 设备像素，我们只能画一整行加一行半覆盖（例如 222 与 238），官方是两整行 229 / 204。按 `Σ(255−值)` 计墨量，官方上沿 52、下沿 102；取上沿 `#DEDEDE`（222/238，墨量 50，96%）与下沿 `#B6B6B6`（182/218，墨量 112，110%）最接近，深色下沿 48。
+- 探针改为断言绝对像素：[Button 探针](../scripts/windows/smoke_button_windows.py) `check_border` 浅色断言 222 / 182、深色 53 / 48，强调按钮断言 `(34, 120, 194)` / `(9, 65, 113)` 与深色 `(36, 107, 170)` / `(15, 81, 141)`；普通与高对比度预览通过。浅色页面变短后，`check_border` 会先把目标滚到整块进入客户区再截图，否则采到的是滚动前的坐标。
+- 新增单测 `the_elevation_edges_render_the_winui_pixels`（`src/theme.rs`）。
+- 仍存的差异：我们的按钮填充是不透明 `#FFFFFF`，WinUI 的 `ControlFillColorDefault` 是 `#B3FFFFFF` 叠在卡片上得到 251；本轮只对齐描边，未改填充。
+
+## 界面字体
+
+用户问"我们现在用的字体是什么"。此前我们没有设过字体族，只有源码面板显式用了 `Cascadia Mono`，其余全部继承平台默认。
+
+- WinUI 3 的模板只写 `FontFamily="{ThemeResource ContentControlThemeFontFamily}"`，该资源是 `XamlAutoFontFamily`：Windows 11 上解析为 **Segoe UI Variable Text**，Windows 10 上回退 **Segoe UI**；两者度量相同（14 DIP 的 `Standard button` 在 150% 下都是 149 设备像素）。
+- 不设族名时直接落到系统 UI 字体：本机（中文）是 **Microsoft YaHei UI**，同一串标签墨迹 163 × 17，比 Segoe UI 宽约 9%。
+- 改法：新增 [`UI_FONT`](../src/theme.rs)，在 [`fluent_window`](../src/window.rs) 的内容根上按它设置族名，所有子元素继承；调用方仍可在自己的元素上覆盖。实验确认继承生效：把容器设成 `Segoe UI Variable Text` 或 `Segoe UI`，标签墨迹都是 149 × 16。
+- 平台取值：`UI_FONT` 是 `Option<&str>`。Windows 是 `Some("Segoe UI")`；**macOS 与 Linux 是 `None`**，即不设族名、由 NSH 跟随平台 UI 字体（macOS 的 SF Pro、Linux 发行版自己的 UI 字体）。原因有两层：Segoe UI 只在 Windows 上安装（macOS/Linux 没有），且它是微软专有字体、不能随应用分发。若在 macOS 上强行写 `Segoe UI`，`nsh-platform-macos/src/text.rs` 的 `listed_fonts` 找不到族名，会打一条 `font family ... is not available; using the system font` 并回落到系统字体——功能不变，但每个窗口多一条无意义告警，所以改成不设。单测 `the_ui_font_follows_the_platform` 锁住这条平台差异。
+- 探针加了字体证据：[案例程序探针](../scripts/windows/smoke_button_specimen.py) 的 `label_ink()` 断言 `Standard button` 的墨迹宽度等于 `round(149 × scale / 1.5) ± 5`；[Button 探针](../scripts/windows/smoke_button_windows.py) 的暗像素数从 738（YaHei）降到 538，界改为 470–620，并记录加粗（766）会越界。
+- 差异与边界：只给一个族名，没有 Win11 Variable 字体的 optical size 轴；中文缺字仍由 DirectWrite 回退（与 WinUI 相同）；系统级"文字大小"缩放未验证；macOS/Linux 的字形与度量由各自系统字体决定，本仓库只有 Windows 的原生验证，macOS 仅 Apple Silicon 交叉 Clippy，因此"macOS 跟随 SF Pro"是读 NSH 源码得出的结论，未经真实窗口测量。
+- 探针校准：换字体后页面变短，`smoke_navigation_windows.py` 的浅色 Acrylic 幽灵对比从约 3.2 降到 1.3（更亮的 `surface` 与分层墨色），阈值从 3 调到 1，并注明不透明窗格会量到 0.0。

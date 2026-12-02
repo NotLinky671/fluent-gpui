@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace]
-members = ["gallery"]
+members = ["gallery", "showcase"]
 
 [dependencies]
 flate2 = "1"

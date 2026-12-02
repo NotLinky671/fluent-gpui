@@ -174,24 +174,27 @@ pub fn fluent_window<E: IntoElement>(
         })
         .content(move || {
             provide_context(theme);
-            view()
-                .flex_1()
-                .min_h(px(0.0))
-                .style_when(
-                    move || {
-                        backdrop.is_some_and(|controller| {
-                            controller.effective() == WindowBackdrop::Solid
-                        })
-                    },
-                    move |style| {
-                        style.bg(if palette.high_contrast {
-                            palette.canvas
-                        } else {
-                            palette.surface
-                        })
-                    },
-                )
-                .child(content())
+            let root = view().flex_1().min_h(px(0.0));
+            // Windows pins WinUI's family; elsewhere NSH keeps the platform UI
+            // font, so the family stays unset.
+            let root = match crate::theme::UI_FONT {
+                Some(font) => root.font_family(font),
+                None => root,
+            };
+            root.style_when(
+                move || {
+                    backdrop
+                        .is_some_and(|controller| controller.effective() == WindowBackdrop::Solid)
+                },
+                move |style| {
+                    style.bg(if palette.high_contrast {
+                        palette.canvas
+                    } else {
+                        palette.surface
+                    })
+                },
+            )
+            .child(content())
         })
 }
 

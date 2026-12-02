@@ -4,7 +4,7 @@
 
 Fluent NSH is a Rust native component library inspired by Microsoft Fluent 2. The separate [Gallery application](gallery/Cargo.toml) exercises the library’s public APIs in a desktop window. The project uses the published Native Shell (NSH) 0.7.2 crates. The Gallery has Windows and macOS launchers. Windows has been verified on a native desktop. The Apple Silicon target has been cross-checked, and macOS desktop behavior still needs verification.
 
-The [WinUI style guide](docs/winui-style-guide.md) documents the design reference for color, typography, spacing, and control defaults. The [migration archive](docs/migration-from-gpui.md) retains the previous implementation, component specifications, and visual baselines.
+The [WinUI style guide](docs/winui-style-guide.md) documents the design reference for color, typography, spacing, and control defaults. Window content draws in Segoe UI on Windows, the family WinUI resolves `XamlAutoFontFamily` to; macOS and Linux keep the system UI font, and `font_family` on any element overrides either. The [migration archive](docs/migration-from-gpui.md) retains the previous implementation, component specifications, and visual baselines.
 
 ## Run the Gallery
 
@@ -19,6 +19,16 @@ The [Gallery](gallery/src/component_gallery.rs) includes Button, Checkbox, Radio
 At a client width of 1008 DIP or more, the 320 DIP sidebar docks and can collapse to a 48 DIP icon rail. From 641 DIP to just under 1008 DIP, the rail is the default and the full sidebar opens over the page. Below 641 DIP, the toggle opens the overlay from a fully hidden sidebar. Expand **Controls → Basic input** to open **Button**, which shows the WinUI Gallery examples: a text button with a disable option, a graphic button, the built-in styles, and long text that wraps, each with a Rust usage example that can be copied while **Source code** is expanded. Press Ctrl+K to focus search and Enter to open the first result. **Settings** opens from the bottom of the sidebar. The Gallery remembers navigation and sample values during the session.
 
 **App theme** switches between Light and Dark. **Window backdrop** offers Mica, Mica Alt, Desktop Acrylic and Solid on Windows 11 22H2 or later. Earlier Windows versions and high-contrast mode use a solid surface. On macOS the choices are System material and Solid, with a solid fallback while Reduce Transparency is enabled. The content area shows that material through WinUI's `LayerFillColorDefault` layer (50 % white in Light, 30 % `#3A3A3A` in Dark), under an 8 DIP top-left corner and a 1 DIP `CardStrokeColorDefault` edge; high-contrast mode fills it solid and drops the edge. Settings apply to the current session.
+
+## Run the showcase
+
+The [showcase](showcase/Cargo.toml) renders one component on its own — no sidebar, no page header, no sample chrome — so a component can be compared with its WinUI page case by case. It starts with Button, following WinUI Gallery's `ButtonPage.xaml`: a text button with its disable switch, a 50 DIP graphic button, the built-in styles (Accent and Subtle, plus this library's Outline and Transparent), and the two wrapping layouts.
+
+```sh
+cargo run -p fluent-nsh-showcase --bin button --locked
+```
+
+`--light`, `--dark`, `--high-contrast-preview` and `--reduced-motion` pin the theme for a review or a screenshot. `scripts/windows/smoke_button_specimen.py` drives the window through every case and saves the light, dark and high-contrast renders.
 
 ## Public APIs
 

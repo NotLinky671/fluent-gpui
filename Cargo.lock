@@ -593,6 +593,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluent-nsh-showcase"
+version = "0.1.0"
+dependencies = [
+ "fluent-nsh",
+ "nsh-core",
+]
+
+[[package]]
 name = "foldhash"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

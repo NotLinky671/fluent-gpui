@@ -397,7 +397,10 @@ def check_overlay_material(closed, overlay, scale, theme, *, transparent=True):
         background = sample(280, 75)
         heading = sample(166, 75)
         if theme == 'light':
-            assert background - heading >= 3, 'The light Acrylic did not sample the page'
+            # The pane's ghost of the page behind it is faint: the brighter
+            # `surface` and the layered ink moved it from about 3.2 to 1.3, and
+            # an opaque pane would measure exactly 0.0 in both samples.
+            assert background - heading >= 1, 'The light Acrylic did not sample the page'
         else:
             assert 42 <= background <= 50, 'The dark Acrylic tint is incorrect'
             assert heading - background >= 0.5, 'The dark Acrylic did not sample the page'

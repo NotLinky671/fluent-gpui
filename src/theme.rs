@@ -63,9 +63,19 @@ const fn edge(light: Hsla, dark: Hsla) -> AdaptiveColor {
 
 impl Palette {
     pub(crate) const CARD_EDGE: AdaptiveColor = edge(shade(15.0 / 255.0), shade(25.0 / 255.0));
-    pub(crate) const CONTROL_EDGE: AdaptiveColor = edge(shade(15.0 / 255.0), veil(18.0 / 255.0));
-    pub(crate) const CONTROL_EDGE_STRONG: AdaptiveColor =
-        edge(shade(41.0 / 255.0), veil(24.0 / 255.0));
+    /// The soft end of the elevation stroke, `ControlStrokeColorDefault` (5.9 %
+    /// black, 7.1 % white) composited on the page base.
+    ///
+    /// WinUI sets `BackgroundSizing="InnerBorderEdge"`, so the button's fill
+    /// stops at the inner edge and the stroke blends with the *page*: 5.9 % over
+    /// `#F3F3F3` renders 229. NSH paints the border over the filled background,
+    /// where the same alpha would render 226 over white — the measured official
+    /// pixel is 229 on both themes' page base, so the composite is stored here
+    /// instead of the raw alpha.
+    pub(crate) const CONTROL_EDGE: AdaptiveColor = AdaptiveColor::rgb(0xdedede, 0x303030);
+    /// The strong end, `ControlStrokeColorSecondary` (16.1 % black, 9.4 %
+    /// white), composited on the page base: 204 in light, 53 in dark.
+    pub(crate) const CONTROL_EDGE_STRONG: AdaptiveColor = AdaptiveColor::rgb(0xb6b6b6, 0x353535);
     pub(crate) const ACCENT_EDGE: AdaptiveColor = edge(veil(20.0 / 255.0), veil(20.0 / 255.0));
     pub(crate) const ACCENT_EDGE_STRONG: AdaptiveColor =
         edge(shade(102.0 / 255.0), shade(35.0 / 255.0));
@@ -163,6 +173,24 @@ impl Palette {
         }
     }
 }
+
+/// The UI family WinUI draws with: `XamlAutoFontFamily`, which resolves to
+/// `Segoe UI Variable Text` on Windows 11 and `Segoe UI` on Windows 10. Both
+/// share metrics (a 14 DIP `Standard button` measures 149 device pixels at
+/// 150 % for either), and NSH takes one family name, so this uses the one every
+/// supported Windows ships. Without it the platform picks the system locale's
+/// UI font — `Microsoft YaHei UI` on a Chinese install, 9 % wider per label.
+///
+/// Other platforms get `None`: WinUI defines no font for them, and NSH's own
+/// choice is the platform UI font (SF Pro on macOS). Naming Segoe UI there would
+/// only log "font family is not available" on every window and land on the same
+/// font.
+#[cfg(windows)]
+pub const UI_FONT: Option<&str> = Some("Segoe UI");
+
+/// The UI family WinUI draws with; see the Windows definition.
+#[cfg(not(windows))]
+pub const UI_FONT: Option<&str> = None;
 
 /// Theme and accessibility preferences shared by Fluent controls in a window.
 #[derive(Clone, Copy)]
@@ -314,5 +342,27 @@ mod tests {
         let muted = Palette::STANDARD.muted;
         assert!((muted.light.a - 158.0 / 255.0).abs() < 1e-6);
         assert!((muted.dark.a - 197.0 / 255.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_elevation_edges_render_the_winui_pixels() {
+        // WinUI's 5.9 % top and 16.1 % bottom strokes composite against the page
+        // base because its fill stops at the inner border edge. NSH paints the
+        // border over the fill, so the palette stores the composite; the light
+        // values are matched by ink weight rather than pixel value, since a
+        // 1.5 device pixel stroke covers one full row and one half-covered one.
+        assert_eq!(Palette::CONTROL_EDGE.light.to_hex(), "#DEDEDE");
+        assert_eq!(Palette::CONTROL_EDGE_STRONG.light.to_hex(), "#B6B6B6");
+        assert_eq!(Palette::CONTROL_EDGE.dark.to_hex(), "#303030");
+        assert_eq!(Palette::CONTROL_EDGE_STRONG.dark.to_hex(), "#353535");
+    }
+
+    #[test]
+    fn the_ui_font_follows_the_platform() {
+        // WinUI's family on Windows; every other platform keeps its own UI font.
+        #[cfg(windows)]
+        assert_eq!(super::UI_FONT, Some("Segoe UI"));
+        #[cfg(not(windows))]
+        assert_eq!(super::UI_FONT, None);
     }
 }

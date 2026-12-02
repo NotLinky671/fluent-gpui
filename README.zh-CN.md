@@ -4,7 +4,7 @@
 
 Fluent NSH 是以 Microsoft Fluent 2 为设计参考的 Rust 原生组件库，使用 crates.io 上的 Native Shell（NSH）0.7.2。[独立 Gallery 应用](gallery/Cargo.toml)通过库的公开 API 展示及验证组件。Gallery 提供 Windows 和 macOS 启动入口。Windows 已完成原生验证，macOS 已通过 Apple Silicon 交叉检查，桌面交互仍待验证。
 
-颜色、字体、间距和控件默认值的设计基准见 [WinUI 样式规范](docs/winui-style-guide.md)。旧 GPUI 版本、组件规格和视觉基线见[迁移档案](docs/migration-from-gpui.md)。
+颜色、字体、间距和控件默认值的设计基准见 [WinUI 样式规范](docs/winui-style-guide.md)。窗口内容在 Windows 上使用 Segoe UI——WinUI 的 `XamlAutoFontFamily` 解析到的字体；macOS 与 Linux 跟随系统 UI 字体；在元素上设 `font_family` 可覆盖。旧 GPUI 版本、组件规格和视觉基线见[迁移档案](docs/migration-from-gpui.md)。
 
 ## 运行
 
@@ -41,6 +41,16 @@ cargo run -p fluent-nsh-gallery --bin fluent-nsh --locked
 - [Dialog](src/dialog.rs) 使用 NSH 原生模态容器、Fluent 的 250 ms 缩放/淡入淡出和应用内按键处理。关闭后恢复触发器焦点，Windows 关闭动画效果时直接完成进出场。
 - [TextInput](src/text_input.rs) 使用 Windows RichEdit，公开受控值、UTF-16 选区、提交、只读、禁用和遮罩。焦点位于文本框时用 F2 来回切换遮罩。
 - [Carousel](src/carousel.rs) 提供两侧预览、按钮和方向键、循环、反向重定向以及 reduced motion。UI Automation 通过分组名称获取当前页内容。
+
+## 运行案例程序
+
+[showcase](showcase/Cargo.toml) 把一个组件单独渲染出来：没有侧栏、没有页标题、没有示例外壳，便于逐项对照 WinUI 对应页面的案例。目前从 Button 开始，内容取自 WinUI Gallery 的 `ButtonPage.xaml`：带禁用开关的文字按钮、50 DIP 图形按钮、内置样式（Accent 与 Subtle，另加本库的 Outline 与 Transparent），以及两种换行布局。
+
+```sh
+cargo run -p fluent-nsh-showcase --bin button --locked
+```
+
+`--light`、`--dark`、`--high-contrast-preview`、`--reduced-motion` 可固定主题，便于评审或截图。`scripts/windows/smoke_button_specimen.py` 会驱动窗口走完所有案例，并保存浅色、深色与高对比度三张截图。
 
 ## 公开 API
 

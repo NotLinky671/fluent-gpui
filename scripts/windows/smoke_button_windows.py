@@ -115,10 +115,14 @@ def scroll_pane_to(probe, name, role=None):
 
 
 def scroll_to(probe, name, role=None):
-    for _ in range(24):
+    origin = helpers.client_origin(probe.hwnd)[1]
+    for _ in range(32):
         if client_point(probe, name, role):
             return
-        wheel(probe, 1)
+        # A shorter page can leave the target above the viewport after a wheel
+        # tick, so walk in the direction the node actually sits.
+        above = shown(probe, name, role)[0]['bounds'][1] - origin < 0
+        wheel(probe, -1 if above else 1)
     raise AssertionError(f'{name!r} never came into the client area')
 
 
@@ -151,35 +155,40 @@ def clipboard_text():
         user32.CloseClipboard()
 
 
-def blend(base, overlay, alpha):
-    """The Fluent border is an alpha stroke, so it blends with what it covers."""
-    return tuple(round(base[i] * (1 - alpha) + overlay[i] * alpha) for i in range(3))
-
-
-def check_border(probe, label, top, bottom, top_over, bottom_over, tolerance=3):
+def check_border(probe, label, top, bottom, tolerance=3):
     scroll_to_top(probe)
     scroll_to(probe, label, 'Button')
     time.sleep(0.2)
-    image = capture(probe.hwnd, output_size=None)
     origin = helpers.client_origin(probe.hwnd)
+    viewport = helpers.client_size(probe.hwnd)[1]
+    # The page shrank with the WinUI metrics, so a wheel tick can leave the last
+    # row of the target below the client area; keep walking down until both rows
+    # fit, then capture, so the sampled coordinates match the pixels.
+    for _ in range(8):
+        node = shown(probe, label, 'Button')[0]
+        x, y, width, height = node['bounds']
+        top_row = y - origin[1]
+        if 0 <= top_row - 1 and top_row + height + 2 < viewport:
+            break
+        wheel(probe, 1)
+        time.sleep(0.15)
+    assert top_row - 1 >= 0 and top_row + height + 2 < viewport, (
+        f'{label} sits outside the client area: {top_row} + {height} in {viewport}'
+    )
+    image = capture(probe.hwnd, output_size=None)
     node = shown(probe, label, 'Button')[0]
     x, y, width, height = node['bounds']
     left, top_row = x - origin[0], y - origin[1]
     middle = left + width // 2
-    fill = image.getpixel((left + 8, top_row + 8))
-    for edge, rows, alpha, over in (
-        ('top', range(top_row - 1, top_row + 3), top, top_over),
-        ('bottom', range(top_row + height - 1, top_row + height + 3), bottom, bottom_over),
+    for edge, rows, want in (
+        ('top', range(top_row - 1, top_row + 3), top),
+        ('bottom', range(top_row + height - 1, top_row + height + 3), bottom),
     ):
-        want = blend(fill, over, alpha)
         seen = [(row, image.getpixel((middle, row))) for row in rows]
         # A 1 DIP stroke sits on a fractional device row, so it may spread over
-        # two rows; the token colour has to show up on one of them.
+        # two rows; the expected colour has to show up on one of them.
         if not any(all(abs(got[i] - want[i]) <= tolerance for i in range(3)) for _, got in seen):
-            raise AssertionError(
-                f'{label} {edge} edge is {seen}, expected {want} '
-                f'({alpha * 100:.1f}% over {fill})'
-            )
+            raise AssertionError(f'{label} {edge} edge is {seen}, expected {want}')
 
 
 def pixels(probe, point):
@@ -214,7 +223,10 @@ def text_example(probe):
     # WinUI's Button style sets FontWeight="Normal" at 14 DIP. Semibold used to
     # paint 1071 dark pixels here; the normal weight paints 738.
     ink = label_ink(probe, TEXT_BUTTON)
-    assert 600 < ink < 900, f'the standard label paints {ink} dark pixels'
+    # WinUI draws the label in Segoe UI Variable Text at 14 DIP, normal
+    # weight. That paints 538 dark pixels here; the semibold weight it
+    # replaced paints 766, and Microsoft YaHei UI painted 738 at the normal weight.
+    assert 470 < ink < 620, f'the standard label paints {ink} dark pixels'
     click(probe, TEXT_BUTTON)
     shown(probe, FIRST_CLICK)
 
@@ -348,8 +360,8 @@ def styles_and_wrapping(probe):
     # that the light dictionary flips onto the bottom edge and the dark one
     # leaves along the top. The accent brush carries the flip in both themes,
     # so its 40% edge always lands along the bottom.
-    check_border(probe, PRIMARY_BUTTON, 20 / 255, 102 / 255, (255, 255, 255), (0, 0, 0))
-    check_border(probe, TEXT_BUTTON, 15 / 255, 41 / 255, (0, 0, 0), (0, 0, 0))
+    check_border(probe, PRIMARY_BUTTON, (34, 120, 194), (9, 65, 113))
+    check_border(probe, TEXT_BUTTON, (222, 222, 222), (182, 182, 182))
 
 
 def navigation(probe):
@@ -391,9 +403,9 @@ def dark(probe):
     eventually(lambda: max(pixels(probe, (700, 900))) < 90, 'the page stayed light')
     save(probe, 'dark')
     scroll_to(probe, TEXT_BUTTON, 'Button')
-    check_border(probe, TEXT_BUTTON, 24 / 255, 18 / 255, (255, 255, 255), (255, 255, 255))
+    check_border(probe, TEXT_BUTTON, (53, 53, 53), (48, 48, 48))
     scroll_to(probe, PRIMARY_BUTTON, 'Button')
-    check_border(probe, PRIMARY_BUTTON, 20 / 255, 35 / 255, (255, 255, 255), (0, 0, 0))
+    check_border(probe, PRIMARY_BUTTON, (36, 107, 170), (15, 81, 141))
     scroll_pane_to(probe, 'Settings', 'Button')
     click(probe, 'Settings', 'Button')
     click(probe, 'App theme, Dark', 'ComboBox')
