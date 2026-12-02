@@ -8,6 +8,6 @@
 | 导航与 Gallery | [NavigationView](../../src/navigation_view.rs)实现通用侧栏、展开收起、三档布局、搜索及返回交互。[Gallery](../../gallery/src/component_gallery.rs)持有示例状态，[导航接线](../../gallery/src/gallery_navigation.rs)提供分组、路由和历史，[设置页](../../gallery/src/gallery_settings.rs)调用主题及窗口 API。内容区在停靠和紧凑图标栏布局从圆角边框内沿起填充，描边直接叠在窗口底色上。浮动侧栏模糊窗口内内容并叠加 Acrylic 着色和细颗粒，系统关闭透明效果和高对比度时各用相应实色。用[导航探针](../../scripts/windows/smoke_navigation_windows.py)验证布局、材质和边线，用[Button 探针](../../scripts/windows/smoke_button_windows.py)验证示例、剪贴板及源码区的 UI Automation 展开状态。 |
 | 组件样式与受控状态 | [按钮和选择控件](../../src/controls.rs)、[表单](../../src/form.rs)、[输入](../../src/text_input.rs)及[单选 Combobox](../../src/combobox.rs)。反馈表单的接线在[表单样例](../../gallery/src/form_demo.rs)，用[控件探针](../../scripts/windows/smoke_controls_windows.py)和[表单探针](../../scripts/windows/smoke_form_windows.py)验证。 |
 | 弹窗、动效和无障碍 | [Dialog](../../src/dialog.rs)、[Carousel](../../src/carousel.rs)与[辅助功能选项](../../src/theme.rs)。[三组件探针](../../scripts/windows/smoke_windows.py)覆盖原生交互及预览模式，[统一 Gallery 探针](../../scripts/windows/smoke_unified_windows.py)覆盖跨组件焦点。 |
-| 图标和设计参考 | [图标查找](../../src/icons.rs)、[图标浏览器](../../gallery/src/gallery_icons.rs)和[生成脚本](../../scripts/generate_icons.py)。[Fluent token 快照](../../design/fluent-tokens.json)供组件样式参考。 |
+| 图标和设计参考 | [图标查找](../../src/icons.rs)、[图标浏览器](../../gallery/src/gallery_icons.rs)和[生成脚本](../../scripts/generate_icons.py)。[WinUI 样式规范](../winui-style-guide.md)记录字体、配色、几何和控件基准。[Fluent token 快照](../../design/fluent-tokens.json)供补充查询。 |
 
 历史行为和视觉夹具可从 [GPUI 迁移档案](../migration-from-gpui.md)查阅。平台与主题的验证结果见 [Windows 验证记录](../validation-windows.md)。

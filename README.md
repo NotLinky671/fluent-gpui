@@ -4,7 +4,7 @@
 
 Fluent NSH is a Rust native component library inspired by Microsoft Fluent 2. The separate [Gallery application](gallery/Cargo.toml) exercises the library’s public APIs in a desktop window. The project uses the published Native Shell (NSH) 0.7.2 crates. The Gallery has Windows and macOS launchers. Windows has been verified on a native desktop. The Apple Silicon target has been cross-checked, and macOS desktop behavior still needs verification.
 
-The [migration archive](docs/migration-from-gpui.md) retains the previous implementation, component specifications, and visual baselines.
+The [WinUI style guide](docs/winui-style-guide.md) documents the design reference for color, typography, spacing, and control defaults. The [migration archive](docs/migration-from-gpui.md) retains the previous implementation, component specifications, and visual baselines.
 
 ## Run the Gallery
 

@@ -4,7 +4,7 @@
 
 Fluent NSH 是以 Microsoft Fluent 2 为设计参考的 Rust 原生组件库，使用 crates.io 上的 Native Shell（NSH）0.7.2。[独立 Gallery 应用](gallery/Cargo.toml)通过库的公开 API 展示及验证组件。Gallery 提供 Windows 和 macOS 启动入口。Windows 已完成原生验证，macOS 已通过 Apple Silicon 交叉检查，桌面交互仍待验证。
 
-旧 GPUI 版本、组件规格和视觉基线见[迁移档案](docs/migration-from-gpui.md)。
+颜色、字体、间距和控件默认值的设计基准见 [WinUI 样式规范](docs/winui-style-guide.md)。旧 GPUI 版本、组件规格和视觉基线见[迁移档案](docs/migration-from-gpui.md)。
 
 ## 运行
 
