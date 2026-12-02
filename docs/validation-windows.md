@@ -311,3 +311,16 @@ Gallery 通过 [`navigation_view_with_content_background`](../src/navigation_vie
 - [Button 探针](../scripts/windows/smoke_button_windows.py)普通和对比度预览通过。普通模式核对固定名称、UIA 展开/收起操作、Tab 顺序、从 Copy 收起后焦点回到触发器及剪贴板内容。旧版二进制在披露状态断言失败。实现采用与导航组相同的 NSH View 展开语义。
 - [导航探针](../scripts/windows/smoke_navigation_windows.py)普通和对比度预览通过。停靠区普通模式仍核对圆角和分割线，高对比度预览核对内容区及分割线位置的系统预览色。Settings 选中底色在真实鼠标离开行后取样，以区分选中与选中加悬停。基础控件、Unified Gallery 和表单探针通过。
 - 工作区格式检查、Clippy、11 项 Rust 测试、文档生成、构建和离线依赖审计通过。RustSec 缓存版本 `05e4504`（2026-11-29），本轮未联网核对更新或撤回。macOS Apple Silicon 目标的跨平台 Clippy 通过（macOS 14.5 SDK）。真实高对比度主题、讲述人和 macOS 桌面未复验。探针输出在 `target/button-review-fix/`。
+
+## WinUI 样式规范对齐
+
+以 `d715790` 加本轮未提交改动为基准。Windows x64 10.0.26200，150% DPI，Rust 1.98.0，NSH 0.7.2。按 [WinUI 样式规范](../docs/winui-style-guide.md) 修正颜色、控件度量、对话框与 Gallery 排版。
+
+- 调色板改成"最底层实色加分层"：`canvas` 取 `SolidBackgroundFillColorBase`（`#F3F3F3` / `#202020`），`ink`、`muted`、`section_border` 在给定背景上按 WinUI 的 alpha 合成，混合在线性空间完成。实测 50% 白叠在 Mica `(238, 244, 249)` 上得到 `(244, 247, 250)`，与线性混合相符，sRGB 直接插值会得到 246。卡片描边 `CardStrokeColorDefault` 浅色 6%、深色 10%。
+- 按钮改为 WinUI 的 `11, 5, 11, 6` 内边距、32 DIP 高、宽度随内容（原先固定 96 DIP 最小宽），字重 400。实测 `Standard button` 134.67 × 32、`Primary style button` 160 × 32、`Subtle style button` 152 × 32 DIP。抬升描边浅色下沿 16%、深色上沿 9.4%、强调按钮两种主题都在下沿，像素实测 `(240, 240, 240)` 与 `(214, 214, 214)`，与 WinUI 的 6% / 16% 一致。
+- 复选框 20 DIP 方框、4 DIP 圆角、120 DIP 最小宽；单选 20 DIP 圆点、10 DIP 内点、120 DIP 最小宽；开关轨道 40 × 20 DIP、滑块 12 DIP、行程 20 DIP。对话框按 `ContentDialogMinWidth` / `MaxWidth` 改为 320–548 DIP，底色取窗口底色、描边浅色 16%、深色卡片描边、高对比度用文字色；实测宽度 544 DIP、底色 `(243, 243, 243)`、描边 `(204, 204, 204)`。
+- 侧栏补齐四态：静止透明、悬停 `SubtleFillColorSecondary`、按下 `SubtleFillColorTertiary`、选中 `Secondary` 加 3 DIP 指示条。标题栏按钮同样有按下态，高对比度沿用系统高亮色。
+- Gallery 排版对齐规范：页面标题 28 DIP、示例标题与卡片标题 14 DIP 半粗、状态行与代码块 12 DIP、Icons 页标题 28 DIP。
+- [Button 探针](../scripts/windows/smoke_button_windows.py)普通与高对比度预览通过；[导航探针](../scripts/windows/smoke_navigation_windows.py)连续两次通过，新增真实鼠标按住的按下态取样；[基础控件](../scripts/windows/smoke_controls_windows.py)与 [Unified Gallery](../scripts/windows/smoke_unified_windows.py) 探针通过。
+- 探针口径同步改为从相邻像素推导期望值：内容描边由 `0.94 × 内容色` 推出，浮层描边由局部填充色按 6% / 9.8% 推出，不再写死旧调色板的数值。
+- 边界：强调色仍是固定蓝色而非系统强调色（NSH 无读取 API）；卡片表面保持不透明，规范表未列 `CardBackgroundFillColorDefault`；未实现文字缩放；浮动侧栏的模糊由 NSH 绘制，混合算法与 WinUI Composition 不同。100% DPI 与其他缩放、真实系统高对比度、讲述人与 macOS 桌面本轮未复验。

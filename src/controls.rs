@@ -43,9 +43,12 @@ pub fn fluent_button(
         palette.ink
     };
     button_shell(palette, appearance, disabled, label.into(), press)
-        .min_w(px(96.0))
+        // WinUI's Button style: `Padding="11,5,11,6"` and no minimum width —
+        // the button is as wide as its text plus that padding.
         .min_h(px(32.0))
-        .px_3()
+        .px(px(11.0))
+        .pt(px(5.0))
+        .pb(px(6.0))
         .child(
             text(label)
                 // WinUI's Button style sets FontWeight="Normal" (with

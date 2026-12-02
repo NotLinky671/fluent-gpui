@@ -144,7 +144,7 @@ fn status(value: impl Fn() -> String + 'static, p: Palette) -> impl IntoElement 
         .border_1()
         .border_color(p.section_border)
         .bg(p.canvas)
-        .child(text(value).text_size(px(13.0)).text_color(p.ink))
+        .child(text(value).text_size(px(12.0)).text_color(p.ink))
 }
 
 fn demo(
@@ -178,7 +178,7 @@ fn demo(
                 .accessibility_elements_hidden(heading_hidden)
                 .role(AccessibilityRole::Header)
                 .accessibility_level(2_u32)
-                .text_size(px(20.0))
+                .text_size(px(14.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.ink),
         )

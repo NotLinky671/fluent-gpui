@@ -26,7 +26,7 @@ At a client width of 1008 DIP or more, the 320 DIP sidebar docks and can collaps
 
 [FluentTheme](src/theme.rs) binds the app’s color scheme and provides accessible colors. [The window API](src/window.rs) launches the native backend, creates themed windows, and supplies caption layout and system backdrop controls. The [Gallery settings page](gallery/src/gallery_settings.rs) uses these public APIs for theme and material selection.
 
-[Controls](src/controls.rs) provides the Fluent button, checkbox, radio group and switch. `fluent_button` is the text entry (96 × 32 DIP by default); `fluent_button_with` takes any content and an accessible name of its own, and shares the appearance, the states and the native button behaviour. Borders follow WinUI's elevation stroke: a standard button carries the stronger edge at the bottom in the light theme and at the top in the dark one, while an accent button keeps it at the bottom in both.
+[Controls](src/controls.rs) provides the Fluent button, checkbox, radio group and switch. `fluent_button` is the text entry (32 DIP tall, WinUI's 11/5/11/6 padding, width from its content); `fluent_button_with` takes any content and an accessible name of its own, and shares the appearance, the states and the native button behaviour. Borders follow WinUI's elevation stroke: a standard button carries the stronger edge at the bottom in the light theme and at the top in the dark one, while an accent button keeps it at the bottom in both.
 
 ## Design sources
 

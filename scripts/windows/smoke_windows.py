@@ -251,7 +251,7 @@ def dialog_smoke(probe):
         dismiss()
         tree = probe.snapshot('dialog-closing-' + name + '-uia')
         assert not any(node['dialog'] or node['focused'] for node in tree), 'Closing modal retained UIA focus or role'
-        probe.wait_for_pixel('dialog-' + name, scrim, (245, 245, 245))
+        probe.wait_for_pixel('dialog-' + name, scrim, (243, 243, 243))
         tree = probe.snapshot('dialog-' + name + '-uia')
         assert has_focus(tree, 'Open dialog'), 'Trigger focus did not return after exit'
 
@@ -384,7 +384,7 @@ def reduced_motion_smoke(probe, gallery):
 
     probe.key(0x1B)
     closed = first_change(probe, 'reduced-dialog-first-close', settled, scrim_region)
-    assert closed.getpixel(scrim) == (245, 245, 245), 'Dialog faded out under reduced motion'
+    assert closed.getpixel(scrim) == (243, 243, 243), 'Dialog faded out under reduced motion'
     assert not differs(gallery, closed, surface_region), 'Dialog surface remained visible on exit'
     wait_for_focus(probe, 'Open dialog')
     probe.snapshot('reduced-dialog-closed-uia')
@@ -498,7 +498,7 @@ def main():
             assert size == expected, f'Expected {expected} client pixels at {probe.scale:.0%}, got {size}'
             print(f'Client {size}, DPI scale {probe.scale:.0%}', flush=True)
             print(f'Mode {args.mode}, source: ' + ('Windows' if args.system_settings else 'Gallery'), flush=True)
-            expected_background = colors[0] if args.mode == 'high-contrast' else (245, 245, 245)
+            expected_background = colors[0] if args.mode == 'high-contrast' else (243, 243, 243)
             # The gallery heading distinguishes a complete black contrast frame from a blank surface.
             if args.mode == 'high-contrast':
                 eventually(lambda: has_color(capture(hwnd), (35, 40, 495, 85), colors[1]),

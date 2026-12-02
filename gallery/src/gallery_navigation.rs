@@ -275,7 +275,7 @@ pub(super) fn gallery_shell(
                                         .role(AccessibilityRole::Header)
                                         .accessibility_level(1_u32)
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_size(px(32.0))
+                                        .text_size(px(28.0))
                                         .text_color(p.ink),
                                     ),
                             )

@@ -43,10 +43,16 @@ enum PaneMode {
     Expanded,
 }
 
-// WinUI SubtleFillColorSecondary.
+// WinUI SubtleFillColorSecondary: hover, and the fill of a selected item.
 const NAVIGATION_HOVER_FILL: AdaptiveColor = AdaptiveColor {
     light: rgba(0x00000009).to_hsla(),
     dark: rgba(0xffffff0f).to_hsla(),
+};
+
+// WinUI SubtleFillColorTertiary: the press, and hovering a selected item.
+const NAVIGATION_PRESS_FILL: AdaptiveColor = AdaptiveColor {
+    light: rgba(0x00000006).to_hsla(),
+    dark: rgba(0xffffff0a).to_hsla(),
 };
 
 /// One leaf destination or expandable branch in a navigation pane.
@@ -541,6 +547,13 @@ fn chrome_button(markup: &'static str, label: &'static str, p: Palette) -> View 
         .role(AccessibilityRole::Button)
         .text_color(p.ink)
         .hover(move |style| style.bg(hover_fill).text_color(hover_ink))
+        .active(move |style| {
+            if p.high_contrast {
+                style.bg(p.action).text_color(p.action_text)
+            } else {
+                style.bg(NAVIGATION_PRESS_FILL)
+            }
+        })
         .focus_visible(move |style| focus_outline(style, p))
         .disabled_style(move |style| style.opacity(0.45))
         .child(chrome_icon(markup))
@@ -870,7 +883,7 @@ fn sidebar_row(
     p: Palette,
 ) -> View {
     // Hovering a selected NavigationView item uses SubtleFillColorTertiary.
-    let tertiary_fill = AdaptiveColor::new(rgba(0x00000006), rgba(0xffffff0a));
+    let tertiary_fill = NAVIGATION_PRESS_FILL;
     let (selection_fill, selection_ink) = if p.high_contrast {
         (p.action, p.action_text)
     } else {
@@ -916,6 +929,13 @@ fn sidebar_row(
                         NAVIGATION_HOVER_FILL
                     }
                 })
+            }
+        })
+        .active(move |style| {
+            if p.high_contrast {
+                style.bg(p.action).text_color(p.action_text)
+            } else {
+                style.bg(NAVIGATION_PRESS_FILL).text_color(p.ink)
             }
         })
         .focus_visible(move |style| focus_outline(style, p))

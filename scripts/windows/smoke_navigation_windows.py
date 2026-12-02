@@ -139,7 +139,7 @@ def check_basic_input_chevron(probe, entry):
     assert 6 <= width <= 9, f'Basic input chevron path should span about 7.5 DIP, got {width:.1f} DIP'
 
 
-def check_sidebar_fill(probe, entry, theme, *, selected=True, hovered=False):
+def check_sidebar_fill(probe, entry, theme, *, selected=True, hovered=False, pressed=False):
     left, top, width, height = entry['bounds']
     ox, oy = helpers.client_origin(probe.hwnd)
     right = left + width - ox
@@ -160,7 +160,7 @@ def check_sidebar_fill(probe, entry, theme, *, selected=True, hovered=False):
         else:
             overlay = 255 if theme == 'dark' else 0
             secondary, tertiary = (15, 10) if theme == 'dark' else (9, 6)
-            alpha = tertiary if selected and hovered else secondary
+            alpha = tertiary if pressed or (selected and hovered) else secondary
             expected = tuple(round((channel * (255 - alpha) + overlay * alpha) / 255)
                              for channel in backdrop)
         # A hovered row should have the same fill at its edge and in its interior.
@@ -173,7 +173,7 @@ def check_sidebar_fill(probe, entry, theme, *, selected=True, hovered=False):
                    for a, b in zip(frame.getpixel((x, y)), expected))
 
     eventually(matches, f'{entry["name"]} fill differs in {theme} '
-                        f'(selected={selected}, hovered={hovered})')
+                        f'(selected={selected}, hovered={hovered}, pressed={pressed})')
 
 
 @contextmanager
@@ -260,6 +260,25 @@ def check_sidebar_hover(probe, entry, theme, stage, *, selected):
         check_sidebar_fill(probe, entry, theme, selected=selected)
 
 
+def check_sidebar_press(probe, entry, theme, stage):
+    """Holding the pointer down on an item paints SubtleFillColorTertiary."""
+    if theme == 'contrast':
+        return
+    left, top, width, height = entry['bounds']
+    x = round(left + width - 16 * probe.scale)
+    y = round(top + height / 2)
+    previous = w.POINT()
+    assert u.GetCursorPos(c.byref(previous)), 'Cannot read the Windows cursor position'
+    assert u.SetCursorPos(x, y), 'Cannot move the Windows cursor'
+    u.mouse_event(0x0002, 0, 0, 0, 0)
+    try:
+        check_sidebar_fill(probe, entry, theme, selected=True, hovered=True, pressed=True)
+        save(probe, stage)
+    finally:
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        u.SetCursorPos(previous.x, previous.y)
+
+
 def check_content_edge(probe, theme, pane_width=PANE_WIDTH):
     frame = capture(probe.hwnd, output_size=None)
     x, y = (round(value * probe.scale) for value in (pane_width, 48))
@@ -321,18 +340,25 @@ def check_overlay_material(closed, overlay, scale, theme, *, transparent=True):
     right = edge - 1
     inset = dip(16)
     arc = range(1, dip(6) + 1)
-    border = {'contrast': 255, 'light': 224, 'dark': 66}[theme]
+    alpha = 25 if theme == 'dark' else 15
 
-    def near_border(x, y, tolerance=8):
-        return distance(overlay.getpixel((x, y)), (border,) * 3) <= tolerance
+    def stroke_over(background):
+        return tuple(round((255 - alpha) * channel / 255) for channel in background)
+
+    def near_border(x, y, fill, tolerance=8):
+        expected = (255,) * 3 if contrast else stroke_over(overlay.getpixel(fill))
+        return distance(overlay.getpixel((x, y)), expected) <= tolerance
 
     for name, y, inward in (('top', dip(48), 1), ('bottom', overlay.height - 1, -1)):
         cutout = overlay.getpixel((right, y))
         outside = overlay.getpixel((edge, y))
         assert distance(cutout, outside) <= 5, f'{name} corner covered the page'
-        assert near_border(right - inset, y), f'Missing {name} edge beside the corner'
-        assert near_border(right, y + inward * inset), f'Missing right edge beside the {name} corner'
-        assert any(near_border(right - dx, y + inward * dy, 64 if contrast else 8)
+        assert near_border(right - inset, y, (right - inset, y + inward * dip(4))), \
+            f'Missing {name} edge beside the corner'
+        assert near_border(right, y + inward * inset, (right - dip(4), y + inward * inset)), \
+            f'Missing right edge beside the {name} corner'
+        assert any(near_border(right - dx, y + inward * dy, (right - dip(6), y + inward * dip(6)),
+                               64 if contrast else 8)
                    for dx in arc for dy in arc), f'Missing {name} curved border'
 
     # The right end of the TextInput heading sits behind empty pane space.
@@ -531,6 +557,7 @@ def exercise(probe, contrast_preview):
     check_sidebar_fill(probe, overview, theme)
     save(probe, 'docked')
     check_sidebar_hover(probe, overview, theme, 'sidebar-selected-hover', selected=True)
+    check_sidebar_press(probe, overview, theme, 'sidebar-selected-pressed')
 
     click(probe.hwnd, *sidebar_icon_point(probe, 'Button', nodes))
     check_button_header(PANE_WIDTH, 24)
@@ -829,18 +856,18 @@ def exercise(probe, contrast_preview):
         shown(BACKDROP + 'Mica', 'ComboBox')
         assert_native_backdrop('Mica')
         choose_backdrop('Mica', 'Mica Alt', keyboard=True)
-        canvas_is(245)
+        canvas_is(243)
         save(probe, 'settings-mica-alt')
         choose_backdrop('Mica Alt', 'Acrylic')
-        canvas_is(245)
+        canvas_is(243)
         save(probe, 'settings-acrylic')
         choose_backdrop('Acrylic', 'Solid')
         eventually(lambda: chrome_pixels() == ((255, 255, 255), (255, 255, 255)),
                    'Solid light chrome is not opaque')
-        canvas_is(245)
+        canvas_is(243)
         save(probe, 'settings-solid')
         choose_backdrop('Solid', 'Mica')
-        canvas_is(245)
+        canvas_is(243)
         save(probe, 'settings-mica')
 
     if contrast_preview:
@@ -856,7 +883,7 @@ def exercise(probe, contrast_preview):
         canvas_is(0)
         save(probe, 'settings-contrast')
     else:
-        canvas_is(245)
+        canvas_is(243)
         click_node(probe, THEME_LIGHT, 'ComboBox')
         select_state('Expanded', THEME_LIGHT)
         shown('Dark')
@@ -868,7 +895,7 @@ def exercise(probe, contrast_preview):
         probe.key(0x28)
         probe.key(0x0d)
         select_state('Collapsed', THEME_DARK)
-        canvas_is(31)
+        canvas_is(32)
         if supports_material:
             assert_native_backdrop('Mica')
             eventually(lambda: all(max(pixel) < 70 for pixel in chrome_pixels()),
@@ -878,7 +905,7 @@ def exercise(probe, contrast_preview):
             choose_backdrop('Mica', 'Solid')
             eventually(lambda: chrome_pixels() == ((41, 41, 41), (41, 41, 41)),
                        'Solid dark chrome is not opaque')
-            canvas_is(31)
+            canvas_is(32)
             check_content_edge(probe, 'dark')
             save(probe, 'settings-solid-dark')
             choose_backdrop('Solid', 'Mica')
@@ -914,7 +941,7 @@ def exercise(probe, contrast_preview):
         if supports_material:
             choose_backdrop('Solid', 'Mica')
         select('TextInput')
-        canvas_is(31)
+        canvas_is(32)
         assert shown(EDITOR, 'Edit')[0]['value'] == 'Fluent 文字'
         save(probe, 'text-input-dark')
         for button in (BACK, TOGGLE):
@@ -944,7 +971,7 @@ def exercise(probe, contrast_preview):
         probe.key(0x26)
         probe.key(0x0d)
         select_state('Collapsed', THEME_LIGHT)
-        canvas_is(245)
+        canvas_is(243)
         save(probe, 'settings-light-restored')
 
     _, height = helpers.client_size(probe.hwnd)

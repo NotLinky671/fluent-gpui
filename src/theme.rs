@@ -79,14 +79,29 @@ impl Palette {
         }
     }
 
+    /// `ContentDialogBorderBrush`: in light the dialog leans on the elevation
+    /// stroke (16% black), in dark on the card stroke (10% white), and in high
+    /// contrast on the text colour, which is what WinUI's three dictionaries do.
+    pub const fn overlay_edge(self) -> AdaptiveColor {
+        if self.high_contrast {
+            self.ink
+        } else {
+            edge(shade(41.0 / 255.0), shade(25.0 / 255.0))
+        }
+    }
+
     /// The default Fluent light and dark palette.
     pub const STANDARD: Self = Self {
-        canvas: AdaptiveColor::rgb(0xf5f5f5, 0x1f1f1f),
+        // `SolidBackgroundFillColorBase`, the window's own surface.
+        canvas: AdaptiveColor::rgb(0xf3f3f3, 0x202020),
         surface: AdaptiveColor::rgb(0xffffff, 0x292929),
-        ink: AdaptiveColor::rgb(0x242424, 0xffffff),
-        muted: AdaptiveColor::rgb(0x616161, 0xc7c7c7),
+        // `TextFillColorPrimary`: black at 89% in light, white in dark.
+        ink: edge(shade(228.0 / 255.0), veil(1.0)),
+        // `TextFillColorSecondary`: black at 62% in light, white at 77% in dark.
+        muted: edge(shade(158.0 / 255.0), veil(197.0 / 255.0)),
         border: AdaptiveColor::rgb(0xd1d1d1, 0x666666),
-        section_border: AdaptiveColor::rgb(0xe0e0e0, 0x424242),
+        // `CardStrokeColorDefault`, the hairline every Fluent surface carries.
+        section_border: Self::CARD_EDGE,
         focus: AdaptiveColor::rgb(0x0f6cbd, 0x77b7f7),
         action: AdaptiveColor::rgb(0x0f6cbd, 0x115ea3),
         action_text: AdaptiveColor::rgb(0xffffff, 0xffffff),
@@ -260,4 +275,44 @@ fn colorref_to_rgb(value: u32) -> u32 {
 #[cfg(not(windows))]
 fn system_contrast() -> Option<Palette> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_surface_matches_the_winui_base() {
+        assert_eq!(Palette::STANDARD.canvas.light.to_hex(), "#F3F3F3");
+        assert_eq!(Palette::STANDARD.canvas.dark.to_hex(), "#202020");
+    }
+
+    #[test]
+    fn every_surface_carries_the_card_stroke() {
+        let palette = Palette::STANDARD;
+        assert!((palette.section_border.light.a - 15.0 / 255.0).abs() < 1e-6);
+        assert!((palette.section_border.dark.a - 25.0 / 255.0).abs() < 1e-6);
+        assert_eq!(
+            palette.section_border.light.to_hex(),
+            Palette::CARD_EDGE.light.to_hex()
+        );
+        assert_eq!(
+            palette.section_border.dark.to_hex(),
+            Palette::CARD_EDGE.dark.to_hex()
+        );
+    }
+
+    #[test]
+    fn primary_text_is_black_at_eighty_nine_percent() {
+        let ink = Palette::STANDARD.ink;
+        assert!((ink.light.a - 228.0 / 255.0).abs() < 1e-6);
+        assert_eq!(ink.dark.to_hex(), "#FFFFFF");
+    }
+
+    #[test]
+    fn secondary_text_matches_the_winui_fill() {
+        let muted = Palette::STANDARD.muted;
+        assert!((muted.light.a - 158.0 / 255.0).abs() < 1e-6);
+        assert!((muted.dark.a - 197.0 / 255.0).abs() < 1e-6);
+    }
 }

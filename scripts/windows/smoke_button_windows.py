@@ -390,7 +390,9 @@ def dark(probe):
     click(probe, 'Show Button samples', 'Button')
     eventually(lambda: max(pixels(probe, (700, 900))) < 90, 'the page stayed light')
     save(probe, 'dark')
+    scroll_to(probe, TEXT_BUTTON, 'Button')
     check_border(probe, TEXT_BUTTON, 24 / 255, 18 / 255, (255, 255, 255), (255, 255, 255))
+    scroll_to(probe, PRIMARY_BUTTON, 'Button')
     check_border(probe, PRIMARY_BUTTON, 20 / 255, 35 / 255, (255, 255, 255), (0, 0, 0))
     scroll_pane_to(probe, 'Settings', 'Button')
     click(probe, 'Settings', 'Button')
@@ -409,8 +411,13 @@ def contrast(probe):
     origin = helpers.client_origin(probe.hwnd)
     node = shown(probe, TEXT_BUTTON, 'Button')[0]
     x, y, width, height = node['bounds']
-    edge = image.getpixel((x - origin[0] + width // 2, y - origin[1] + 1))
-    assert min(edge) > 200, f'the high contrast edge is {edge}, expected the ink'
+    left, top = x - origin[0], y - origin[1]
+    # The stroke sits on a fractional device row at 150% DPI, so it may be
+    # spread over two rows; one of them has to be the full ink.
+    rows = [(row, image.getpixel((left + width // 2, row)))
+            for row in range(top - 1, top + 3)]
+    assert any(min(colour) > 200 for _, colour in rows), (
+        f'the high contrast edge is {rows}, expected the ink')
     click(probe, TEXT_BUTTON)
     shown(probe, FIRST_CLICK)
     save(probe, 'contrast')

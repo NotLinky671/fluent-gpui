@@ -81,7 +81,7 @@ fn example(
                 .role(AccessibilityRole::Header)
                 .accessibility_level(2_u32)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(18.0))
+                .text_size(px(14.0))
                 .text_color(p.ink),
         )
         .child(text(description).text_size(px(14.0)).text_color(p.muted))
@@ -98,7 +98,7 @@ fn output(value: impl Fn() -> String + 'static, p: Palette) -> impl IntoElement 
         .border_1()
         .border_color(p.section_border)
         .bg(p.canvas)
-        .child(text(value).text_size(px(13.0)).text_color(p.ink))
+        .child(text(value).text_size(px(12.0)).text_color(p.ink))
 }
 
 fn clicks_text(label: &'static str, clicks: u32) -> String {
@@ -399,7 +399,7 @@ fn source_panel(
                     text(snippet)
                         .font_family("Cascadia Mono")
                         .line_height(LineHeight::Multiple(1.45))
-                        .text_size(px(13.0))
+                        .text_size(px(12.0))
                         .text_color(p.ink),
                 )
         }))

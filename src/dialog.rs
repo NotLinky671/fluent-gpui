@@ -118,14 +118,15 @@ pub fn fluent_dialog_with_focus_return(
                     .child(
                         view()
                             .w_full()
-                            .max_w(px(600.0))
+                            // `ContentDialogMinWidth` / `ContentDialogMaxWidth`.
+                            .min_w(px(320.0))
+                            .max_w(px(548.0))
                             .gap_2()
                             .p_6()
                             .rounded(px(8.0))
-                            .bg(palette.surface)
-                            .when(palette.high_contrast, |view| {
-                                view.border_1().border_color(palette.border)
-                            })
+                            .bg(palette.canvas)
+                            .border_1()
+                            .border_color(palette.overlay_edge())
                             .when(!palette.high_contrast, |view| view.shadow_lg())
                             .bind_scale(&scale)
                             .bind_opacity(&surface)
