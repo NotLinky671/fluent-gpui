@@ -35,6 +35,7 @@ WinUI 以中性的窗口底色、内容层、控件填充和描边建立层级�
 | `SolidBackgroundFillColorBase` | `#F3F3F3` | `#202020` |
 | `LayerFillColorDefault` | `#80FFFFFF` | `#4C3A3A3A` |
 | `CardStrokeColorDefault` | `#0F000000` | `#19000000` |
+| `SurfaceStrokeColorFlyout` | `#0F000000` | `#33000000` |
 | `TextFillColorPrimary` | `#E4000000` | `#FFFFFF` |
 | `TextFillColorSecondary` | `#9E000000` | `#C5FFFFFF` |
 | `SubtleFillColorSecondary` | `#09000000` | `#0FFFFFFF` |
@@ -66,6 +67,10 @@ WinUI 以中性的窗口底色、内容层、控件填充和描边建立层级�
 
 Fluent NSH 在独立背景层上做 83 ms 线性过渡。边框、文字和焦点环随状态即时更新。Subtle 的 1 DIP 边框在悬停和按下时取对应填充色。应用或系统要求减少动效时，背景也即时更新。[Button 状态说明](controls/button.md) · [WinUI 线性插值](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/dxaml/xcp/components/comptree/SharedTransitionAnimations.cpp#L100-L139)
 
+MenuFlyout 使用 250 ms、`cubic-bezier(0,0,0,1)` 的入场揭示和 83 ms 线性退场淡出。Fluent NSH 保持弹层定位不变，内部面板以实际高度的 50% 为初始偏移，连同文字滑入固定裁剪边界；退场使用 NSH Menu 的透明度过渡。未单独复现 WinUI 的独立边框缩放。详见 [DropDownButton 菜单动效](controls/drop-down-button.md#菜单动效)。
+
+WinUI MenuFlyout 默认使用 Desktop Acrylic 系统背景；本库的同窗口弹层与浮动导航共用 [In-app Acrylic](../src/material.rs)，以背景滤镜、着色和噪点近似，关闭透明效果时回退到实色。
+
 ## 几何、间距与图标
 
 - 页面布局优先使用 4 DIP 网格。Gallery 的常用间距示例为 4、8、12、16、24、36、48。具体控件沿用对应模板的内边距与描边。[Gallery Spacing](https://github.com/microsoft/WinUI-Gallery/blob/6da9e3ab57e4bdfd00082d47b151ac96b5d7ce9a/WinUIGallery/Samples/Spacing/SpacingPage.xaml#L136-L179)
@@ -77,6 +82,7 @@ Fluent NSH 在独立背景层上做 83 ms 线性过渡。边框、文字和焦�
 | 控件 | WinUI 默认值 | 官方模板 |
 | --- | --- | --- |
 | Button | 14 Regular，内边距左／上／右／下为 11／5／11／6，圆角 4。默认样式未设统一的 96 DIP 最小宽度。Default、Accent、Subtle 三套外观各自用上表的填充与状态资源；Accent 的填充是不透明的 `SystemAccentColorDark1`（深色 `Light2`），悬停与按压只降不透明度。参数、状态矩阵与边框规则见 [Button](controls/button.md)。 | [Button](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/Button_themeresources.xaml#L152-L318) |
+| DropDownButton | 与 Button 同一套填充、边框、圆角和 83 ms 填充过渡，右侧多一个 12×12 的 chevron（左间距 8），内容与 chevron 都标 `AccessibilityView="Raw"`。chevron 静止取 `TextFillColorSecondary`、悬停与按下取 `Tertiary`、禁用取 `Disabled`，方向与文字相反。展开期间没有独立视觉状态。已实现为 `fluent_drop_down_button`／`fluent_drop_down_icon_button`，菜单表面没有投影（NSH 弹层按自身边界裁剪），规格与验证见 [DropDownButton](controls/drop-down-button.md)。 | [DropDownButton](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/DropDownButton/DropDownButton.xaml) |
 | CheckBox | 标记框 20，默认最小宽 120、最小高 32。核对未选中、选中、混合态及其交互状态。 | [CheckBox](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/CheckBox_themeresources.xaml#L270-L324) |
 | RadioButton | 外圈 20，默认最小宽 120。外圈尺寸独立于整行可交互区域。 | [RadioButton](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/RadioButton_themeresources.xaml#L194) · [标记模板](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/RadioButton_themeresources.xaml#L367-L376) |
 | ToggleSwitch | 轨道 40×20，静止滑块直径 12。 | [ToggleSwitch](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/ToggleSwitch_themeresources.xaml#L507-L515) |

@@ -1,6 +1,6 @@
 //! Responsive Fluent navigation for a native window.
 
-use std::{rc::Rc, sync::LazyLock};
+use std::rc::Rc;
 
 use nsh_base::tooltip;
 use nsh_core::{
@@ -13,6 +13,7 @@ use nsh_core::{
 
 use crate::{
     icons::{CHROME_BACK_SVG, CHROME_NAVIGATION_SVG},
+    material::{ACRYLIC_FALLBACK, acrylic_style, acrylic_texture, transparency_enabled},
     theme::{FluentTheme, Palette},
     window::{TITLE_BAR_HEIGHT, fluent_title_bar},
 };
@@ -25,15 +26,6 @@ const EXPANDED_THRESHOLD: f32 = 1008.0;
 const CONTENT_CORNER_RADIUS: f32 = 8.0;
 const CONTENT_BORDER_WIDTH: f32 = 1.0;
 const PANE_CORNER_RADIUS: f32 = 8.0;
-const ACRYLIC_BLUR_RADIUS: f32 = 30.0;
-
-// The light tint approximates WinUI's luminosity blend on a light page.
-// Platforms without backdrop color filters use a translucent tint in dark mode.
-const ACRYLIC_TINT: AdaptiveColor = AdaptiveColor {
-    light: rgba(0xfcfcfcd9).to_hsla(),
-    dark: rgba(0x2c2c2cb3).to_hsla(),
-};
-const ACRYLIC_FALLBACK: AdaptiveColor = AdaptiveColor::rgb(0xf9f9f9, 0x2c2c2c);
 const PANE_BORDER_WIDTH: f32 = 1.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -574,26 +566,6 @@ fn focus_outline(style: StyleRefinement, p: Palette) -> StyleRefinement {
 }
 
 fn acrylic_grain() -> View {
-    // WinUI blends a noise texture at 2% over its tinted blur. Share one
-    // stationary RGBA texture across panes and render it below the rows.
-    static GRAIN: LazyLock<ImageSrc> = LazyLock::new(|| {
-        const WIDTH: u32 = 512;
-        const HEIGHT: u32 = 1024;
-        const OPACITY: u8 = 5;
-        let mut seed = 0x6d2b_79f5_u32;
-        let pixels: Vec<_> = (0..WIDTH * HEIGHT)
-            .flat_map(|_| {
-                seed ^= seed << 13;
-                seed ^= seed >> 17;
-                seed ^= seed << 5;
-                let [low, high, ..] = seed.to_le_bytes();
-                let luminance = low.midpoint(high).saturating_add(40);
-                [luminance, luminance, luminance, OPACITY]
-            })
-            .collect();
-        ImageSrc::rgba(WIDTH, HEIGHT, pixels)
-    });
-
     view()
         .absolute()
         .top(px(PANE_BORDER_WIDTH))
@@ -605,32 +577,11 @@ fn acrylic_grain() -> View {
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
         .child(
-            image(GRAIN.clone())
+            image(acrylic_texture())
                 .size_full()
                 .object_fit(ResizeMode::Stretch)
                 .pointer_events(PointerEvents::None),
         )
-}
-
-#[cfg(windows)]
-fn transparency_enabled() -> bool {
-    use windows::UI::ViewManagement::UISettings;
-
-    UISettings::new()
-        .and_then(|settings| settings.AdvancedEffectsEnabled())
-        .unwrap_or(false)
-}
-
-#[cfg(target_os = "macos")]
-fn transparency_enabled() -> bool {
-    use nsh_platform_macos::objc2_app_kit::NSWorkspace;
-
-    !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn transparency_enabled() -> bool {
-    false
 }
 
 struct NavigationRows<K: 'static> {
@@ -721,33 +672,7 @@ impl<K: Copy + Eq + 'static> NavigationRows<K> {
                 move || nav.overlay() && !p.high_contrast && !acrylic.get(),
                 |style| style.bg(ACRYLIC_FALLBACK),
             )
-            .style_when(
-                move || acrylic.get(),
-                |style| {
-                    let style = style.backdrop_blur(px(ACRYLIC_BLUR_RADIUS));
-                    // Direct2D samples the app surface before DWM adds the
-                    // window material. Restore coverage on the translucent
-                    // content layer so sharp text cannot show through the blur.
-                    #[cfg(windows)]
-                    {
-                        let style = style.backdrop_opacity(4.0);
-                        if dark() {
-                            // Reduce luminance contrast while retaining the hue of
-                            // the blurred page. The combined matrix keeps about
-                            // 5% of luminance contrast and 26% of chroma.
-                            return style
-                                .backdrop_brightness(0.075)
-                                .backdrop_contrast(0.7)
-                                .backdrop_saturate(5.0);
-                        }
-                        // Keep the light luminosity tint while letting blurred
-                        // colors contribute roughly as much as in dark mode.
-                        style.backdrop_saturate(1.65).bg(ACRYLIC_TINT)
-                    }
-                    #[cfg(not(windows))]
-                    style.bg(ACRYLIC_TINT)
-                },
-            )
+            .style_when(move || acrylic.get(), acrylic_style)
             .role(AccessibilityRole::Navigation)
             .label(label)
             .child(when(move || acrylic.get(), acrylic_grain))

@@ -11,6 +11,11 @@ use nsh_core::prelude::*;
 /// flags a review needs — `--light`, `--dark`, `--high-contrast-preview`,
 /// `--reduced-motion`.
 pub fn specimen_theme() -> FluentTheme {
+    specimen_theme_with_appearance().0
+}
+
+/// Like specimen_theme, with an appearance signal for interactive previews.
+pub fn specimen_theme_with_appearance() -> (FluentTheme, Signal<Appearance>) {
     let mut theme = FluentTheme::system();
     let mut appearance = Appearance::System;
     for argument in std::env::args_os().skip(1) {
@@ -22,8 +27,9 @@ pub fn specimen_theme() -> FluentTheme {
             _ => {}
         }
     }
+    let appearance = signal(appearance);
     theme.bind_appearance(appearance);
-    theme
+    (theme, appearance)
 }
 
 /// The specimen page: the WinUI item-page inset on the window surface, with the

@@ -10,7 +10,12 @@ pub struct Palette {
     pub canvas: AdaptiveColor,
     pub surface: AdaptiveColor,
     pub ink: AdaptiveColor,
+    /// `TextFillColorSecondary`: the quieter text a secondary line or a pressed
+    /// label uses.
     pub muted: AdaptiveColor,
+    /// `TextFillColorTertiary`, quieter still. WinUI uses it for the chevron of
+    /// a drop-down button under the pointer.
+    pub ink_tertiary: AdaptiveColor,
     pub border: AdaptiveColor,
     pub section_border: AdaptiveColor,
     pub focus: AdaptiveColor,
@@ -133,6 +138,15 @@ impl Palette {
         }
     }
 
+    /// WinUI's SurfaceStrokeColorFlyout, distinct from the card stroke.
+    pub(crate) const fn flyout_edge(self) -> AdaptiveColor {
+        if self.high_contrast {
+            self.ink
+        } else {
+            edge(shade(15.0 / 255.0), shade(51.0 / 255.0))
+        }
+    }
+
     /// The default Fluent light and dark palette.
     pub const STANDARD: Self = Self {
         // `SolidBackgroundFillColorBase`, the window's own surface.
@@ -142,6 +156,8 @@ impl Palette {
         ink: edge(shade(228.0 / 255.0), veil(1.0)),
         // `TextFillColorSecondary`: black at 62% in light, white at 77% in dark.
         muted: edge(shade(158.0 / 255.0), veil(197.0 / 255.0)),
+        // `TextFillColorTertiary`: black at 45% in light, white at 53% in dark.
+        ink_tertiary: edge(shade(114.0 / 255.0), veil(135.0 / 255.0)),
         border: AdaptiveColor::rgb(0xd1d1d1, 0x666666),
         // `CardStrokeColorDefault`, the hairline every Fluent surface carries.
         section_border: Self::CARD_EDGE,
@@ -215,6 +231,7 @@ impl Palette {
             surface,
             ink,
             muted: ink,
+            ink_tertiary: ink,
             border: ink,
             section_border: ink,
             focus: highlight,
@@ -348,8 +365,14 @@ impl FluentTheme {
         effect(move || set_color_scheme(self.effective_appearance(appearance.get())));
     }
 
+    /// The application override alone. Native popup presence already checks
+    /// the current system preference at each opening and closing.
+    pub(crate) fn app_reduced_motion(self) -> bool {
+        self.force_reduce_motion
+    }
+
     pub(crate) fn reduced_motion(self) -> bool {
-        self.force_reduce_motion || reduce_motion()
+        self.app_reduced_motion() || reduce_motion()
     }
 }
 
@@ -429,6 +452,15 @@ mod tests {
             palette.section_border.dark.to_hex(),
             Palette::CARD_EDGE.dark.to_hex()
         );
+    }
+
+    #[test]
+    fn flyout_uses_its_own_winui_stroke() {
+        let edge = Palette::STANDARD.flyout_edge();
+        assert_eq!(edge.light, shade(15.0 / 255.0));
+        assert_eq!(edge.dark, shade(51.0 / 255.0));
+        let contrast = FluentTheme::system().with_high_contrast_preview().palette();
+        assert_eq!(contrast.flyout_edge(), contrast.ink);
     }
 
     #[test]

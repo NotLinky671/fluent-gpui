@@ -58,7 +58,7 @@ cargo run -p fluent-nsh-showcase --bin button --locked
 
 [FluentTheme](src/theme.rs)绑定应用配色并提供支持高对比度的颜色。[窗口 API](src/window.rs)封装原生应用启动、窗口创建、标题栏布局和系统背景材质。[Gallery 设置页](gallery/src/gallery_settings.rs)通过这些接口切换配色和当前窗口材质。
 
-[控件](src/controls.rs)提供 Fluent 按钮、复选框、单选组和开关。`fluent_button` 支持常量和响应式文字，最小高度 32 DIP，内边距为 WinUI 的 11/5/11/6。纯图标操作用 `fluent_icon_button` 并提供可访问名称，其他内容用 `fluent_button_with`。三个入口共享外观、状态样式和原生激活行为。详见 [Button 参数与状态](docs/controls/button.md)。
+[控件](src/controls.rs)提供 Fluent 按钮、复选框、单选组和开关。`fluent_button` 支持常量和响应式文字，最小高度 32 DIP，内边距为 WinUI 的 11/5/11/6。纯图标操作用 `fluent_icon_button` 并提供可访问名称，其他内容用 `fluent_button_with`。三个入口共享外观、状态样式和原生激活行为。详见 [Button 参数与状态](docs/controls/button.md)。`fluent_drop_down_button` 与 `fluent_drop_down_icon_button` 在同一外壳上加 WinUI 的下拉菜单按钮，菜单默认锚定触发器下方 4 DIP，行样式取自 `MenuFlyout`，菜单使用窗口内 Acrylic（透明效果关闭或高对比度时实色回退），使用 250 ms 裁剪滑入和 83 ms 淡出（减少动效时即时开合），见 [DropDownButton 参数与状态](docs/controls/drop-down-button.md)。
 
 ## 验证
 

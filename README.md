@@ -36,7 +36,7 @@ cargo run -p fluent-nsh-showcase --bin button --locked
 
 [FluentTheme](src/theme.rs) binds the app’s color scheme and provides accessible colors. [The window API](src/window.rs) launches the native backend, creates themed windows, and supplies caption layout and system backdrop controls. The [Gallery settings page](gallery/src/gallery_settings.rs) uses these public APIs for theme and material selection.
 
-[Controls](src/controls.rs) provides the Fluent button, checkbox, radio group and switch. `fluent_button` accepts constant or reactive text (32 DIP minimum height and WinUI's 11/5/11/6 padding). Use `fluent_icon_button` for a named icon-only action or `fluent_button_with` for custom content. All three share the appearance, state styling, and native activation. Details are in the [Button reference](docs/controls/button.md).
+[Controls](src/controls.rs) provides the Fluent button, checkbox, radio group and switch. `fluent_button` accepts constant or reactive text (32 DIP minimum height and WinUI's 11/5/11/6 padding). Use `fluent_icon_button` for a named icon-only action or `fluent_button_with` for custom content. All three share the appearance, state styling, and native activation. Details are in the [Button reference](docs/controls/button.md). `fluent_drop_down_button` and `fluent_drop_down_icon_button` add WinUI's drop-down menu button on top of that shell, with the flyout anchored 4 DIP below by default, row styling taken from `MenuFlyout`, in-app acrylic with a solid accessibility fallback, a 250 ms clipped slide-in and an 83 ms fade-out (instant with reduced motion) — see the [DropDownButton reference](docs/controls/drop-down-button.md).
 
 ## Design sources
 

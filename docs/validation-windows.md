@@ -443,3 +443,80 @@ Gallery 通过 [`navigation_view_with_content_background`](../src/navigation_vie
 - 高对比度预览下，Default 和 Subtle 的悬停、按下从原来的浅灰底配白字换为黑底配黄字。Accent 的静止、悬停和按下分别测得黄底黑字、白底黑字、黑底黄字。真实 Windows 对比度主题和系统动画开关保留为待复验项。macOS 也未做原生验收。
 
 本机证据保存在 `target/button-api-alignment/verified/`，含浅色、深色、高对比度、减少动效及动态标签的截图和日志。
+
+
+## DropDownButton
+
+用户要求按 WinUI 的 DropDownButton 做首个实现，规格先落在 [参数与状态](../controls/drop-down-button.md)。
+
+- 官方源码（`winui3/release/1.5-stable`，提交 `4c6485c`）：模板是两列 Grid，`ContentPresenter` 与 12×12 的 `AnimatedIcon`；`Grid.BackgroundTransition` 为 83 ms `BrushTransition`，四个视觉状态全是 `DiscreteObjectKeyFrame KeyTime="0"`；chevron 静止取 `TextFillColorSecondary`、悬停与按下取 `Tertiary`、禁用取 `Disabled`，方向与文字相反；展开期间没有独立视觉状态。
+- 官方 Gallery 3.0.4.0（150% 缩放）实测：文字触发器 117×48 物理像素即 78×32 DIP；菜单左沿与触发器对齐、顶部距触发器底部 6 物理像素即 4 DIP；指针、Space、Enter 都能展开并聚焦首项；Escape、空白点击与 Expand／Collapse 都通过。
+- 本库实现：触发器是按钮形状的视图，接进 NSH `Menu` 的触发器槽；菜单表面画在 `Menu` 的子视图上；`fluent_menu_item` 负责行。`palette.ink_tertiary` 是这一轮新加的令牌（`TextFillColorTertiary`，浅色 `#72000000`、深色 `#87FFFFFF`）。
+- 实测（150% DPI）：触发器 188×48 物理像素即 125×32 DIP；菜单 168×162 即 112×108 DIP；间距 6 物理像素即 4 DIP，左沿对齐；三行各 45 物理像素即 30 DIP；UIA 里触发器是单个 `Button` 节点，带 `expanded: Expanded|Collapsed` 与 `has_popup`，`Menu` 节点本身不可聚焦。
+- 探针 `scripts/windows/smoke_drop_down_button.py` 覆盖：关闭态、指针打开的位置与尺寸、选择命令后的输出与回焦、Escape 回焦、Space 打开、图标触发器、禁用开关、浅色与深色的触发器填充（251/246 与 45/50）和深色菜单表面（41）。light 与 dark 两轮均通过，并保存了 `light.png`、`light-open.png`、`dark.png`、`dark-open.png`。
+- 定向破坏（`target/breakage_drop_down.py`，逐个删一行、重建、跑整份探针、`finally` 还原并重建）三条全部按预期失败：删 `.offset(px(4.0))` 报 `the flyout sits 0.0 DIP below its trigger, not 4.0`；删触发器上的 `.disabled(disabled)` 报 `the switch did not disable the trigger`；删项的 `.on_select(select)` 报 `choosing a command did not report it`。
+- 已知偏差：①NSH 弹层按自身边界裁剪，`shadow_lg()` 会被切成硬边灰框，所以菜单只有 1 DIP 发丝线、没有投影与亚克力底；②chevron 是静态 12 DIP SVG，不播 `AnimatedIcon` 的图形动画；③行内边距固定取窄版 11/4/11/5；④指针聚焦时也画焦点环，WinUI 只在键盘聚焦时画；⑤菜单入场没有动画。
+- 未验证：贴边翻转与滚动跟随、系统返回键、展开态下指针悬停在触发器上的颜色、真实高对比度主题、macOS。
+
+### 验证矩阵
+
+按用户要求不带 gallery 运行测试。
+
+- `cargo fmt --all --check`：通过。
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`：通过（只有既有的 unused dependency 警告）。
+- `cargo test --workspace --exclude fluent-nsh-gallery --locked`：12 passed。
+- `cargo doc --workspace --no-deps --locked`：通过。
+- `cargo check -p fluent-nsh-gallery --locked`：通过（只编译，不运行）。
+- `scripts/windows/smoke_drop_down_button.py`：light 与 dark 全部通过。
+
+### 2026-12-03 DropDownButton 复用 Button 外壳
+
+被测版本为 `8071ad4` 加本轮未提交的 DropDownButton 工作树，在 Windows x64 10.0.26200、150% 缩放、Segoe UI、NSH 0.7.2 Windows 渲染器下验收。文字、图标触发器复用 Default Button 外壳。菜单开合、定位和 UI Automation 状态由 NSH Menu 的触发器槽处理。
+
+- 旧实现的文字触发器静止态上下描边同色，浅色都是 222，深色都是 48。按压文字浅色保持 26，深色保持 255。复用后，静止描边的上／下缘分别为浅色 222／182、深色 53／48。浅色按压文字从 26 切到 93，深色从 255 切到 206。Chevron 继续独立按状态着色。取样位置为控件水平中心的最外像素与文字实心笔画。
+- [DropDownButton 探针](../scripts/windows/smoke_drop_down_button.py)通过浅色、深色、高对比度预览和应用减少动效四种模式。检查 32 DIP 触发器、4 DIP 菜单定位间距、单一有名称的 Button、Collapsed／Expanded、命令选择、禁用和 Escape 回焦。高对比度探针在同一帧检查文字、chevron 和边框。减少动效探针只采到背景起点与终点。[原 Button 探针](../scripts/windows/smoke_button_specimen.py)也通过。
+- 格式检查、工作区 Clippy、12 项库测试、库与独立案例的文档构建均通过。仅构建 Button 与 DropDownButton 独立案例。工程 Gallery 通过编译检查。真实系统高对比度、系统动画开关、macOS 原生表现及菜单边界场景仍待复验。
+
+旧版截图位于 `baseline/`，重构后截图和日志位于 `verified/`，Button 回归位于 `button-regression/`，均在本机 `target/drop-down-button-shared/` 下。
+
+同一工作树后续单独加深了浅色静止态箭头。Windows 150% 原始像素对照中，箭头最深像素从 `#666666` 变为 `#565656`，按钮截图的差异只落在箭头内。本机对照图为 `target/drop-down-chevron-preview/comparison.png`。独立案例的浅色、深色、高对比度预览和应用减少动效探针均通过，格式检查、工作区 Clippy 与 12 项库测试通过。
+
+### 2026-12-03 DropDownButton 菜单进出场
+
+同一基准 `8071ad4` 加未提交的 DropDownButton 改动；Windows x64 10.0.26200、150% DPI、NSH 0.7.2。根据 [WinUI MenuPopupThemeTransition](controls/drop-down-button.md#菜单动效)接入 Menu popup presence 的 250 ms 裁剪揭示与 83 ms 线性淡出。NSH Windows 弹层根节点位移尝试未改变画面中的内容位置，故入场改为锚点一侧裁剪揭示；独立边框缩放及内容滑动未复现，chevron 仍为静态 SVG。
+
+- 实际画面以原始物理像素采集，在菜单右侧内部 144 像素纵向条带上取样。旧实现的展开只采到 0／144 个白色像素，关闭只采到灰度 255／243。新实现从 71 个白色像素逐步到 106、122、131、137、142、144；关闭采到 254、252 等中间值。应用减少动效时只采到两个端点。取样时刻包含平台消息、绘制与截图延迟，不等同于配置的动画时长。
+- [独立探针](../scripts/windows/smoke_drop_down_button.py)在四种模式通过，新增浅色展开方向、退场透明度及减少动效断言。最终证据位于本机 `target/drop-down-motion/final/`（两个 `*-menu-motion.json`），旧实现采样位于 `baseline/`。格式、workspace Clippy、12 项库测试、独立案例测试及 Rustdoc、Gallery 编译检查均通过；未构建或运行 Gallery。无依赖和公开 API 签名变化。
+- 尚未验证贴边翻转的第一帧、快速反向、实际 Windows 系统设置、macOS 原生表现和官方窗口动效逐帧比对。
+
+### 2026-12-03 DropDownButton 滑入与官方真实窗口对照
+
+WinUI Gallery 3.0.4.0 在 Windows 150% DPI 实录：文字随面板下滑，菜单顶部固定裁剪，收起只有淡出。官方录制源为本机 `target/drop-down-motion/official-live/`（屏幕合成截帧，约 50–60 ms 采样间隔）。纯裁剪实现未移动文字；改用 NSH 原生 animated value 平移弹层内部面板，保留外部弹层定位和裁剪、Menu 退场与回焦。实际弹层 162 物理像素高，末项字形的最终原位匹配分数为 1.0，完整匹配的位移依次为 -81、-48、-32、-25、-19、-13、-9、-6、-3、-2、-1、0 像素（省略重复值）。退场截到 252／249／246 灰度后回到背景 243；应用减少动效时匹配字形的位移均为 0，背景也只取两个端点。
+
+- 最终被测：`8071ad4` 加当前未提交 DropDownButton 工作树；Windows x64 10.0.26200、150% DPI、Segoe UI、NSH 0.7.2。`cargo build -p fluent-nsh-showcase --bin drop_down_button --locked --offline`、四模式独立探针、`cargo fmt --all --check`、workspace Clippy、12 项库测试与 showcase 测试、Gallery 编译检查、库和 showcase Rustdoc 均通过。未构建或运行工程 Gallery。锁文件未改。
+- 新 [字形移动断言](../scripts/windows/smoke_drop_down_button.py)在旧纯裁剪可执行文件上失败（`menu text stayed in its final position during entry`），于最终实现通过。证据目录 `target/drop-down-motion/slide-final/`、`slide-final-frames/`、`reveal-regression/`；双栏慢放图 `official-vs-slide.gif`。采样间隔不同，非逐帧同步。
+- 仍未单独复现 WinUI 的边框缩放或 Chevron AnimatedIcon；贴边翻转首帧、连续快速反向、真实系统偏好运行中切换和 macOS 原生尚未复验。
+
+### 2026-12-03 DropDownButton 最小宽度对齐
+
+同一基准 `8071ad4` 加未提交工作树，Windows x64 10.0.26200、150% DPI、NSH 0.7.2。按 WinUI `FlyoutThemeMinWidth` 96 DIP 内容宽度加两侧 1 DIP 描边，面板外宽最小 98 DIP；只保留官方的上下 2 DIP 面板内边距。实际三行短内容菜单从 168 px（112 DIP）变为 147 px（98 DIP），官方录制为 148 px（约 98.7 DIP，包含 DPI 舍入）。新定向断言在旧版可执行文件上失败（112.0 DIP wide, not 98.0），新实现通过。截图对比位于本机 `target/drop-down-width/final/width-comparison.png`。
+
+首次回归的行选择探针在入场中读取 UIA 坐标、延迟后点击已移动的旧坐标失败；实测 Reply 行从 y=586 到 607，待行中心到达面板中心后点击选择成功。探针现在等待实际行位置到达，不再将过渡中的坐标用于最终态点击。四模式独立探针、fmt、workspace Clippy、12 项库测试及 showcase 测试、Gallery 编译检查、库和 showcase Rustdoc 均通过。未构建或运行工程 Gallery；触屏/手柄 240 DIP 最小内容宽度规则仍未实现。
+
+### 2026-12-03 DropDownButton 官方 Flyout 描边
+
+同一基准 `8071ad4` 加未提交工作树，Windows x64 10.0.26200、150% DPI、NSH 0.7.2。菜单改用 `SurfaceStrokeColorFlyout`（浅色 #0F000000、深色 #33000000，1 DIP；高对比度系统 WindowText、2 DIP），实色填充独立画在描边内缘；未改 Card 或 Dialog 描边。三行菜单常规外宽 98 DIP，高对比度 100 DIP，内容最小宽保持 96 DIP。
+
+- 真实窗口四边取样：浅色最外层像素由 240 变为 229（内层仍 255），深色由 37 变为 26（内层仍 41）；高对比度由 1.5 物理像素覆盖变为 3 个完整白色物理像素。截图对比位于本机 `target/drop-down-border/border-comparison.png`。官方浅色实际截图的边缘因 Acrylic 和阴影合成呈约 219–231 灰度；本库仍无 Acrylic 和投影，不能声称像素完全一致。
+- 新原生四边断言在旧版失败（`menu border is not the WinUI stroke`），修改后浅色、深色、高对比度预览及应用减少动效的独立探针通过（`target/drop-down-border/verified/`）。fmt、workspace Clippy、13 项库测试、showcase 测试、Gallery 编译检查、库与 showcase Rustdoc 通过；未构建或运行工程 Gallery。真实系统对比度主题、其他 DPI 与 macOS 原生效果未验证。公开 API 签名与依赖不变。
+
+### 2026-12-03 DropDownButton 窗口内 Acrylic
+
+同一基准 `8071ad4` 加未提交工作树，Windows x64 10.0.26200、150% DPI、NSH 0.7.2。系统 UISettings.AdvancedEffectsEnabled 返回 True；没有修改系统设置。菜单内层复用导航的 30 DIP 背景滤镜、浅深色着色及缓存噪点，提取到 `src/material.rs`；描边、宽度、滑入及退场不变。新案例 `--material-preview` 在蓝／紫色硬边上观察实际窗口像素，浅深色背景色保留但过渡平滑，高对比度预览全部回退纯黑。默认页面浅色菜单内部取样约 247–249，深色约 43–48。外沿仍为浅色 229、深色 26，高对比度为系统前景色 3 物理像素。
+
+- 原生交互、描边、字形滑动、淡出、减少动效、三种材质预览全部通过，日志及取样 `target/drop-down-acrylic/final/`，原始截图对照 `material-comparison.png`。旧实色可执行文件被新的表面像素区间断言拒绝（255，而新浅色期望 244–252）。首次高对比度边框取样在亚像素滑动尚未停止时失败（第三像素 233），探针改为等待连续稳定原始帧，最终回归通过。fmt、workspace Clippy、13 项库测试、showcase 测试、Gallery check 和 Rustdoc 通过。
+- 仅运行独立菜单案例，未构建或运行工程 Gallery；侧栏重构保留原有滤镜参数、噪点与判断路径，但未再次执行侧栏原生探针。实际关闭系统透明效果的回退、macOS 原生表现及不同 DPI 未实测；无系统 Desktop Acrylic 窗外模糊与独立投影。
+
+### 2026-12-03 DropDownButton 独立案例主题切换
+
+同一基准 `8071ad4` 加未提交工作树，Windows x64 10.0.26200、150% DPI、NSH 0.7.2。独立案例普通模式和 `--material-preview` 均提供 Dark theme 开关，复用 `FluentTheme::bind_appearance` 的响应式参数；高对比度时开关禁用，命令状态不重置。原生探针分别在同一个窗口内执行浅→深→浅，检查 UIA Toggle 状态、窗口底色、菜单描边与材质，并验证普通模式此前选择的 Reply 命令结果保持不变。全部通过，截图与日志位于 `target/drop-down-theme/verified/`，预览对照为 `target/drop-down-theme/theme-comparison.png`。fmt、workspace Clippy、13 项库测试、showcase 测试、Gallery 编译检查和 Rustdoc 均通过；未构建或运行工程 Gallery。macOS 原生未验证。
