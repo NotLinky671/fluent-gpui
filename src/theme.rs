@@ -192,14 +192,23 @@ impl Palette {
         high_contrast: false,
     };
 
-    fn contrast(surface: u32, ink: u32, highlight: u32, highlight_text: u32, gray: u32) -> Self {
+    fn contrast(
+        surface: u32,
+        ink: u32,
+        highlight: u32,
+        highlight_text: u32,
+        gray: u32,
+        (button_face, button_text): (u32, u32),
+    ) -> Self {
         let fixed = |value| AdaptiveColor::rgb(value, value);
-        let (surface, ink, highlight, highlight_text, gray) = (
+        let (surface, ink, highlight, highlight_text, gray, button_face, button_text) = (
             fixed(surface),
             fixed(ink),
             fixed(highlight),
             fixed(highlight_text),
             fixed(gray),
+            fixed(button_face),
+            fixed(button_text),
         );
         Self {
             canvas: surface,
@@ -213,20 +222,19 @@ impl Palette {
             action_text: highlight_text,
             action_hover: highlight,
             hover: surface,
-            // High contrast forbids translucency: every fill is the system
-            // button face, and only the accent keeps the system highlight.
-            control_fill: surface,
-            control_fill_hover: gray,
-            control_fill_pressed: gray,
-            control_fill_disabled: surface,
-            subtle_fill_hover: gray,
-            subtle_fill_pressed: gray,
+            // See WinUI Button_themeresources.xaml, HighContrast dictionary.
+            control_fill: button_face,
+            control_fill_hover: highlight_text,
+            control_fill_pressed: highlight_text,
+            control_fill_disabled: button_face,
+            subtle_fill_hover: highlight_text,
+            subtle_fill_pressed: highlight_text,
             accent_fill: highlight,
-            accent_fill_hover: highlight,
-            accent_fill_pressed: highlight,
-            accent_fill_disabled: surface,
+            accent_fill_hover: button_text,
+            accent_fill_pressed: button_face,
+            accent_fill_disabled: button_face,
             on_accent: highlight_text,
-            on_accent_pressed: highlight_text,
+            on_accent_pressed: highlight,
             on_accent_disabled: gray,
             disabled_surface: surface,
             disabled_text: gray,
@@ -295,7 +303,14 @@ impl FluentTheme {
 
     /// Use a fixed high-contrast palette for previews without changing system settings.
     pub fn with_high_contrast_preview(mut self) -> Self {
-        self.palette = Palette::contrast(0x000000, 0xffffff, 0xffff00, 0x000000, 0xc0c0c0);
+        self.palette = Palette::contrast(
+            0x000000,
+            0xffffff,
+            0xffff00,
+            0x000000,
+            0xc0c0c0,
+            (0x000000, 0xffffff),
+        );
         self
     }
 
@@ -342,8 +357,8 @@ impl FluentTheme {
 fn system_contrast() -> Option<Palette> {
     use windows::Win32::{
         Graphics::Gdi::{
-            COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT,
-            GetSysColor,
+            COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT,
+            COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
         },
         UI::{
             Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
@@ -377,6 +392,7 @@ fn system_contrast() -> Option<Palette> {
         color(COLOR_HIGHLIGHT),
         color(COLOR_HIGHLIGHTTEXT),
         color(COLOR_GRAYTEXT),
+        (color(COLOR_BTNFACE), color(COLOR_BTNTEXT)),
     ))
 }
 

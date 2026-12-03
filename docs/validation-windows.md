@@ -431,3 +431,15 @@ Gallery 通过 [`navigation_view_with_content_background`](../src/navigation_vie
 
 - `check_leave()`（[案例程序探针](../scripts/windows/smoke_button_specimen.py)）对三套外观各取离开后的 10 帧，要求末帧等于静止值、且样本里出现严格介于悬停值与静止值之间的中间帧；它排在进入检查之前，删掉 `.transition_colors()` 后先在这里失败：`'Default style button' jumped back from (246, 246, 246) to (251, 251, 251) with no frame between: [...]`。
 - 探针自身修了一个坑：窗口刚出现时第一次把指针挪到按钮上可能被吞掉（读回静止值），现在 `hover_fill()` 会先把指针移开再移回、最多重试四次，直到读数变化为止。
+
+### 2026-12-03 Button API 与状态样式
+
+被测版本为 `8188dca` 加本轮未提交的 Button 差异。环境为 Windows x64 10.0.26200、150% 缩放、Segoe UI、rustc 1.98.0，使用 NSH 0.7.2 Windows 渲染器。
+
+运行 `cargo build -p fluent-nsh-showcase --bin button --locked --offline` 后，执行 `python scripts/windows/smoke_button_specimen.py --out target/button-api-alignment/verified`。格式检查、12 项库测试、库与 showcase 的 Clippy 和文档生成均通过。Gallery 通过 `cargo check -p fluent-nsh-gallery --all-targets --locked --offline`。
+
+- 用键盘激活动态文字按钮后，绘制文字和 UI Automation 名称同时从 `Save` 变成 `Saved`，焦点仍在按钮上。图标按钮以传入的名称暴露为一个 Button。基础指针与键盘激活、禁用填充和换行检查通过。
+- 浅色和深色的 Subtle 悬停探针在同一帧读到已经到达目标色的边框和仍在过渡的背景，并检查按下、松开和移出。浅色的三种外观均采到淡入与淡出的背景中间值。83 ms 和线性缓动来自实现配置，屏幕采样包含输入派发和绘制的延迟。`--reduced-motion` 下，Subtle 进入和离开都只采到起点及终点颜色。
+- 高对比度预览下，Default 和 Subtle 的悬停、按下从原来的浅灰底配白字换为黑底配黄字。Accent 的静止、悬停和按下分别测得黄底黑字、白底黑字、黑底黄字。真实 Windows 对比度主题和系统动画开关保留为待复验项。macOS 也未做原生验收。
+
+本机证据保存在 `target/button-api-alignment/verified/`，含浅色、深色、高对比度、减少动效及动态标签的截图和日志。

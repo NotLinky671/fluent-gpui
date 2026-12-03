@@ -58,7 +58,7 @@ cargo run -p fluent-nsh-showcase --bin button --locked
 
 [FluentTheme](src/theme.rs)绑定应用配色并提供支持高对比度的颜色。[窗口 API](src/window.rs)封装原生应用启动、窗口创建、标题栏布局和系统背景材质。[Gallery 设置页](gallery/src/gallery_settings.rs)通过这些接口切换配色和当前窗口材质。
 
-[控件](src/controls.rs)提供 Fluent 按钮、复选框、单选组和开关。文字按钮用 `fluent_button`（高 32 DIP、内边距 11/5/11/6，宽度随内容）；图形或其他内容用 `fluent_button_with`，由调用方给出可访问名称，外观、状态与原生按钮行为与文字入口一致。边框按 WinUI 的抬升描边绘制：普通按钮的强边在浅色主题落到下沿、深色主题回到上沿；强调按钮两种主题都在下沿。
+[控件](src/controls.rs)提供 Fluent 按钮、复选框、单选组和开关。`fluent_button` 支持常量和响应式文字，最小高度 32 DIP，内边距为 WinUI 的 11/5/11/6。纯图标操作用 `fluent_icon_button` 并提供可访问名称，其他内容用 `fluent_button_with`。三个入口共享外观、状态样式和原生激活行为。详见 [Button 参数与状态](docs/controls/button.md)。
 
 ## 验证
 

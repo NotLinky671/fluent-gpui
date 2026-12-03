@@ -64,7 +64,7 @@ WinUI 以中性的窗口底色、内容层、控件填充和描边建立层级�
 
 文字在按下时从 `TextFillColorPrimary` 换成 `TextFillColorSecondary`（强调按钮从 `TextOnAccentFillColorPrimary` 换成 `…Secondary`，即 70% 白）。这是 `Foreground` 的离散赋值，不在过渡范围内：按住时文字会**一下子**变淡，松手再一下子回来，中间没有渐变。标签在 Fluent NSH 里不设自己的颜色、继承外壳的文字色，所以它跟着状态瞬切，而外壳那 83 ms 的过渡只作用于填充。
 
-Fluent NSH 对应用 `src/controls.rs` 的 `FILL_TRANSITION_MS` 与 `.transition_colors()`，只覆盖按钮填充。NSH 的颜色过渡是一个整体（背景、边框、描边、阴影、文字），因此边框与焦点环会跟着淡 83 ms，而上游是瞬切；这是已知偏差，不另外加一层元素去拆。
+Fluent NSH 在独立背景层上做 83 ms 线性过渡。边框、文字和焦点环随状态即时更新。Subtle 的 1 DIP 边框在悬停和按下时取对应填充色。应用或系统要求减少动效时，背景也即时更新。[Button 状态说明](controls/button.md) · [WinUI 线性插值](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/dxaml/xcp/components/comptree/SharedTransitionAnimations.cpp#L100-L139)
 
 ## 几何、间距与图标
 
@@ -76,7 +76,7 @@ Fluent NSH 对应用 `src/controls.rs` 的 `FILL_TRANSITION_MS` 与 `.transition
 
 | 控件 | WinUI 默认值 | 官方模板 |
 | --- | --- | --- |
-| Button | 14 Regular，内边距左／上／右／下为 11／5／11／6，圆角 4。默认样式未设统一的 96 DIP 最小宽度。Default、Accent、Subtle 三套外观各自用上表的填充与状态资源；Accent 的填充是不透明的 `SystemAccentColorDark1`（深色 `Light2`），悬停与按压只降不透明度。 | [Button](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/Button_themeresources.xaml#L152-L318) |
+| Button | 14 Regular，内边距左／上／右／下为 11／5／11／6，圆角 4。默认样式未设统一的 96 DIP 最小宽度。Default、Accent、Subtle 三套外观各自用上表的填充与状态资源；Accent 的填充是不透明的 `SystemAccentColorDark1`（深色 `Light2`），悬停与按压只降不透明度。参数、状态矩阵与边框规则见 [Button](controls/button.md)。 | [Button](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/Button_themeresources.xaml#L152-L318) |
 | CheckBox | 标记框 20，默认最小宽 120、最小高 32。核对未选中、选中、混合态及其交互状态。 | [CheckBox](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/CheckBox_themeresources.xaml#L270-L324) |
 | RadioButton | 外圈 20，默认最小宽 120。外圈尺寸独立于整行可交互区域。 | [RadioButton](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/RadioButton_themeresources.xaml#L194) · [标记模板](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/RadioButton_themeresources.xaml#L367-L376) |
 | ToggleSwitch | 轨道 40×20，静止滑块直径 12。 | [ToggleSwitch](https://github.com/microsoft/microsoft-ui-xaml/blob/144a053ce9cff0862b425a468cf5621a22bc598c/controls/dev/CommonStyles/ToggleSwitch_themeresources.xaml#L507-L515) |

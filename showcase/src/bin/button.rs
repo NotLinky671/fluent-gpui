@@ -1,12 +1,11 @@
 //! The Button specimen.
 //!
-//! Every case WinUI's own Button page carries — a text button with its output
-//! and a disable switch, a 50 DIP graphic button, the built-in styles, and the
-//! two wrapping layouts — plus the two appearances this library adds.
+//! WinUI's Button page cases: a text button with its output and a disable
+//! switch, a 50 DIP graphic button, the built-in styles, and two wrapping layouts.
 
 use fluent_nsh::{
     controls::{
-        ButtonAppearance, CheckboxState, fluent_button, fluent_button_with, fluent_checkbox,
+        ButtonAppearance, CheckboxState, fluent_button, fluent_checkbox, fluent_icon_button,
     },
     theme::{FluentTheme, Palette},
     window::{FluentAppOptions, FluentAppRoot, FluentWindowOptions, fluent_window, run_fluent_app},
@@ -67,14 +66,12 @@ fn graphic_case(palette: Palette) -> impl IntoElement {
         .items_start()
         .gap_2()
         .child(
-            fluent_button_with(
-                "Graphic button".into(),
+            fluent_icon_button(
+                String::from("Graphic button"),
                 ButtonAppearance::Default,
                 false,
                 move || clicks.set(clicks.get() + 1),
-                svg(ImageSrc::svg_markup(GRAPHIC))
-                    .size(px(24.0))
-                    .accessibility_elements_hidden(true),
+                svg(ImageSrc::svg_markup(GRAPHIC)).size(px(24.0)),
             )
             .size(px(50.0)),
         )
@@ -137,6 +134,14 @@ fn wrapping_case() -> impl IntoElement {
         )
 }
 
+fn reactive_label_case() -> impl IntoElement {
+    let saved = signal(false);
+    let label = computed(move || SharedString::from(if saved.get() { "Saved" } else { "Save" }));
+    fluent_button(label, ButtonAppearance::Default, false, move || {
+        saved.set(true)
+    })
+}
+
 #[component]
 fn ButtonSpecimen() -> impl IntoElement {
     let theme = specimen_theme();
@@ -148,12 +153,16 @@ fn ButtonSpecimen() -> impl IntoElement {
         || {
             let palette = FluentTheme::current().palette();
             specimen(
-                view()
-                    .gap(px(24.0))
-                    .child(text_case(palette))
-                    .child(graphic_case(palette))
-                    .child(styles_case())
-                    .child(wrapping_case()),
+                if std::env::args_os().any(|arg| arg == "--verify-reactive-label") {
+                    view().items_start().child(reactive_label_case())
+                } else {
+                    view()
+                        .gap(px(24.0))
+                        .child(text_case(palette))
+                        .child(graphic_case(palette))
+                        .child(styles_case())
+                        .child(wrapping_case())
+                },
             )
         },
     )

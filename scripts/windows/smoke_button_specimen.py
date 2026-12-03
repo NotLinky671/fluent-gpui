@@ -451,6 +451,8 @@ def exercise(probe):
         lambda: not named(probe.automation.request('tree'), STANDARD, 'Button')[0]['enabled'],
         'the switch never disabled the text button',
     )
+    eventually(lambda: near(fill(probe, STANDARD), (245, 245, 245), tolerance=1),
+               'the disabled button retained its enabled fill')
     press(probe, STANDARD, 'Button')
     time.sleep(0.4)
     assert not any(
@@ -483,23 +485,114 @@ def exercise(probe):
         assert width >= pane - 74 * scale, f'{name!r} did not stretch ({width / scale} DIP)'
 
 
-def render(flags, out, name, contrast):
+def check_reactive_label(probe):
+    tab_to(probe, 'Save')
+    before = label_ink(probe, 'Save')
+    key(probe.hwnd, 0x20)
+    shows(probe, 'Saved')
+    hides(probe, 'Save')
+    assert 'Saved' in focused(probe), 'Changing the label moved focus off the button'
+    assert label_ink(probe, 'Saved') > before, 'The updated name did not reach the painted label'
+
+
+def check_subtle_edge(probe, *, dark=False, reduced=False):
+    name = STYLES[2]
+    x, y, width, height = exactly(probe, name, 'Button')['bounds']
+    ox, oy = helpers.client_origin(probe.hwnd)
+    edge = (x - ox, y - oy + height // 2)
+    interior = (edge[0] + 5, edge[1])
+    rest, hover, pressed = (32, 45, 41) if dark else (243, 234, 237)
+
+    def read():
+        frame = capture(probe.hwnd, output_size=None)
+        return frame.getpixel(interior)[0], frame.getpixel(edge)[0]
+
+    def matches(sample, fill, stroke):
+        return abs(sample[0] - fill) <= 1 and abs(sample[1] - stroke) <= 2
+
+    topmost(probe.hwnd, True)
+    try:
+        for _ in range(3):
+            clear_hover(probe.hwnd)
+            assert matches(read(), rest, rest), 'Subtle paints while at rest'
+            u.SetCursorPos(x + width // 2, y + height // 2)
+            samples = [read() for _ in range(10)]
+            assert matches(samples[-1], hover, hover), f'Wrong Subtle hover edge or fill: {samples}'
+            # Exclude the rounded 8-bit endpoints and test fill and edge in the same frame.
+            intermediate = [sample for sample in samples
+                            if min(rest, hover) + 1 < sample[0] < max(rest, hover) - 1]
+            if reduced:
+                assert not intermediate, f'Reduced motion retained a Subtle fade: {samples}'
+                break
+            if intermediate:
+                assert all(abs(stroke - hover) <= 2 for _, stroke in intermediate), (
+                    f'Subtle edge faded with its fill: {samples}')
+                break
+        else:
+            raise AssertionError(f'Subtle fill had no sampled transition: {samples}')
+
+        u.mouse_event(0x0002, 0, 0, 0, None)
+        try:
+            eventually(lambda: matches(read(), pressed, pressed), 'Subtle pressed edge or fill is wrong')
+        finally:
+            u.mouse_event(0x0004, 0, 0, 0, None)
+        eventually(lambda: matches(read(), hover, hover), 'Subtle did not release to hover')
+        u.SetCursorPos(2, 2)
+        if reduced:
+            samples = [read() for _ in range(10)]
+            assert matches(samples[-1], rest, rest) and all(
+                matches(sample, hover, hover) or matches(sample, rest, rest) for sample in samples
+            ), f'Reduced motion retained a Subtle exit fade: {samples}'
+        else:
+            eventually(lambda: matches(read(), rest, rest), 'Subtle did not return to rest')
+    finally:
+        u.SetCursorPos(2, 2)
+        topmost(probe.hwnd, False)
+
+
+def check_contrast_buttons(probe):
+    ox, oy = helpers.client_origin(probe.hwnd)
+    black, white, yellow = (0, 0, 0), (255, 255, 255), (255, 255, 0)
+    for name in STYLES:
+        bounds = exactly(probe, name, 'Button')['bounds']
+        x, y, width, height = bounds
+        accent = name == STYLES[1]
+
+        def matches_pair(background, foreground):
+            image = capture(probe.hwnd, output_size=None)
+            if image.getpixel((x - ox + 5, y - oy + height // 2)) != background:
+                return False
+            gx, gy = glyph_point(image, bounds, (ox, oy))
+            return near(image.getpixel((x - ox + gx, y - oy + gy)), foreground, tolerance=8)
+
+        topmost(probe.hwnd, True)
+        try:
+            clear_hover(probe.hwnd)
+            assert matches_pair(*(yellow, black) if accent else (black, white)), name
+            u.SetCursorPos(x + width // 2, y + height // 2)
+            eventually(lambda: matches_pair(*(white, black) if accent else (black, yellow)),
+                       f'{name} has the wrong high-contrast hover colors')
+            u.mouse_event(0x0002, 0, 0, 0, None)
+            try:
+                eventually(lambda: matches_pair(black, yellow),
+                           f'{name} has the wrong high-contrast press colors')
+            finally:
+                u.mouse_event(0x0004, 0, 0, 0, None)
+        finally:
+            u.SetCursorPos(2, 2)
+            topmost(probe.hwnd, False)
+
+
+def render(flags, out, name, exercise_case):
     log = out / f'{name}-stderr.txt'
     with log.open('w', encoding='utf-8') as errors:
         app, hwnd = launch(flags, errors)
         automation = Automation(hwnd, errors)
         probe = Probe(hwnd, out, automation)
         try:
-            if contrast is None:
-                exercise(probe)
+            exercise_case(probe)
             clear_hover(hwnd)
-            image = capture(hwnd, output_size=None)
-            image.save(out / f'{name}.png')
-            if contrast is not None:
-                background = image.getpixel((4, image.height - 4))
-                assert all(channel <= contrast for channel in background), (
-                    f'the {name} render is not on its expected backdrop: {background}'
-                )
+            capture(hwnd, output_size=None).save(out / f'{name}.png')
         finally:
             automation.close()
             subprocess.run(['taskkill', '/PID', str(app.pid), '/T', '/F'],
@@ -513,10 +606,14 @@ def main():
     arguments = parser.parse_args()
     arguments.out.mkdir(parents=True, exist_ok=True)
 
-    render([], arguments.out, 'light', None)
-    render(['--dark'], arguments.out, 'dark', 40)
-    render(['--high-contrast-preview'], arguments.out, 'contrast', 5)
-    print('Button specimen: cases, disable, keyboard, wrapping, light, dark and contrast passed')
+    render(['--light'], arguments.out, 'light', exercise)
+    render(['--light'], arguments.out, 'light-edge', check_subtle_edge)
+    render(['--dark'], arguments.out, 'dark', lambda probe: check_subtle_edge(probe, dark=True))
+    render(['--high-contrast-preview'], arguments.out, 'contrast', check_contrast_buttons)
+    render(['--light', '--reduced-motion'], arguments.out, 'reduced-motion',
+           lambda probe: check_subtle_edge(probe, reduced=True))
+    render(['--light', '--verify-reactive-label'], arguments.out, 'reactive-label', check_reactive_label)
+    print('Button specimen: interactions, naming, contrast, edge states and motion passed')
 
 
 if __name__ == '__main__':

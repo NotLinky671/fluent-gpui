@@ -18,12 +18,9 @@ pub enum ButtonAppearance {
 
 const CLEAR: AdaptiveColor = AdaptiveColor::TRANSPARENT;
 
-/// WinUI's `Button_themeresources.xaml` runs `<BrushTransition Duration="0:0:0.083" />`
-/// on the content presenter, so the fill fades to its new value in 83 ms instead
-/// of snapping. Upstream transitions the background alone; the border and the
-/// focus ring switch at once. NSH's `TransitionProps::COLORS` is one group, so
-/// those two fade with it — see `docs/winui-style-guide.md` for the deviation.
 const FILL_TRANSITION_MS: f32 = 83.0;
+const BUTTON_RADIUS: f32 = 4.0;
+const BUTTON_FILL_GROUP: &str = "fluent-button-fill";
 
 fn focus(style: StyleRefinement, palette: Palette) -> StyleRefinement {
     style
@@ -36,40 +33,44 @@ fn focus(style: StyleRefinement, palette: Palette) -> StyleRefinement {
         })
 }
 
-/// A text button; native NSH owns pointer and keyboard activation.
+/// A text button with a constant or reactive label shared by its text and accessible name.
+/// Native NSH owns pointer and keyboard activation.
 pub fn fluent_button(
-    label: &'static str,
+    label: impl Into<Prop<SharedString>>,
     appearance: ButtonAppearance,
     disabled: impl Into<Prop<bool>>,
     press: impl Fn() + 'static,
 ) -> nsh_base::ButtonElement {
-    let palette = FluentTheme::current().palette;
-    let disabled = disabled.into();
-    button_shell(palette, appearance, disabled, label.into(), press)
-        // WinUI's Button style: `Padding="11,5,11,6"` and no minimum width —
-        // the button is as wide as its text plus that padding.
-        .min_h(px(32.0))
-        .px(px(11.0))
-        .pt(px(5.0))
-        .pb(px(6.0))
-        .child(
-            text(label)
-                // WinUI's Button style sets FontWeight="Normal" (with
-                // ControlContentThemeFontSize, 14 DIP) for every appearance.
-                .font_weight(FontWeight::NORMAL)
-                .text_size(px(14.0))
-                // No colour of its own: the label takes the shell's, so it
-                // steps with the states the way WinUI's `Foreground` does —
-                // primary while resting or hovered, `TextFillColorSecondary`
-                // while pressed, the accent's own pair on an accent button.
-                .accessibility_elements_hidden(true),
-        )
+    let label = label.into();
+    button_shell(
+        appearance,
+        disabled.into(),
+        Prop::bind(move || Some(label.get())),
+        press,
+    )
+    // WinUI's Button style: `Padding="11,5,11,6"` and no minimum width —
+    // the button is as wide as its text plus that padding.
+    .min_h(px(32.0))
+    .px(px(11.0))
+    .pt(px(5.0))
+    .pb(px(6.0))
+    .child(
+        text(label)
+            // WinUI's Button style sets FontWeight="Normal" (with
+            // ControlContentThemeFontSize, 14 DIP) for every appearance.
+            .font_weight(FontWeight::NORMAL)
+            .text_size(px(14.0))
+            // No colour of its own: the label takes the shell's, so it
+            // steps with the states the way WinUI's `Foreground` does —
+            // primary while resting or hovered, `TextFillColorSecondary`
+            // while pressed, the accent's own pair on an accent button.
+            .accessibility_elements_hidden(true),
+    )
 }
 
-/// A button whose content is any element — an icon, a picture, a row of text —
-/// with an accessible name of its own. Native NSH owns pointer and keyboard
-/// activation, exactly as for [`fluent_button`], and the look and the states
-/// are the same.
+/// A button with custom content and an optional accessible name override.
+/// Supply a name when the content does not provide one. Native NSH owns
+/// activation, and the shell shares its appearance and states with [`fluent_button`].
 ///
 /// The content owns its size and its padding: the shell leaves both to the
 /// caller (a graphic button sets `size`, a long-text button `max_w` or
@@ -85,28 +86,42 @@ pub fn fluent_button_with(
     press: impl Fn() + 'static,
     content: impl IntoElement,
 ) -> nsh_base::ButtonElement {
-    let palette = FluentTheme::current().palette;
-    button_shell(
-        palette,
-        appearance,
-        disabled.into(),
-        accessibility_label,
-        press,
-    )
-    .min_h(px(32.0))
-    .child(content)
+    button_shell(appearance, disabled.into(), accessibility_label, press)
+        .min_h(px(32.0))
+        .child(content)
 }
 
-/// The look and the behavior both round button entries share. The content
-/// belongs to the caller.
+/// An icon-only button whose accessible name is supplied by the caller.
+/// The icon is decorative and the caller sets the icon and button dimensions.
+pub fn fluent_icon_button(
+    accessibility_label: impl Into<Prop<SharedString>>,
+    appearance: ButtonAppearance,
+    disabled: impl Into<Prop<bool>>,
+    press: impl Fn() + 'static,
+    icon: impl IntoElement,
+) -> nsh_base::ButtonElement {
+    let label = accessibility_label.into();
+    fluent_button_with(
+        Prop::bind(move || Some(label.get())),
+        appearance,
+        disabled,
+        press,
+        view()
+            .pointer_events(PointerEvents::None)
+            .accessibility_elements_hidden(true)
+            .child(icon),
+    )
+}
+
 fn button_shell(
-    palette: Palette,
     appearance: ButtonAppearance,
     disabled: Prop<bool>,
     accessibility_label: Prop<Option<SharedString>>,
     press: impl Fn() + 'static,
 ) -> nsh_base::ButtonElement {
     use ButtonAppearance::*;
+    let theme = FluentTheme::current();
+    let palette = theme.palette;
     let accent = appearance == Accent;
     let subtle = appearance == Subtle;
     // WinUI's fills are translucent layers, not solid colours: the button keeps
@@ -114,7 +129,7 @@ fn button_shell(
     // pointer and while pressed, so whatever sits behind it shows through.
     let resting = if accent {
         palette.accent_fill
-    } else if subtle {
+    } else if subtle && !palette.high_contrast {
         CLEAR
     } else {
         palette.control_fill
@@ -129,7 +144,7 @@ fn button_shell(
     // NSH borders take one colour per side, so the strong end gets its own side
     // and the other three take the soft end; the three-pixel fade is not drawn.
     let soft = if palette.high_contrast {
-        if accent || subtle { CLEAR } else { palette.ink }
+        if accent { palette.action } else { CLEAR }
     } else {
         match appearance {
             Accent => Palette::ACCENT_EDGE,
@@ -160,22 +175,33 @@ fn button_shell(
         Subtle => palette.subtle_fill_pressed,
         Default => palette.control_fill_pressed,
     };
-    // WinUI keeps the label at `TextFillColorPrimary` while the pointer is on
-    // the button and only steps it down to `…Secondary` while pressed; the
-    // accent button wears `TextOnAccentFillColorPrimary` throughout.
     let ink = if accent {
         palette.on_accent
+    } else if palette.high_contrast {
+        // Accent's high-contrast hover fill also uses the system ButtonText color.
+        palette.accent_fill_hover
     } else {
         palette.ink
     };
+    let ink_hover = if palette.high_contrast {
+        if accent {
+            palette.control_fill
+        } else {
+            palette.action
+        }
+    } else {
+        ink
+    };
     let ink_pressed = if accent {
         palette.on_accent_pressed
+    } else if palette.high_contrast {
+        palette.action
     } else {
         palette.muted
     };
     let disabled_fill = if accent {
         palette.accent_fill_disabled
-    } else if subtle {
+    } else if subtle && !palette.high_contrast {
         CLEAR
     } else {
         palette.control_fill_disabled
@@ -186,62 +212,78 @@ fn button_shell(
         palette.disabled_text
     };
 
+    // WinUI fills from the inner border edge and animates only its background.
+    // The absolute child follows the native button state and takes no input.
+    let disabled_background = format!(
+        "group-disabled/{BUTTON_FILL_GROUP}:bg-[{}]! dark:group-disabled/{BUTTON_FILL_GROUP}:bg-[{}]!",
+        disabled_fill.light.to_hex(),
+        disabled_fill.dark.to_hex(),
+    );
+    let fill = view()
+        .absolute()
+        .inset_0()
+        .rounded(px(BUTTON_RADIUS - 1.0))
+        .pointer_events(PointerEvents::None)
+        .accessibility_elements_hidden(true)
+        .bg(resting)
+        .group_hover_named(BUTTON_FILL_GROUP, move |style| style.bg(hover))
+        .group_active_named(BUTTON_FILL_GROUP, move |style| style.bg(pressed))
+        .app_class(Some(disabled_background.into()))
+        .transition_colors()
+        .duration(move || {
+            if theme.reduced_motion() {
+                0.0
+            } else {
+                FILL_TRANSITION_MS
+            }
+        })
+        .ease_linear();
     let mut shell = nsh_base::button()
         .disabled(disabled)
         .accessibility_label(accessibility_label)
+        .relative()
+        .group_named(BUTTON_FILL_GROUP)
         .items_center()
         .justify_center()
-        .rounded(px(4.0))
+        .rounded(px(BUTTON_RADIUS))
         .border_1()
         .border_color(soft)
-        .bg(resting)
-        // The fill cross-fades over 83 ms, the way WinUI's `BrushTransition`
-        // does. The transition covers this element's own colour properties;
-        // the label inherits the state colour rather than carrying one, so it
-        // still steps at once, as upstream's `Foreground` does.
-        .transition_colors()
-        .duration(FILL_TRANSITION_MS)
-        .text_color(move || if disabled.get() { disabled_ink } else { ink })
+        .text_color(ink)
         .hover(move |style| {
-            let style = style.bg(hover);
+            let style = style.text_color(ink_hover);
             if palette.high_contrast {
-                style.border_color(palette.focus)
+                style.border_color(palette.action)
+            } else if subtle {
+                style.border_color(hover)
             } else {
                 style
             }
         })
         .active(move |style| {
-            let style = style.bg(pressed).text_color(ink_pressed);
-            if palette.high_contrast {
-                style.border_color(palette.focus)
-            } else if accent {
-                // The accent border is transparent while pressed, so the strong
-                // bottom line goes with it.
+            let style = style.text_color(ink_pressed);
+            if accent {
                 style.border_color(CLEAR)
-            } else if elevated {
+            } else if palette.high_contrast {
+                style.border_color(palette.action_text)
+            } else if subtle {
+                style.border_color(pressed)
+            } else {
                 // Pressing collapses the gradient: every side takes the soft end.
                 style.border_t_color(soft).border_b_color(soft)
-            } else {
-                style
             }
         })
         .focus_visible(move |style| focus(style, palette))
         .disabled_style(move |style| {
-            let style = style.bg(disabled_fill).border_color(if accent || subtle {
-                CLEAR
-            } else if palette.high_contrast {
-                palette.ink
-            } else {
-                // A disabled standard button falls back to the solid 6% edge.
-                Palette::CONTROL_EDGE
-            });
-            if accent {
-                style.border_color(CLEAR)
-            } else {
-                style
-            }
+            style.text_color(disabled_ink).border_color(
+                if accent || subtle || palette.high_contrast {
+                    CLEAR
+                } else {
+                    Palette::CONTROL_EDGE
+                },
+            )
         })
-        .on_press(press);
+        .on_press(press)
+        .child(fill);
     if elevated {
         let disabled_edges = disabled;
         shell = shell
