@@ -520,3 +520,53 @@ WinUI Gallery 3.0.4.0 在 Windows 150% DPI 实录：文字随面板下滑，菜�
 ### 2026-12-03 DropDownButton 独立案例主题切换
 
 同一基准 `8071ad4` 加未提交工作树，Windows x64 10.0.26200、150% DPI、NSH 0.7.2。独立案例普通模式和 `--material-preview` 均提供 Dark theme 开关，复用 `FluentTheme::bind_appearance` 的响应式参数；高对比度时开关禁用，命令状态不重置。原生探针分别在同一个窗口内执行浅→深→浅，检查 UIA Toggle 状态、窗口底色、菜单描边与材质，并验证普通模式此前选择的 Reply 命令结果保持不变。全部通过，截图与日志位于 `target/drop-down-theme/verified/`，预览对照为 `target/drop-down-theme/theme-comparison.png`。fmt、workspace Clippy、13 项库测试、showcase 测试、Gallery 编译检查和 Rustdoc 均通过；未构建或运行工程 Gallery。macOS 原生未验证。
+
+### 2026-12-03 DropDownButton 开合与焦点回归
+
+基准 `49c8f31`，含工作树内的 DropDownButton 修复与菜单 ThemeShadow。Windows x64 10.0.26200、150% DPI、NSH 0.7.2。独立案例验证指针、Space、Enter、方向键与 UI Automation 展开后聚焦首项，展开后方向键移动、Escape 和选择后的回焦，以及重复 Expand／Collapse。触发器禁用且菜单受控时，Escape、命令选择与外部点击各请求一次关闭。调用方拒绝时维持展开，接受后菜单关闭。外部点击关闭时，背景复选框的状态保持不变。
+
+旧提交二进制被新增的指针首项断言和轻关闭断言拒绝。受控回归复现夹具在旧提交上确认 Escape 与命令选择均未发送关闭请求。审核时的淡出帧灰度为 245–247，新的探针以同一次运行的全开和全关取样为参考，接受该过渡而仍拒绝无中间帧的阶跃。应用减少动效的探针确认即时开合。macOS 原生与触屏长按路径未验证。关闭态按 ↑ 的入口焦点由末项改为首项。
+
+同一构建验证 ThemeShadow。面板完全展开后，在底边中央外侧 1、12 和 25 个物理像素取样，浅色由背景灰度 243 降至 214、227、238，深色由 32 降至 25、28、31。高对比度预览同一取样点与菜单关闭时一致。截图保存在 `target/drop-down-fix-verified/`，文件名以 `-shadow-settled.png` 结尾。
+
+格式检查、workspace Clippy、14 项库测试、showcase 测试、Gallery 编译检查及 Windows 独立 DropDownButton、Button 探针均通过。
+
+### 2026-12-03 DropDownButton 阴影随动与衰减
+
+基准为 `49c8f31` 加工作树里的 DropDownButton 与 ThemeShadow 修改。对照官方 WinUI Gallery 3.0.4.0 与独立 `fluent-nsh-showcase` 菜单。环境为 Windows x64 10.0.26200、150% DPI、NSH 0.7.2、rustc 1.98.0。
+
+- **入场和退场**。官方录像中阴影贴着向下移动的菜单底边。旧版在点击后约 102 ms 的一帧，最后一行字形仍高 33 px，实际底边附近无阴影，预定底边已暗 16 级。新版约 116 ms 的一帧，字形仍高 36 px，菜单当前底边外暗 30 级，预定底边外还是关闭态灰度。关闭取到阴影淡出的中间帧，应用减少动效时随面板即时切换。
+- **浅色阴影**。在稳定底边中央向外 1／5／12／20／25 个物理像素，取相对关闭帧的灰度下降。官方为 28／24／14／4／1，旧版为 29／24／16／9／5，新版为 30／24／14／5／1。右边中央向外 1／5／12 px，官方 11／6／1，旧版 15／11／5，新版 10／6／1。
+- **深色及高对比度**。新版深色在灰度 32 的案例背景上，底边下降 7／6／3／1／0，右边下降 3／1／0。官方深色菜单落在浅色样例背景上，底边前两点下降 53／46（背景灰度 249）。相对背景约为 21%／18%，新版约 22%／19%。高对比度预览的底边和右边取样都为零。
+- **回归**。旧实现的原生帧重放无法通过随动及衰减断言。最终独立探针通过交互、三种主题、减少动效、材质及原地主题切换。格式检查、workspace Clippy 和 14 项库测试通过。原生帧与日志在 `target/drop-down-shadow-audit/`，最终取样位于 `final/`。
+- **边界**。ThemeShadow 的现有调用者只有 DropDownButton。工程 Gallery 仅参与静态检查。本轮抽样覆盖默认朝下的菜单。贴边翻转、其它 DPI、真实系统高对比度／减少动效开关及 macOS 原生效果未复验。改动在工作树中。
+
+### 2026-12-03 DropDownButton 左缘漏色
+
+基准为 `49c8f31` 加工作树里的 DropDownButton 与 ThemeShadow 修改。Windows x64 10.0.26200、150% DPI、NSH 0.7.2。对照官方 WinUI Gallery 3.0.4.0 的独立菜单背板，将窗口内 Acrylic 和实色回退都延伸到 8 DIP 外圆角，保留 1 DIP 半透明 Flyout 描边及 2 DIP 高对比度系统描边。
+
+- 深色窗口同坐标，菜单关闭时页面文字的 ClearType 边缘为 RGB (71, 146, 182)。打开旧菜单后，左缘第二个物理像素仍透出文字，最明显的像素为 (29, 29, 118)。打开新版后该位置为 (41, 41, 41)，左侧直线描边的两个物理像素均无可见蓝线。[修复前后原生截图](../target/drop-down-border-backdrop/comparison.png)
+- 用相邻材质色与 WinUI 描边透明度核对四边。新版浅色最外像素灰度 232–233，官方对照的浅色直边代表样本为 225–231，二者背板不同。新版深色取样灰度 35–39，高对比度保持 3 个白色物理像素。原生探针沿左边缘扫描完整及部分覆盖的描边像素，旧版在 RGB (29, 29, 118) 失败，新版通过。
+- 独立 Windows 探针通过交互、三种主题、减少动效、菜单阴影、材质和同窗主题切换。格式检查、workspace Clippy 和 14 项库测试通过。工程 Gallery 仅参与静态检查。实际关闭系统透明效果、其它 DPI 和 macOS 原生效果未复验。
+
+### 2026-12-03 DropDownButton 桌面菜单行距
+
+基准为 `49c8f31` 加工作树里的 DropDownButton 与 ThemeShadow 修改。Windows x64 10.0.26200、150% DPI、NSH 0.7.2、rustc 1.98.0。菜单项使用 WinUI 桌面窄版内边距（左／上／右／下 11／4／11／5 DIP）和外边距（左右 4 DIP、上下 2 DIP）。NSH 使用 18 DIP 正文行盒，单行合计 27 DIP，相邻行留 4 DIP。[官方模板](https://github.com/microsoft/microsoft-ui-xaml/blob/4c6485cd706a43ede492deb3a544ae6c39f74b5a/controls/dev/CommonStyles/MenuFlyout_themeresources.xaml#L252-L307)
+
+- 稳定展开后用 UI Automation 读取三条命令的矩形。官方 WinUI Gallery 3.0.4.0 的行高为 40／41／41 px，节距 47／47 px，面板高 151 px。修正前分别为 45／45／45、51／51、162 px。修正后为 39／41／40、47／46、149 px。两个间隙共 13 px，与官方相同。旧二进制在新版探针的首行 45 px 断言处失败。[修正前尺寸](../target/drop-down-item-spacing/before-layout.json) · [修正后尺寸](../target/drop-down-item-spacing/final-layout.json)
+- 独立 Windows 探针通过浅色、深色、高对比度预览、减少动效、交互、材质和原地主题切换。格式检查、workspace Clippy、14 项库测试、showcase 测试、Rustdoc、Gallery 编译检查及离线依赖审计通过。RustSec 缓存为 `05e4504`（2026-11-29），未在线刷新。此次对照覆盖 Windows 150% DPI 的单行桌面命令。其它 DPI、触控／手柄版及 macOS 原生效果未复验。
+
+### 2026-12-03 DropDownButton 菜单项图标
+
+基准为 `49c8f31` 加工作树里的 DropDownButton 与 ThemeShadow 修改。Windows x64 10.0.26200、150% DPI、NSH 0.7.2。独立案例仅给图标触发器的 Send、Reply、Reply all 命令加入装饰图标；文字触发器仍为纯文字。对照 [WinUI 模板](https://github.com/microsoft/microsoft-ui-xaml/blob/4c6485cd706a43ede492deb3a544ae6c39f74b5a/controls/dev/CommonStyles/MenuFlyout_themeresources.xaml#L336-L386)，使用 16 DIP 图标槽与 12 DIP 间距，文字列右移 28 DIP。
+
+- 原生探针在浅色、深色和高对比度预览核对三种不同的图标轮廓、文字偏移、行尺寸及原有 UI Automation 名称；点击图标区域可选择命令，Escape 可收起并回焦。旧二进制在文字偏移断言失败；新二进制通过完整探针，包括减少动效、材质和原地主题切换。[浅色纯文字菜单](../target/drop-down-menu-icons/verified/light-text-trigger-flyout.png) · [浅色图标菜单](../target/drop-down-menu-icons/verified/light-icon-trigger-flyout.png) · [深色图标菜单](../target/drop-down-menu-icons/verified/dark-icon-trigger-flyout.png) · [高对比度预览](../target/drop-down-menu-icons/verified/contrast-icon-trigger-flyout.png)
+- 格式检查、workspace Clippy、14 项库测试、showcase 测试、Rustdoc 和 Gallery 编译检查通过。未构建或启动工程 Gallery，未复验真实系统高对比度、其他 DPI 或 macOS。
+
+### 2026-12-03 DropDownButton chevron 按压动效
+
+基准为 `49c8f31` 加工作树里的 DropDownButton、ThemeShadow 与 chevron 修改，未提交。Windows x64 10.0.26200、150% DPI、NSH 0.7.2。对照 WinUI Gallery 3.0.4.0 原生窗口及[官方 AnimatedIcon 关键帧](https://github.com/microsoft/microsoft-ui-xaml/blob/4c6485cd706a43ede492deb3a544ae6c39f74b5a/controls/dev/AnimatedIcon/AnimatedVisuals/AnimatedChevronDownSmallVisualSource.cpp)。文字和图标两个触发器共用 12 DIP 固定盒；只移动内部箭头，未改 NavigationView 的静态 chevron，也未改公开 API。
+
+- `python scripts/windows/smoke_drop_down_button.py --out target/drop-down-chevron-verified`：完整 Windows 原生探针通过。以同一槽内背景和箭头像素的对比度计算纵向重心：悬停位移不超过 0.003 DIP，按住约下移 1.89／1.91 DIP，松开两者均回弹至约 −0.75 DIP 后归位。快速点击先到达按下位置再回弹；Enter、Space 有相同反馈，↓ 可打开菜单但不移动箭头。应用减少动效预览只有按下／静止端点，无中间位移。仍通过三种主题、菜单开合、焦点、UIA、材质与原地主题切换检查。[文字轨迹](../target/drop-down-chevron-verified/email-actions-chevron-motion.json) · [图标轨迹](../target/drop-down-chevron-verified/more-actions-chevron-motion.json) · [减少动效轨迹](../target/drop-down-chevron-verified/reduced-email-actions-chevron-motion.json)
+- [旧二进制](../target/drop-down-chevron-before/email-actions-chevron-motion.json) 按住仍没有位移，在新版探针的 1.875 DIP 断言处失败。中间版本的快速松开也被检出：NSH 响应式 effect 重跑会清除它拥有的续播任务，改由组件作用域持有后通过。
+- `cargo fmt --all --check`、workspace Clippy（`--all-targets -- -D warnings`）、16 项库测试、showcase 测试、库与 showcase 的 Rustdoc 和 Gallery 编译检查通过；重建了独立 `drop_down_button` 二进制。未构建或启动工程 Gallery，未复验其他 DPI、真实系统减少动效切换和 macOS。

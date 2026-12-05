@@ -8,12 +8,13 @@ disabled state — plus the pixels WinUI gives the trigger and its rows.
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from PIL import ImageChops
+from PIL import Image, ImageChops
 
 from smoke_button_specimen import fill_samples, glyph_point, near, topmost
 from smoke_windows import (
@@ -43,7 +44,9 @@ STATE = 'Collapsed'
 MENU_MIN_WIDTH = 98.0  # 96 DIP content + the two 1 DIP borders
 MENU_GAP = 4.0
 MENU_RADIUS = 8.0
-ROW_HEIGHT = 30.0
+ROW_HEIGHT = 27.0
+ROW_GAP = 4.0
+ROW_EDGE = 5.0  # 1 DIP stroke + 2 DIP presenter padding + 2 DIP row margin
 TRIGGER_HEIGHT = 32.0
 
 
@@ -153,6 +156,20 @@ def check_closed_state(probe):
     assert any(node['name'] == NO_ACTION for node in tree(probe)), 'the output line is missing'
 
 
+def settled_menu_rows(probe, panel, *, border=1):
+    _, top, _, height = panel['bounds']
+    edge = (ROW_EDGE + border - 1) * probe.scale
+
+    def arrived():
+        items = rows(probe)
+        if len(items) != len(ROWS):
+            return None
+        _, y, _, h = items[-1]['bounds']
+        return items if abs(top + height - y - h - edge) <= 2 else None
+
+    return eventually(arrived, 'menu rows did not settle inside the panel')
+
+
 def check_flyout_place(probe):
     trigger = one(probe, TEXT, 'Button')
     panel = open_menu(probe)
@@ -163,15 +180,27 @@ def check_flyout_place(probe):
     assert abs(dip(probe, left - tleft)) < 0.7, 'the flyout is not left-aligned with its trigger'
     assert abs(dip(probe, width) - MENU_MIN_WIDTH) < 0.7, (
         f'the short-content flyout is {dip(probe, width)} DIP wide, not {MENU_MIN_WIDTH}')
-    assert dip(probe, height) > 3 * ROW_HEIGHT, 'the flyout is shorter than its three rows'
-    names = [row['name'] for row in rows(probe)]
+
+    items = settled_menu_rows(probe, panel)
+    names = [row['name'] for row in items]
     assert names == ROWS, f'the flyout holds {names}, not {ROWS}'
-    for row in rows(probe):
-        assert abs(dip(probe, row['bounds'][3]) - ROW_HEIGHT) < 0.7, (
-            f'{row["name"]!r} is {dip(probe, row["bounds"][3])} DIP high, not {ROW_HEIGHT}'
-        )
+    bounds = [row['bounds'] for row in items]
+    # UIA clips and rounds item rectangles individually at fractional DPI.
+    # Check both the top-to-top pitch and the gap between painted rows.
+    for name, (_, _, _, row_height) in zip(names, bounds):
+        assert abs(row_height - ROW_HEIGHT * probe.scale) <= 2, (
+            f'{name!r} height differs from the WinUI desktop row: {row_height}px')
+    for (_, y1, _, h1), (_, y2, _, _) in zip(bounds, bounds[1:]):
+        assert abs(y2 - y1 - (ROW_HEIGHT + ROW_GAP) * probe.scale) <= 1, bounds
+        assert abs(y2 - y1 - h1 - ROW_GAP * probe.scale) <= 2, bounds
+    expected_height = len(ROWS) * ROW_HEIGHT + (len(ROWS) - 1) * ROW_GAP + 2 * ROW_EDGE
+    assert abs(height - expected_height * probe.scale) <= 2, (
+        f'menu height differs from the WinUI desktop panel: {height}px')
+    assert abs(bounds[0][1] - top - ROW_EDGE * probe.scale) <= 2, bounds
     expanded = one(probe, TEXT, 'Button')
     assert expanded['expanded'] == 'Expanded', 'the trigger does not report Expanded'
+    eventually(lambda: one(probe, ROWS[0], 'MenuItem')['focused'],
+               'a pointer open did not focus the first menu item')
     assert any(node['name'] == 'Expanded' for node in tree(probe)), 'the specimen did not see the open request'
 
 
@@ -184,13 +213,8 @@ def ensure_closed(probe):
 def check_choice(probe):
     ensure_closed(probe)
     panel = open_menu(probe)
-    # This probe selects the middle command after entry. Its UIA bounds
-    # move with the slide, so wait until it reaches the panel's center.
-    _, top, _, height = panel['bounds']
-    def middle_row_arrived():
-        _, row_top, _, row_height = one(probe, 'Reply', 'MenuItem')['bounds']
-        return abs(row_top + row_height / 2 - (top + height / 2)) <= 1
-    eventually(middle_row_arrived, 'the middle menu command did not settle')
+    # The command's UIA bounds move with the entry slide.
+    settled_menu_rows(probe, panel)
     press(probe, 'Reply')
     eventually(lambda: closed(probe), 'choosing a command left the flyout open')
     eventually(
@@ -212,6 +236,17 @@ def check_escape(probe):
     assert trigger['focused'], 'Escape did not bring the keyboard back to the trigger'
 
 
+def check_light_dismiss(probe):
+    ensure_closed(probe)
+    open_menu(probe)
+    press(probe, DISABLE)
+    eventually(lambda: closed(probe), 'clicking outside left the flyout open')
+    assert one(probe, TEXT, 'Button')['enabled'], 'the dismiss click toggled the background checkbox'
+    assert one(probe, DISABLE)['toggle'] == 'Off', 'the background checkbox received the dismiss click'
+    eventually(lambda: one(probe, TEXT, 'Button')['focused'],
+               'the dismiss click did not restore focus to the trigger')
+
+
 def check_keyboard(probe):
     ensure_closed(probe)
     trigger = one(probe, TEXT, 'Button')
@@ -220,21 +255,126 @@ def check_keyboard(probe):
         ensure_closed(probe)
     key(probe.hwnd, 0x20)
     eventually(lambda: menu(probe), 'Space on the trigger did not open the flyout')
-    assert closed(probe) is False
+    eventually(lambda: one(probe, ROWS[0], 'MenuItem')['focused'],
+               'Space did not focus the first menu item')
+    key(probe.hwnd, 0x28)
+    eventually(lambda: one(probe, ROWS[1], 'MenuItem')['focused'],
+               'Down did not move to the second menu item')
     key(probe.hwnd, 0x1B)
     eventually(lambda: closed(probe), 'Escape left the flyout open after the keyboard opened it')
 
+    for name, code in (('Enter', 0x0D), ('Down', 0x28), ('Up', 0x26)):
+        eventually(lambda: one(probe, TEXT, 'Button')['focused'],
+                   f'the trigger did not regain focus before {name}')
+        key(probe.hwnd, code)
+        eventually(lambda: named(rows(probe), ROWS[0], 'MenuItem')
+                   and one(probe, ROWS[0], 'MenuItem')['focused'],
+                   f'{name} did not open the flyout at the first item')
+        ensure_closed(probe)
 
-def check_icon_trigger(probe):
+
+def check_automation(probe):
+    ensure_closed(probe)
+    probe.automation.request(f'expand {TEXT}')
+    eventually(lambda: named(rows(probe), ROWS[0], 'MenuItem')
+               and one(probe, ROWS[0], 'MenuItem')['focused'],
+               'UI Automation Expand did not focus the first menu item')
+    probe.automation.request(f'expand {TEXT}')
+    assert one(probe, TEXT, 'Button')['expanded'] == 'Expanded'
+    probe.automation.request(f'collapse {TEXT}')
+    eventually(lambda: closed(probe), 'UI Automation Collapse left the flyout open')
+    probe.automation.request(f'collapse {TEXT}')
+    assert one(probe, TEXT, 'Button')['expanded'] == 'Collapsed'
+
+
+def check_controlled_disabled(probe):
+    trigger = 'Controlled disabled'
+    assert not one(probe, trigger, 'Button')['enabled']
+    assert one(probe, trigger, 'Button')['expanded'] == 'Expanded'
+
+    def check_refused_close(count):
+        eventually(lambda: named(tree(probe), f'Close requests: {count}', 'Text'),
+                   'the controlled caller did not receive exactly one close request')
+        assert one(probe, trigger, 'Button')['expanded'] == 'Expanded'
+        assert menu(probe), 'the menu ignored the controlled caller’s refusal'
+
+    key(probe.hwnd, 0x1B)
+    check_refused_close(1)
+    press(probe, 'Command')
+    check_refused_close(2)
+    assert named(tree(probe), 'Command performed', 'Text')
+    press(probe, 'Accept closing')
+    check_refused_close(3)
+
+    probe.automation.request('invoke Accept closing')
+    press(probe, 'Command')
+    eventually(lambda: closed(probe), 'the caller accepted the close, but the menu stayed open')
+    assert one(probe, trigger, 'Button')['expanded'] == 'Collapsed'
+    assert named(tree(probe), 'Close requests: 4', 'Text')
+
+
+def check_icon_trigger(probe, *, dark=False, contrast=False):
+    ensure_closed(probe)
+    theme = 'contrast' if contrast else 'dark' if dark else 'light'
+    origin_x, origin_y = helpers.client_origin(probe.hwnd)
+    border = 2 if contrast else 1
+
+    def px(value):
+        return round(value * probe.scale)
+
+    def sample(panel, suffix):
+        items = settled_menu_rows(probe, panel, border=border)
+        frame = capture(probe.hwnd, output_size=None)
+        x, y, w, h = panel['bounds']
+        frame.crop((x - origin_x, y - origin_y, x + w - origin_x,
+                    y + h - origin_y)).save(probe.out / f'{theme}-{suffix}-flyout.png')
+        return items, frame
+
+    def ink(frame, row, start, end):
+        x, y, w, h = row['bounds']
+        left, top = x - origin_x, y - origin_y
+        def foreground(dx, dy):
+            gray = sum(frame.getpixel((left + dx, top + dy))[:3]) / 3
+            return gray > 150 if dark or contrast else gray < 110
+
+        return frozenset((dx, dy) for dy in range(px(4), h - px(4))
+                         for dx in range(px(start), min(px(end), w - px(4)))
+                         if foreground(dx, dy))
+
+    plain_panel = open_menu(probe)
+    plain_rows, plain = sample(plain_panel, 'text-trigger')
+    assert not ink(plain, plain_rows[0], 46, 88), 'Send in the text-only flyout moved to an icon column'
+    plain_starts = [min(x for x, _ in ink(plain, row, 8, 88)) for row in plain_rows]
     ensure_closed(probe)
     press(probe, ICON)
-    eventually(lambda: menu(probe), 'the icon trigger never opened its flyout')
-    names = [row['name'] for row in rows(probe)]
+    panel = eventually(lambda: menu(probe), 'the icon trigger never opened its flyout')[0]
+    items, frame = sample(panel, 'icon-trigger')
+    names = [row['name'] for row in items]
     assert names == ROWS, f'the icon flyout holds {names}, not {ROWS}'
-    icon = one(probe, ICON, 'Button')
-    assert icon['expanded'] == 'Expanded', 'the icon trigger does not report Expanded'
+    assert not any(role(node) == 'Image' for node in tree(probe)), 'a decorative icon appears in UIA'
+    assert one(probe, ICON, 'Button')['expanded'] == 'Expanded'
+    assert abs(panel['bounds'][3] - plain_panel['bounds'][3]) <= 2, 'icons changed the flyout height'
+    masks = set()
+    for row, plain_start in zip(items, plain_starts):
+        name = row['name']
+        label = ink(frame, row, 37, 110)
+        assert label and abs(min(x for x, _ in label) - plain_start - px(28)) <= 2, (
+            f'{name!r}: the leading icon did not reserve the WinUI 28 DIP label offset')
+        mask = ink(frame, row, 11, 27)
+        assert len(mask) >= 6, f'{name!r}: the leading icon is missing'
+        masks.add(mask)
+        assert not ink(frame, row, 28, 37), f'{name!r}: icon and text are not separated'
+    assert len(masks) == len(ROWS), 'the commands do not have distinct icons'
     key(probe.hwnd, 0x1B)
     eventually(lambda: closed(probe), 'Escape left the icon flyout open')
+    eventually(lambda: one(probe, ICON, 'Button')['focused'], 'Escape did not restore trigger focus')
+
+    press(probe, ICON)
+    panel = eventually(lambda: menu(probe), 'could not reopen the icon flyout')[0]
+    reply = settled_menu_rows(probe, panel, border=border)[1]
+    x, y, _, h = reply['bounds']
+    click(probe.hwnd, x - origin_x + px(19), y - origin_y + h // 2)
+    eventually(lambda: closed(probe), 'clicking the decorative icon did not select its row')
 
 
 def check_disabled(probe):
@@ -355,6 +495,107 @@ def trigger_pixels(probe, resting, hover, pressed, *, dark=False, contrast=False
         topmost(probe.hwnd, False)
 
 
+def check_chevron_motion(probe, trigger, *, reduced=False):
+    """Track the native chevron independently of fill and menu animation."""
+    ensure_closed(probe)
+    x, y, width, height = one(probe, trigger, 'Button')['bounds']
+    ox, oy = helpers.client_origin(probe.hwnd)
+    right = x - ox + width - round(11 * probe.scale)
+    left = right - round(12 * probe.scale)
+    center = y - oy + height // 2
+    half = round(8 * probe.scale)
+    box = (left, center - half, right, center + half)
+
+    def read():
+        crop = capture(probe.hwnd, output_size=None).crop(box)
+        # Both outside columns sample the current fill, excluding the glyph.
+        weights = [sum(abs(a - b) for col in range(2, crop.width - 2)
+                       for a, b in zip(crop.getpixel((col, row)), crop.getpixel((0, row))))
+                   for row in range(crop.height)]
+        assert sum(weights), 'could not see the chevron in its 12 DIP slot'
+        centroid = sum(row * weight for row, weight in enumerate(weights)) / sum(weights)
+        return centroid, crop
+
+    rest, _ = read()
+    samples = {}
+
+    def record(name, duration):
+        start = time.perf_counter()
+        samples[name] = frames = []
+        while True:
+            position, crop = read()
+            elapsed = time.perf_counter() - start
+            frames.append((round(elapsed * 1000, 2), round((position - rest) / probe.scale, 3)))
+            if elapsed >= duration:
+                return crop
+
+    topmost(probe.hwnd, True)
+    mouse_down = False
+    try:
+        u.SetCursorPos(x + width // 2, y + height // 2)
+        hover = record('hover', 0.12)
+        u.mouse_event(0x0002, 0, 0, 0, None)
+        mouse_down = True
+        pressed = record('press', 0.21)
+        u.mouse_event(0x0004, 0, 0, 0, None)
+        mouse_down = False
+        released = record('release', 0.36)
+        stem = ('reduced-' if reduced else '') + trigger.lower().replace(' ', '-')
+        for suffix, crop in [('hover', hover), ('pressed', pressed), ('settled', released)]:
+            crop.resize((crop.width * 6, crop.height * 6), Image.Resampling.NEAREST).save(
+                probe.out / f'{stem}-chevron-{suffix}.png')
+        evidence = probe.out / f'{stem}-chevron-motion.json'
+        evidence.write_text(json.dumps(samples, indent=2))
+        assert all(abs(dy) <= 0.30 for _, dy in samples['hover']), samples
+        assert 1.45 <= samples['press'][-1][1] <= 2.30, (
+            'held press did not lower the chevron by approximately 1.875 DIP', samples)
+        assert abs(samples['release'][-1][1]) <= 0.30, samples
+        if reduced:
+            assert all(abs(dy) <= 0.30 or 1.45 <= dy <= 2.30
+                       for name in ('press', 'release') for _, dy in samples[name]), samples
+        else:
+            assert any(0.35 < dy < 1.45 for _, dy in samples['press']), samples
+            assert any(dy < -0.35 for _, dy in samples['release']), (
+                'release did not rebound above the resting chevron', samples)
+        eventually(lambda: menu(probe), 'chevron press did not leave the menu open')
+        ensure_closed(probe)
+        if not reduced and trigger == TEXT:
+            u.SetCursorPos(x + width // 2, y + height // 2)
+            u.mouse_event(0x0002, 0, 0, 0, None)
+            mouse_down = True
+            record('quick-press', 0.035)
+            u.mouse_event(0x0004, 0, 0, 0, None)
+            mouse_down = False
+            record('quick-release', 0.52)
+            evidence.write_text(json.dumps(samples, indent=2))
+            frames = [dy for _, dy in samples['quick-release']]
+            assert samples['quick-press'][-1][1] < 1.45, samples
+            peak = max(range(len(frames)), key=frames.__getitem__)
+            assert frames[peak] > 1.45 and min(frames[peak:]) < -0.35, (
+                'quick tap cut the press instead of queueing the release', samples)
+            ensure_closed(probe)
+            u.SetCursorPos(2, 2)
+            for name, code in [('space', 0x20), ('enter', 0x0D), ('down', 0x28)]:
+                eventually(lambda: one(probe, TEXT, 'Button')['focused'], 'trigger did not regain focus')
+                key(probe.hwnd, code)
+                record(name, 0.53)
+                evidence.write_text(json.dumps(samples, indent=2))
+                positions = [dy for _, dy in samples[name]]
+                if name == 'down':
+                    assert all(abs(dy) <= 0.30 for dy in positions), samples
+                else:
+                    assert max(positions) > 1.45 and min(positions) < -0.35, (
+                        f'{name} opened the flyout but did not play the chevron feedback', samples)
+                eventually(lambda: menu(probe), f'{name} did not open the flyout')
+                ensure_closed(probe)
+    finally:
+        if mouse_down:
+            u.mouse_event(0x0004, 0, 0, 0, None)
+        u.SetCursorPos(2, 2)
+        topmost(probe.hwnd, False)
+        ensure_closed(probe)
+
+
 def check_menu_motion(probe, *, reduced=False):
     """Sample native pixels without UIA round trips during the short transitions."""
     ensure_closed(probe)
@@ -376,7 +617,14 @@ def check_menu_motion(probe, *, reduced=False):
 
     # The final command is distinctive: track its actual glyphs, not just
     # the amount of visible background (a static clip could also pass that).
-    box = (left, top, left + width, top + height)
+    bottom = top + height
+    center = left + width // 2
+    box = (left, top, left + width, bottom)
+    distances = [max(1, round(d * probe.scale / 1.5)) for d in (1, 5, 12, 20, 25)]
+
+    def shadow_at(frame, edge, distances):
+        return [closed_frame.getpixel((center, edge + d))[0] - frame.getpixel((center, edge + d))[0]
+                for d in distances]
 
     # The right interior edge is light acrylic (or its solid fallback)
     # when open, page gray when closed. Avoid captions and rounded corners.
@@ -423,8 +671,11 @@ def check_menu_motion(probe, *, reduced=False):
     eventually(lambda: all(value == 243 for value in read_stripe()),
                'menu did not return to the page background')
     tx, ty = client_point(probe, TEXT)
+    closed_frame = capture(probe.hwnd, output_size=None)
 
     snapshots = []
+    opening_shadow = []
+    closing_shadow = []
 
     def sample(action, seconds, *, record=False):
         start = time.perf_counter()
@@ -436,8 +687,13 @@ def check_menu_motion(probe, *, reduced=False):
             frames.append((round((time.perf_counter() - start) * 1000, 1),
                            stripe_pixels[0], stripe_pixels[-1],
                            sum(value >= 246 for value in stripe_pixels), min(stripe_pixels), max(stripe_pixels)))
+            settled_loss = shadow_at(frame, bottom, distances)
             if record:
                 snapshots.append(frame.crop(box))
+                opening_shadow.append((shadow_at(frame, bottom, range(-(height // 2), 5)),
+                                       settled_loss))
+            else:
+                closing_shadow.append(settled_loss)
         return frames
 
     opening = sample(lambda: click(probe.hwnd, tx, ty), 0.55, record=True)
@@ -445,12 +701,25 @@ def check_menu_motion(probe, *, reduced=False):
     closing = sample(lambda: key(probe.hwnd, 0x1B), 0.3)
     eventually(lambda: closed(probe), 'menu did not close after motion sample')
     offsets = [glyph_offset(image) for image in snapshots]
+    # The matched glyph gives the panel's translation independently of its
+    # fill and shadow. Sample immediately outside that same moving edge.
+    moving_shadow = [stripe_loss[dy + height // 2 + 2] if score >= 0.95 else None
+                     for (score, dy), (stripe_loss, _) in zip(offsets, opening_shadow)]
+    fixed_shadow = [loss for _, loss in opening_shadow]
     evidence = {'open': opening, 'close': closing, 'stripe_height': len(stripe),
-                'glyph_offsets': offsets}
+                'glyph_offsets': offsets, 'moving_shadow': moving_shadow,
+                'opening_shadow': fixed_shadow,
+                'closing_shadow': closing_shadow}
     name = 'reduced-motion' if reduced else 'light'
     (probe.out / f'{name}-menu-motion.json').write_text(json.dumps(evidence, indent=2))
     assert opening[-1][3] == len(stripe) and closing[-1][4:] == (243, 243), evidence
+    contact, near_edge, middle, tail, far = fixed_shadow[-1]
+    assert 24 <= contact <= 34 and contact >= near_edge >= middle, evidence
+    assert 8 <= middle <= 18 and tail <= 7 and far <= 2, (
+        'settled menu shadow extends farther than the WinUI profile: ' + str(evidence))
+    assert closing_shadow[-1] == [0] * len(distances), evidence
     if reduced:
+        assert all(loss in ([0] * len(distances), fixed_shadow[-1]) for loss in closing_shadow), evidence
         assert all(frame[3] in (0, len(stripe)) for frame in opening), evidence
         assert all(frame[4:] == (243, 243) or frame[4] >= 246 for frame in closing), evidence
         assert all(dy == 0 for score, dy in offsets if score >= 0.95), evidence
@@ -463,11 +732,22 @@ def check_menu_motion(probe, *, reduced=False):
                    for score, dy in offsets), (
             'menu text stayed in its final position during entry: ' + str(evidence))
         assert offsets[-1][0] >= 0.95 and offsets[-1][1] == 0, evidence
-        assert any(243 < frame[4] <= frame[5] < 247 for frame in closing), (
+        assert any(dy <= -round(24 * probe.scale) and moving is not None and moving >= 18
+                   and fixed[0] <= 2 for (_, dy), moving, fixed in
+                   zip(offsets, moving_shadow, fixed_shadow)), (
+            'shadow did not follow the panel before it reached its final edge: ' + str(evidence))
+        assert any(0 < loss[0] < contact for loss in closing_shadow), (
+            'shadow disappeared without fading: ' + str(evidence))
+        # Compare to this run's fully open stripe: acrylic noise changes
+        # its extrema, so a fading stripe can still have a pixel at 247.
+        open_min, open_max = opening[-1][4:]
+        assert any(243 < low <= high <= open_max and low < open_min and high < open_max
+                   for _, _, _, _, low, high in closing), (
             'menu disappeared without an intermediate opacity: ' + str(evidence))
 
 
 def check_reduced_motion(probe):
+    check_chevron_motion(probe, TEXT, reduced=True)
     check_menu_motion(probe, reduced=True)
     clear_hover(probe.hwnd)
     samples = fill_samples(probe, TEXT, samples=12)
@@ -478,6 +758,7 @@ def check_reduced_motion(probe):
 
 def check_menu_border(probe, *, dark=False, contrast=False):
     ensure_closed(probe)
+    closed_frame = capture(probe.hwnd, output_size=None)
     panel = open_menu(probe)
     x, y, width, height = panel['bounds']
     ox, oy = helpers.client_origin(probe.hwnd)
@@ -485,11 +766,7 @@ def check_menu_border(probe, *, dark=False, contrast=False):
     border = 2 if contrast else 1
     assert abs(dip(probe, width) - (96 + 2 * border)) < 0.7
 
-    def arrived():
-        _, row_y, _, row_h = one(probe, 'Reply', 'MenuItem')['bounds']
-        return abs(row_y + row_h / 2 - (y + height / 2)) <= 1
-
-    eventually(arrived, 'menu did not settle before border sampling')
+    settled_menu_rows(probe, panel, border=border)
     previous = None
     stable = 0
     def settled_frame():
@@ -500,8 +777,19 @@ def check_menu_border(probe, *, dark=False, contrast=False):
         previous = pixels
         return frame if stable >= 3 else None
     frame = eventually(settled_frame, 'menu border never stopped moving')
-    # Read all four straight edges, well clear of corners and text.
-    edge = 255 if contrast else (26 if dark else 229)
+    # Include any partially covered stroke pixel at fractional DPI. The
+    # specimen's left edge crosses page text with colored ClearType fringes.
+    stroke_pixels = border * probe.scale
+    covered = math.ceil(stroke_pixels)
+    straight = range(round(MENU_RADIUS * probe.scale), height - round(MENU_RADIUS * probe.scale))
+    left_stroke = [frame.getpixel((left + dx, top + dy))[:3]
+                   for dy in straight for dx in range(covered)]
+    worst = max(left_stroke, key=lambda pixel: max(pixel) - min(pixel))
+    assert max(worst) - min(worst) <= 5, f'page text bleeds through the menu stroke: {worst}'
+
+    # Read all four straight edges. The stroke composites over the material
+    # there, so derive its expected RGB from the nearby fill.
+    alpha = 51 if dark else 15
     fill_range = (0, 0) if contrast else ((38, 53) if dark else (244, 252))
     interior = round(5 * probe.scale)
     for dx, dy, step_x, step_y in ((0, height // 4, 1, 0),
@@ -511,14 +799,30 @@ def check_menu_border(probe, *, dark=False, contrast=False):
         pixels = [frame.getpixel((left + dx + i * step_x,
                                   top + dy + i * step_y))[:3]
                   for i in range(interior + 1)]
-        solid = max(1, int(border * probe.scale))
-        assert all(near(pixel, (edge,) * 3, tolerance=2) for pixel in pixels[:solid]), (
-            f'menu border is not the WinUI stroke: {pixels}')
+        fill = pixels[covered + 1]
+        edge = (255, 255, 255) if contrast else tuple(
+            round(channel * (255 - alpha) / 255) for channel in fill)
+        assert all(near(pixel, edge, tolerance=3) for pixel in pixels[:int(stroke_pixels)]), (
+            f'menu border does not match the flyout stroke over its material: {pixels}')
         assert all(fill_range[0] <= channel <= fill_range[1] for channel in pixels[interior]), pixels
-        if contrast and border * probe.scale == solid:
-            assert near(pixels[solid], (0, 0, 0), tolerance=2), pixels
+        if contrast and stroke_pixels == covered:
+            assert near(pixels[covered], (0, 0, 0), tolerance=2), pixels
     tag = 'contrast' if contrast else ('dark' if dark else 'light')
     frame.crop((left, top, left + width, top + height)).save(probe.out / f'{tag}-menu-border.png')
+
+    def losses(x, y, dx, dy, distances):
+        points = [(x + dx * d, y + dy * d) for d in distances]
+        return [closed_frame.getpixel(point)[0] - frame.getpixel(point)[0] for point in points]
+
+    distances = [max(1, round(d * probe.scale / 1.5)) for d in (1, 5, 12, 20, 25)]
+    bottom = losses(left + width // 2, top + height, 0, 1, distances)
+    right = losses(left + width, top + height // 2, 1, 0, distances[:3])
+    profile = {'bottom': bottom, 'right': right}
+    (probe.out / f'{tag}-menu-shadow.json').write_text(json.dumps(profile))
+    if contrast:
+        assert all(loss == 0 for loss in bottom + right), profile
+    elif dark:
+        assert bottom[0] > bottom[2] > bottom[-1] and bottom[-1] <= 2, profile
     ensure_closed(probe)
 
 
@@ -529,14 +833,18 @@ def check_dark(probe):
 
 def exercise(probe):
     check_closed_state(probe)
+    check_chevron_motion(probe, TEXT)
+    check_chevron_motion(probe, ICON)
     check_menu_motion(probe)
     check_menu_border(probe)
     check_flyout_place(probe)
     check_choice(probe)
     check_escape(probe)
+    check_light_dismiss(probe)
     check_keyboard(probe)
+    check_automation(probe)
     check_pixels(probe, 251, 246)
-    trigger_pixels(probe, ((26, 26, 26), (86, 86, 86)),
+    trigger_pixels(probe, ((26, 26, 26), (102, 102, 102)),
                    ((26, 26, 26), (141, 141, 141)), ((93, 93, 93), (140, 140, 140)))
     check_icon_trigger(probe)
     check_disabled(probe)
@@ -546,7 +854,7 @@ def exercise_dark(probe):
     check_closed_state(probe)
     check_flyout_place(probe)
     check_choice(probe)
-    check_icon_trigger(probe)
+    check_icon_trigger(probe, dark=True)
     check_dark(probe)
     trigger_pixels(probe, ((255, 255, 255), (200, 200, 200)),
                    ((255, 255, 255), (154, 154, 154)),
@@ -556,6 +864,7 @@ def exercise_dark(probe):
 def exercise_contrast(probe):
     assert not one(probe, 'Dark theme')['enabled'], 'contrast must take precedence over preview theme'
     check_menu_border(probe, contrast=True)
+    check_icon_trigger(probe, contrast=True)
     trigger_pixels(probe, ((255, 255, 255), (243, 243, 243)),
                    ((255, 255, 0), (243, 243, 0)), ((255, 255, 0), (243, 243, 0)),
                    contrast=True)
@@ -578,10 +887,13 @@ def check_material_preview(probe, *, dark=False, contrast=False, enabled=True):
     x, y, width, height = panel['bounds']
     ox, oy = helpers.client_origin(probe.hwnd)
     left, top = x - ox, y - oy
+    first, second, _ = settled_menu_rows(probe, panel, border=2 if contrast else 1)
     after = capture(probe.hwnd, output_size=None)
     # Sample the strip between menu rows. It spans blue and purple backing,
     # well away from the labels, borders and rounded corners.
-    points = [(left + round(offset * probe.scale), top + round(37 * probe.scale))
+    _, first_top, _, first_height = first['bounds']
+    strip = (first_top + first_height + second['bounds'][1]) // 2 - oy
+    points = [(left + round(offset * probe.scale), strip)
               for offset in (20, 30, 40, 50, 60, 70, 80, 88)]
     raw = [before.getpixel(point)[:3] for point in points]
     filtered = [after.getpixel(point)[:3] for point in points]
@@ -636,7 +948,7 @@ def check_theme_switch(probe, *, material=False, enabled=True):
             press(probe, 'Dark theme')
 
 
-def render(flags, out, name, exercise_case):
+def render(flags, out, name, exercise_case, *, capture_open=True):
     log = out / f'{name}-stderr.txt'
     with log.open('wb') as errors:
         app, hwnd = launch(flags, errors)
@@ -646,9 +958,10 @@ def render(flags, out, name, exercise_case):
             probe = Probe(hwnd, out, automation)
             exercise_case(probe)
             probe.capture(name)
-            ensure_closed(probe)
-            open_menu(probe)
-            probe.capture(f'{name}-open')
+            if capture_open:
+                ensure_closed(probe)
+                open_menu(probe)
+                probe.capture(f'{name}-open')
         finally:
             try:
                 if automation is not None:
@@ -663,6 +976,8 @@ def main():
     arguments = parser.parse_args()
     arguments.out.mkdir(parents=True, exist_ok=True)
     render(['--light'], arguments.out, 'light', exercise)
+    render(['--light', '--reduced-motion', '--controlled-preview'], arguments.out,
+           'controlled-disabled', check_controlled_disabled, capture_open=False)
     render(['--dark'], arguments.out, 'dark', exercise_dark)
     render(['--high-contrast-preview'], arguments.out, 'contrast', exercise_contrast)
     render(['--light', '--reduced-motion'], arguments.out, 'reduced-motion', check_reduced_motion)

@@ -5,9 +5,10 @@
 
 use fluent_nsh::{
     controls::{
-        CheckboxState, fluent_checkbox, fluent_drop_down_button, fluent_drop_down_icon_button,
-        fluent_menu_item, fluent_switch,
+        ButtonAppearance, CheckboxState, fluent_button, fluent_checkbox, fluent_drop_down_button,
+        fluent_drop_down_icon_button, fluent_menu_item, fluent_menu_item_with_icon, fluent_switch,
     },
+    icons::{IconStyle, icon_variant},
     theme::{Appearance, FluentTheme, Palette},
     window::{FluentAppOptions, FluentAppRoot, FluentWindowOptions, fluent_window, run_fluent_app},
 };
@@ -17,17 +18,31 @@ use nsh_core::{element::ImageSrc, prelude::*};
 const GEAR: &str = include_str!("../../../assets/settings-20-regular.svg");
 
 /// The three commands every flyout on this page carries.
-fn commands(pick: impl Fn(&'static str) + Clone + 'static) -> impl IntoElement {
-    let send = pick.clone();
-    let reply = pick.clone();
-    let reply_all = pick;
-    view()
-        .flex_col()
-        .child(fluent_menu_item("Send", false, move || send("Send")))
-        .child(fluent_menu_item("Reply", false, move || reply("Reply")))
-        .child(fluent_menu_item("Reply all", false, move || {
-            reply_all("Reply all")
-        }))
+fn commands(with_icons: bool, pick: impl Fn(&'static str) + Clone + 'static) -> impl IntoElement {
+    let mut menu = view().flex_col();
+    for (label, icon) in [
+        ("Send", "send"),
+        ("Reply", "arrow_reply"),
+        ("Reply all", "arrow_reply_all"),
+    ] {
+        let pick = pick.clone();
+        let select = move || pick(label);
+        menu = menu.child(if with_icons {
+            let markup = icon_variant(icon, 16, IconStyle::Regular, None)
+                .expect("pinned 16 DIP menu icon")
+                .svg_markup()
+                .expect("valid pinned menu SVG");
+            fluent_menu_item_with_icon(
+                label,
+                false,
+                select,
+                svg(ImageSrc::svg_markup(&markup)).size(px(16.0)),
+            )
+        } else {
+            fluent_menu_item(label, false, select)
+        });
+    }
+    menu
 }
 
 fn text_case(
@@ -51,7 +66,7 @@ fn text_case(
                     "Collapsed"
                 }))
             },
-            commands(move |label| output.set(SharedString::from(label))),
+            commands(false, move |label| output.set(SharedString::from(label))),
         ))
         .child(
             text(move || output.get())
@@ -76,7 +91,7 @@ fn icon_case(disabled: Signal<bool>) -> impl IntoElement {
             None,
             false,
             move |_open: bool| {},
-            commands(move |label| output.set(SharedString::from(label))),
+            commands(true, move |label| output.set(SharedString::from(label))),
         ))
 }
 
@@ -92,7 +107,7 @@ fn material_preview() -> impl IntoElement {
             None,
             false,
             |_| {},
-            commands(|_| {}),
+            commands(false, |_| {}),
         ))
         .child(
             view()
@@ -120,6 +135,52 @@ fn material_preview() -> impl IntoElement {
         )
 }
 
+fn controlled_preview() -> impl IntoElement {
+    let open = signal(true);
+    let accept_close = signal(false);
+    let close_requests = signal(0);
+    let selected = signal(false);
+    view()
+        .items_start()
+        .gap_4()
+        .child(fluent_drop_down_button(
+            "Controlled disabled",
+            true,
+            computed(move || Some(open.get())),
+            false,
+            move |next| {
+                if !next {
+                    close_requests.update(|count| *count += 1);
+                    if accept_close.get_untracked() {
+                        open.set(false);
+                    }
+                }
+            },
+            view()
+                .flex_col()
+                .child(fluent_menu_item("Unavailable", true, || {}))
+                .child(fluent_menu_item("Command", false, move || {
+                    selected.set(true)
+                })),
+        ))
+        .child(text(move || {
+            format!("Close requests: {}", close_requests.get())
+        }))
+        .child(text(move || {
+            if selected.get() {
+                "Command performed"
+            } else {
+                "No command"
+            }
+        }))
+        .child(fluent_button(
+            "Accept closing",
+            ButtonAppearance::Default,
+            false,
+            move || accept_close.set(true),
+        ))
+}
+
 fn theme_switch(appearance: Signal<Appearance>, theme: FluentTheme) -> impl IntoElement {
     fluent_switch(
         "Dark theme",
@@ -144,6 +205,9 @@ fn DropDownButtonSpecimen() -> impl IntoElement {
         FluentWindowOptions::default(),
         theme,
         move || {
+            if std::env::args_os().any(|arg| arg == "--controlled-preview") {
+                return specimen(controlled_preview()).into_element();
+            }
             if std::env::args_os().any(|arg| arg == "--material-preview") {
                 return specimen(
                     view()

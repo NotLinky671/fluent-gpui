@@ -1,6 +1,6 @@
 //! Fluent palette and per-window theme context.
 
-use nsh_core::prelude::*;
+use nsh_core::{BoxShadow, element::StyleRefinement, prelude::*};
 
 pub use nsh_core::platform::Appearance;
 
@@ -99,7 +99,54 @@ const fn edge(light: Hsla, dark: Hsla) -> AdaptiveColor {
     AdaptiveColor { light, dark }
 }
 
+// WinUI's Composition ThemeShadow recipe uses half the Z translation as
+// elevation. Keep its two layers in paint order (the first is on top).
+fn theme_shadow_layers(translation_z: f32, dark: bool) -> Vec<BoxShadow> {
+    let elevation = (translation_z / 2.0).min(64.0);
+    if elevation < 2.0 {
+        return Vec::new();
+    }
+    let directional_opacity = if elevation > 16.0 {
+        if dark { 0.37 } else { 0.19 }
+    } else if dark {
+        0.26
+    } else {
+        (elevation / 100.0 + 0.06).min(0.14)
+    };
+    // At flyout depth, NSH's CSS blur falls off more slowly than the
+    // WinUI composition shadow. Match the measured edge profile.
+    let flyout = elevation == 16.0;
+    let mut layers = vec![BoxShadow {
+        offset_y: px(if flyout { 9.0 } else { elevation * 0.5 }),
+        blur: px(if flyout { 12.0 } else { elevation }),
+        spread: px(if flyout { -2.0 } else { 0.0 }),
+        color: shade(directional_opacity).into(),
+        ..Default::default()
+    }];
+    if elevation > 16.0 {
+        layers.push(BoxShadow {
+            offset_y: px(2.0),
+            blur: px(elevation / 3.0),
+            color: shade(if dark { 0.37 } else { 0.15 }).into(),
+            ..Default::default()
+        });
+    }
+    layers
+}
+
 impl Palette {
+    /// Apply the Fluent theme shadow for a Z translation in DIP. The same
+    /// geometry is used in both themes, with theme-specific black opacity.
+    /// High-contrast palettes suppress the shadow.
+    pub fn theme_shadow(self, style: StyleRefinement, translation_z: f32) -> StyleRefinement {
+        if self.high_contrast || !translation_z.is_finite() || translation_z < 4.0 {
+            return style.shadow_none();
+        }
+        style
+            .shadow(theme_shadow_layers(translation_z, false))
+            .dark(|style| style.shadow(theme_shadow_layers(translation_z, true)))
+    }
+
     pub(crate) const CARD_EDGE: AdaptiveColor = edge(shade(15.0 / 255.0), shade(25.0 / 255.0));
     /// The soft end of the elevation stroke, `ControlStrokeColorDefault` (5.9 %
     /// black, 7.1 % white) composited on the page base.
@@ -452,6 +499,28 @@ mod tests {
             palette.section_border.dark.to_hex(),
             Palette::CARD_EDGE.dark.to_hex()
         );
+    }
+
+    #[test]
+    fn theme_shadow_uses_winui_depth_and_theme() {
+        assert!(theme_shadow_layers(2.0, false).is_empty());
+        let light = theme_shadow_layers(32.0, false);
+        let dark = theme_shadow_layers(32.0, true);
+        assert_eq!(light.len(), 1);
+        assert_eq!(dark.len(), 1);
+        assert_eq!(light[0].blur, px(12.0));
+        assert_eq!(light[0].offset_y, px(9.0));
+        assert_eq!(light[0].spread, px(-2.0));
+        assert_eq!(dark[0].blur, light[0].blur);
+        assert_eq!(dark[0].offset_y, light[0].offset_y);
+        assert_eq!(light[0].color, shade(0.14).into());
+        assert_eq!(dark[0].color, shade(0.26).into());
+
+        let dialog = theme_shadow_layers(256.0, false);
+        assert_eq!(dialog.len(), 2);
+        assert_eq!(dialog[0].blur, px(64.0));
+        assert_eq!(dialog[1].offset_y, px(2.0));
+        assert_eq!(dialog[1].blur, px(64.0 / 3.0));
     }
 
     #[test]

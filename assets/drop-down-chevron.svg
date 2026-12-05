@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12">
+  <!-- Derived from Microsoft WinUI AnimatedChevronDownSmallVisualSource (MIT).
+       Copyright (c) Microsoft Corporation. See winui.LICENSE. -->
+  <path fill="currentColor" d="M2.146 3.896C2.341 3.701 2.659 3.701 2.854 3.896L6 7.043 9.146 3.896C9.341 3.701 9.659 3.701 9.854 3.896C10.049 4.091 10.049 4.409 9.854 4.604L6.354 8.104C6.159 8.299 5.841 8.299 5.646 8.104L2.146 4.604C1.951 4.409 1.951 4.091 2.146 3.896Z"/>
+</svg>

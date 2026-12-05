@@ -1,11 +1,17 @@
 //! Fluent styling over the published NSH base controls.
 
-use nsh_base::{MenuEvent, menu, menu_item};
+use std::rc::Rc;
+
+use nsh_base::{ContextMenuEvents, context_menu, menu_item};
 use nsh_core::{
-    element::{ImageSrc, StyleRefinement, svg},
+    element::{ImageSrc, KeyOptions, StyleRefinement, after_render, on_key_with, overlay, svg},
+    keymap::When,
     prelude::*,
 };
 
+mod drop_down_chevron;
+
+use self::drop_down_chevron::ChevronMotion;
 use crate::{
     material::{ACRYLIC_FALLBACK, acrylic_style, acrylic_texture, transparency_enabled},
     theme::{FluentTheme, Palette},
@@ -121,8 +127,7 @@ fn button_text(label: Prop<SharedString>) -> nsh_core::element::Text {
         .accessibility_elements_hidden(true)
 }
 
-// Menu installs activation through its trigger slot. Regular buttons attach
-// their callback after building this same shell.
+// Regular and drop-down buttons share the native Button shell.
 fn button_shell(
     theme: FluentTheme,
     appearance: ButtonAppearance,
@@ -573,24 +578,18 @@ fn control_label(label: &'static str, palette: Palette, disabled: Prop<bool>) ->
 }
 
 const MENU_RADIUS: f32 = 8.0;
+const MENU_SHADOW_DEPTH: f32 = 32.0;
+const MENU_SHADOW_BLEED: f32 = 32.0;
+const MENU_GAP: f32 = 4.0;
 // WinUI's FlyoutThemeMinWidth is 96 DIP, inside the presenter border.
 const MENU_MIN_CONTENT_WIDTH: f32 = 96.0;
-const MENU_ITEM_MIN_HEIGHT: f32 = 30.0;
 // WinUI MenuPopupThemeTransition: 250 ms reveal, 83 ms linear fade out.
 const MENU_OPEN_MS: f32 = 250.0;
 const MENU_CLOSE_MS: f32 = 83.0;
 const MENU_CLOSED_RATIO: f32 = 0.5;
 const CHEVRON_SIZE: f32 = 12.0;
 const CHEVRON_GAP: f32 = 8.0;
-const CHEVRON_DOWN_ICON: &str = include_str!("../assets/chevron-down-16-regular.svg");
-
-/// A chevron that inherits the colour of whatever row it sits in.
-fn chevron() -> impl IntoElement {
-    svg(ImageSrc::svg_markup(CHEVRON_DOWN_ICON))
-        .size(px(CHEVRON_SIZE))
-        .flex_none()
-        .accessibility_elements_hidden(true)
-}
+const CHEVRON_DOWN_ICON: &str = include_str!("../assets/drop-down-chevron.svg");
 
 /// What a drop-down button shows: its own words, or an icon the caller names.
 ///
@@ -603,28 +602,63 @@ enum DropDownContent {
     Icon(AnyElement),
 }
 
-/// A row in a menu flyout, WinUI's `MenuFlyoutItem`.
+/// A text row in a menu flyout, WinUI's `MenuFlyoutItem`.
 pub fn fluent_menu_item(
     label: impl Into<Prop<SharedString>>,
     disabled: impl Into<Prop<bool>>,
     select: impl Fn() + 'static,
 ) -> nsh_base::MenuItemElement {
-    let palette = FluentTheme::current().palette;
     let label = label.into();
-    let disabled = disabled.into();
-    let accessible = Prop::bind(move || Some(label.get()));
+    menu_item_shell(label, disabled.into(), select)
+        .child(text(label).accessibility_elements_hidden(true))
+}
+
+/// A menu row with a decorative leading icon. Size the icon for the 16 DIP slot.
+/// The label alone supplies the row's accessible name.
+pub fn fluent_menu_item_with_icon(
+    label: impl Into<Prop<SharedString>>,
+    disabled: impl Into<Prop<bool>>,
+    select: impl Fn() + 'static,
+    icon: impl IntoElement,
+) -> nsh_base::MenuItemElement {
+    let label = label.into();
+    menu_item_shell(label, disabled.into(), select)
+        // WinUI reserves 28 DIP before the text, including the 16 DIP icon.
+        .gap(px(12.0))
+        .child(
+            view()
+                .size(px(16.0))
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true)
+                .child(icon),
+        )
+        .child(text(label).accessibility_elements_hidden(true))
+}
+
+fn menu_item_shell(
+    label: Prop<SharedString>,
+    disabled: Prop<bool>,
+    select: impl Fn() + 'static,
+) -> nsh_base::MenuItemElement {
+    let palette = FluentTheme::current().palette;
     menu_item()
-        .accessibility_label(accessible)
+        .accessibility_label(Prop::bind(move || Some(label.get())))
         .disabled(disabled)
         .flex_row()
         .items_center()
-        .min_h(px(MENU_ITEM_MIN_HEIGHT))
         .mx(px(4.0))
         .my(px(2.0))
+        // MenuFlyoutItemThemePaddingNarrow for desktop input.
         .px(px(11.0))
-        .py(px(4.0))
+        .pt(px(4.0))
+        .pb(px(5.0))
         .rounded(px(BUTTON_RADIUS))
         .text_size(px(14.0))
+        // The 18 DIP line box matches the measured WinUI desktop row on NSH.
+        .line_height(px(18.0))
         .text_color(move || {
             if disabled.get() {
                 palette.disabled_text
@@ -636,20 +670,16 @@ pub fn fluent_menu_item(
         .active(move |style| style.bg(palette.subtle_fill_pressed))
         .focus_visible(move |style| focus(style, palette))
         .on_select(select)
-        .child(text(label).accessibility_elements_hidden(true))
 }
 
-/// The surface a drop-down button's menu is drawn on. NSH's popup has no skin
-/// of its own, and it clips whatever leaves its bounds, so the flyout gets a
-/// hairline instead of WinUI's drop shadow (see the component's known
-/// differences).
+/// The sliding menu surface, clipped by NSH's popup.
 fn menu_surface(
     theme: FluentTheme,
     offset: &impl Animated,
-    positioned: Signal<bool>,
+    visible: impl Fn() -> bool + 'static,
     acrylic: Signal<bool>,
     items: impl IntoElement,
-) -> impl IntoElement {
+) -> nsh_core::element::View {
     let palette = theme.palette;
     let border = if palette.high_contrast { 2.0 } else { 1.0 };
     view()
@@ -659,13 +689,17 @@ fn menu_surface(
         .rounded(px(MENU_RADIUS))
         .border(px(border))
         .border_color(palette.flyout_edge())
-        // WinUI's BackgroundSizing="InnerBorderEdge": the surface must
-        // not sit behind its translucent stroke.
+        // WinUI supplies a separate system backdrop underneath the stroke.
+        // In the in-window popup, cover the border box with our material so
+        // the translucent stroke composites over blur instead of page text.
         .child(
             view()
                 .absolute()
-                .inset_0()
-                .rounded(px(MENU_RADIUS - border))
+                .left(px(-border))
+                .right(px(-border))
+                .top(px(-border))
+                .bottom(px(-border))
+                .rounded(px(MENU_RADIUS))
                 .bg(move || {
                     if palette.high_contrast {
                         palette.surface
@@ -695,8 +729,81 @@ fn menu_surface(
         // The overlay stays anchored and clips this translated child. Move
         // its contents and border together, without scaling text.
         .bind_translate_y(offset)
-        .opacity(move || f32::from(positioned.get() || theme.reduced_motion()))
+        .opacity(move || f32::from(visible() || theme.reduced_motion()))
         .child(items)
+}
+
+fn menu_exit(style: StyleRefinement) -> StyleRefinement {
+    style
+        .opacity(0.0)
+        .transition_opacity()
+        .duration(MENU_CLOSE_MS)
+        .ease_linear()
+}
+
+fn menu_shadow(
+    theme: FluentTheme,
+    placement: Signal<Option<(Placement, Bounds<Points>)>>,
+    offset: &impl Animated,
+    open: impl Fn() -> bool + 'static,
+) -> nsh_core::element::View {
+    let pad = MENU_SHADOW_BLEED;
+    // Clip the moving shadow on the trigger side. The other three sides
+    // leave room for the blur outside the popup's clip.
+    view()
+        .absolute()
+        .overflow_hidden()
+        .pointer_events(PointerEvents::None)
+        .style_with(move |style| {
+            let Some((side, bounds)) = placement.get() else {
+                return style.size_0();
+            };
+            let top = if side == Placement::Top {
+                pad
+            } else {
+                MENU_GAP
+            };
+            style
+                .left(px(bounds.origin.x.0 - pad))
+                .top(px(bounds.origin.y.0 - top))
+                .w(px(bounds.size.width.0 + 2.0 * pad))
+                .h(px(bounds.size.height.0 + pad + MENU_GAP))
+        })
+        .style_with(move |style| {
+            if open() {
+                style
+            } else if theme.reduced_motion() {
+                style.opacity(0.0)
+            } else {
+                menu_exit(style)
+            }
+        })
+        .child(
+            view()
+                .absolute()
+                .left(px(pad))
+                .style_with(move |style| {
+                    let Some((side, bounds)) = placement.get() else {
+                        return style.size_0();
+                    };
+                    let top = if side == Placement::Top {
+                        pad
+                    } else {
+                        MENU_GAP
+                    };
+                    style
+                        .top(px(top))
+                        .w(bounds.size.width)
+                        .h(bounds.size.height)
+                })
+                .style_when(true, move |style| {
+                    theme
+                        .palette
+                        .theme_shadow(style.rounded(px(MENU_RADIUS)), MENU_SHADOW_DEPTH)
+                })
+                .pointer_events(PointerEvents::None)
+                .bind_translate_y(offset),
+        )
 }
 
 fn drop_down_trigger(
@@ -704,15 +811,14 @@ fn drop_down_trigger(
     content: DropDownContent,
     name: Prop<Option<SharedString>>,
     disabled: Prop<bool>,
+    pressed: Signal<bool>,
+    motion: ChevronMotion,
 ) -> nsh_base::ButtonElement {
     let palette = theme.palette;
     let (chevron_ink, chevron_hot) = if palette.high_contrast {
         (palette.accent_fill_hover, palette.action)
     } else {
-        let mut resting = palette.muted;
-        // The static chevron has less dark-pixel coverage than WinUI's AnimatedIcon.
-        resting.light.a = (resting.light.a + 18.0 / 255.0).min(1.0);
-        (resting, palette.ink_tertiary)
+        (palette.muted, palette.ink_tertiary)
     };
     let disabled_chevron = format!(
         "group-disabled/{BUTTON_FILL_GROUP}:text-[{}]! dark:group-disabled/{BUTTON_FILL_GROUP}:text-[{}]!",
@@ -731,11 +837,19 @@ fn drop_down_trigger(
             style.text_color(chevron_hot)
         })
         .app_class(Some(disabled_chevron.into()))
-        .child(chevron());
+        .accessibility_elements_hidden(true)
+        .child(
+            view()
+                .size(px(CHEVRON_SIZE))
+                .bind_translate_y(&motion.offset)
+                .child(svg(ImageSrc::svg_markup(CHEVRON_DOWN_ICON)).size_full()),
+        );
 
     let trigger = button_shell(theme, ButtonAppearance::Default, disabled, name)
         .flex_row()
-        .h(px(32.0));
+        .h(px(32.0))
+        .on_press_down(move || pressed.set(true))
+        .on_press_up(move || pressed.set(false));
     let trigger = match content {
         DropDownContent::Label(label) => button_padding(trigger).child(button_text(label)),
         DropDownContent::Icon(icon) => trigger.px(px(11.0)).child(
@@ -752,6 +866,71 @@ fn drop_down_trigger(
     trigger.child(chevron)
 }
 
+#[derive(Clone, PartialEq, Props)]
+struct FlyoutButtonSlotProps {
+    button: Prop<Option<Slot>>,
+    open: Prop<bool>,
+    disabled: Prop<bool>,
+}
+
+#[derive(Clone, Event)]
+enum FlyoutButtonSlotEvent {
+    Open,
+    KeyboardPress,
+}
+
+#[component]
+fn FlyoutButtonSlot(
+    props: FlyoutButtonSlotProps,
+    cx: Scope<FlyoutButtonSlotEvent>,
+) -> impl IntoElement {
+    let focused = signal(false);
+    effect(move || {
+        if focused.get() && !props.open.get() && !props.disabled.get() {
+            for key in ["down", "up"] {
+                on_key_with(
+                    key,
+                    KeyOptions {
+                        when: When::NotEditing,
+                        repeat: false,
+                        for_focus: true,
+                        ..Default::default()
+                    },
+                    move |_| cx.emit(FlyoutButtonSlotEvent::Open),
+                );
+            }
+        }
+    });
+    props.button.place(move |button| {
+        button
+            .accessibility_state(move || AccessibilityState {
+                expanded: Some(props.open.get()),
+                has_popup: true,
+                ..AccessibilityState::default()
+            })
+            .on_focus(move || focused.set(true))
+            .on_blur(move || focused.set(false))
+            .when(cfg!(windows), |button| {
+                // Windows NSH activates a focused Button on key down without
+                // PressDown/PressUp. Observe the key without consuming it.
+                button.on_key_down(move |key: &nsh_core::KeyEvent| {
+                    if !key.repeat
+                        && !key.default_prevented
+                        && !key.modifiers.ctrl
+                        && !key.modifiers.alt
+                        && !key.modifiers.cmd
+                        && matches!(key.key.as_str(), "Enter" | " ")
+                        && !props.disabled.get_untracked()
+                    {
+                        cx.emit(FlyoutButtonSlotEvent::KeyboardPress);
+                    }
+                })
+            })
+            // Keep secondary clicks on the Button and the popup anchored below it.
+            .on_context_menu(|_: &ContextMenuEvent| {})
+    })
+}
+
 fn drop_down(
     content: DropDownContent,
     name: Prop<Option<SharedString>>,
@@ -762,10 +941,45 @@ fn drop_down(
     items: impl IntoElement,
 ) -> impl IntoElement {
     let theme = FluentTheme::current();
-    let trigger = drop_down_trigger(theme, content, name, disabled);
-    let off = disabled;
+    let local_open = signal(default_open);
+    let is_open = computed(move || open.get().unwrap_or_else(|| local_open.get()));
+    let request = stored(Rc::new(on_open_change));
+    let change = move |next| {
+        if next == is_open.get_untracked() || (next && disabled.get_untracked()) {
+            return;
+        }
+        request.get()(next);
+        if open.get_untracked().is_none() {
+            local_open.set(next);
+        }
+    };
+    let trigger_ref = element_ref();
+    let surface_ref = element_ref();
+    let was_open = stored(false);
+    effect(move || {
+        let open = is_open.get();
+        if was_open.replace(open) && !open {
+            after_render(move || trigger_ref.focus_back(surface_ref));
+        }
+    });
+    let pressed = signal(false);
+    let chevron = ChevronMotion::new(theme, disabled, pressed);
+    let trigger = drop_down_trigger(theme, content, name, disabled, pressed, chevron)
+        .element_ref(&trigger_ref)
+        .on_press(move || change(!is_open.get_untracked()));
+    let trigger = flyout_button_slot()
+        .open(is_open)
+        .disabled(disabled)
+        .on_open(move || change(true))
+        .on_keyboard_press(move || {
+            if !pressed.get_untracked() {
+                chevron.tap();
+            }
+        })
+        .button(trigger);
     let offset = animated_value(0.0);
-    let positioned = signal(false);
+    let placement = signal(None);
+    let positioned = move || placement.get().is_some();
     let acrylic = signal(!theme.palette.high_contrast && transparency_enabled());
     let generation = stored(0_u64);
     effect(move || {
@@ -775,52 +989,78 @@ fn drop_down(
             offset.set(0.0);
         }
     });
-    let mut menu = menu();
+    // The native ContextMenu focuses its first enabled item on an app-driven
+    // opening. The Button supplies activation and the expanded state.
+    let mut menu = context_menu()
+        .disabled(true)
+        .popup_style(|style| style.rounded(px(MENU_RADIUS)));
     if !theme.app_reduced_motion() {
-        menu = menu
-            .popup_style(|s| s.transition_opacity().duration(MENU_CLOSE_MS).ease_linear())
-            .popup_ending_style(|s| s.opacity(0.0));
+        menu = menu.popup_ending_style(menu_exit);
     }
-    menu.on_position(move |event: &MenuEvent| {
-        if let MenuEvent::Position(side, bounds, _) = event
-            && !positioned.get_untracked()
-        {
-            acrylic.set(!theme.palette.high_contrast && transparency_enabled());
-            if !theme.reduced_motion() {
-                // Measure the actual placed viewport, including a possible
-                // flip above the trigger. The first visible frame is offset.
-                let direction = if *side == Placement::Top { 1.0 } else { -1.0 };
-                offset.set(direction * bounds.size.height.0 * MENU_CLOSED_RATIO);
-                let id = generation.get();
-                request_animation_frame(move |_| {
-                    if generation.get() == id {
-                        offset.timing(0.0, MENU_OPEN_MS, Easing::Bezier(0.0, 0.0, 0.0, 1.0));
-                    }
-                });
+    let menu = menu
+        .on_position(move |event: &ContextMenuEvents| {
+            if let ContextMenuEvents::Position(side, bounds, _) = event {
+                let first_position = placement.get_untracked().is_none();
+                if first_position {
+                    acrylic.set(!theme.palette.high_contrast && transparency_enabled());
+                }
+                if first_position && !theme.reduced_motion() {
+                    // Measure the actual placed viewport, including a possible
+                    // flip above the trigger. The first visible frame is offset.
+                    let direction = if *side == Placement::Top { 1.0 } else { -1.0 };
+                    offset.set(direction * bounds.size.height.0 * MENU_CLOSED_RATIO);
+                    let id = generation.get();
+                    request_animation_frame(move |_| {
+                        if generation.get() == id {
+                            offset.timing(0.0, MENU_OPEN_MS, Easing::Bezier(0.0, 0.0, 0.0, 1.0));
+                        }
+                    });
+                }
+                placement.set(Some((*side, *bounds)));
             }
-            positioned.set(true);
-        }
-    })
-    .on_close(move || {
-        generation.replace(generation.get().wrapping_add(1));
-        offset.set(0.0);
-        positioned.set(false);
-    })
-    .open(open)
-    .default_open(default_open)
-    .placement(Placement::Bottom)
-    .align(Align::Start)
-    .offset(px(4.0))
-    .trigger(trigger)
-    .on_open_change(move |event: &MenuEvent| {
-        if off.get_untracked() {
-            return;
-        }
-        if let MenuEvent::OpenChange(next, _) = event {
-            on_open_change(*next);
-        }
-    })
-    .child(menu_surface(theme, &offset, positioned, acrylic, items))
+        })
+        .on_close(move || {
+            generation.replace(generation.get().wrapping_add(1));
+            offset.set(0.0);
+            placement.set(None);
+        })
+        .open(move || Some(is_open.get()))
+        .offset(px(MENU_GAP))
+        .trigger(view().child(trigger))
+        .on_open_change(move |event: &ContextMenuEvents| {
+            if let ContextMenuEvents::OpenChange(false, _) = event {
+                change(false);
+            }
+        })
+        .child(menu_surface(theme, &offset, positioned, acrylic, items).element_ref(&surface_ref));
+
+    // Mount the transparent hit target below the menu so NSH's native
+    // outside-press listener can dismiss it without activating the page.
+    view()
+        .child(when(
+            move || is_open.get() || positioned(),
+            move || {
+                overlay()
+                    .pointer_events(move || {
+                        if is_open.get() {
+                            PointerEvents::Auto
+                        } else {
+                            PointerEvents::None
+                        }
+                    })
+                    .inset_0()
+                    .focusable(false)
+                    .accessibility_elements_hidden(true)
+                    .on_context_menu(|_: &ContextMenuEvent| {})
+                    .on_press(|| {})
+                    .when(!theme.palette.high_contrast, move |shield| {
+                        shield.child(menu_shadow(theme, placement, &offset, move || {
+                            is_open.get()
+                        }))
+                    })
+            },
+        ))
+        .child(menu)
 }
 
 /// A button that opens a menu flyout, WinUI's `DropDownButton` with a label.
