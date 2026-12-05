@@ -34,6 +34,7 @@ const CLEAR: AdaptiveColor = AdaptiveColor::TRANSPARENT;
 const FILL_TRANSITION_MS: f32 = 83.0;
 const BUTTON_RADIUS: f32 = 4.0;
 const BUTTON_FILL_GROUP: &str = "fluent-button-fill";
+const LINK_GROUP: &str = "fluent-link-fill";
 
 fn focus(style: StyleRefinement, palette: Palette) -> StyleRefinement {
     style
@@ -1116,4 +1117,136 @@ pub fn fluent_drop_down_icon_button(
         on_open_change,
         items,
     )
+}
+
+fn link_text(label: Prop<SharedString>) -> nsh_core::element::Text {
+    text(label)
+        .font_weight(FontWeight::NORMAL)
+        .text_size(px(14.0))
+        .accessibility_elements_hidden(true)
+}
+
+// WinUI's `HyperlinkButton`: the native Link owns the behaviour (the link role,
+// the pointing hand, Return and Space, the disabled state and the focus stop)
+// and this owns the look.
+//
+// The link carries no `href`: `Link` shows the destination in a hint bubble
+// while the pointer rests on it, and WinUI's HyperlinkButton does not. A press
+// therefore opens the URL here, in the order WinUI uses: the app's handler
+// first, then the shell. `Link`'s own `href` would also hand the URL to a
+// terminal or a web view as a platform hyperlink, which a desktop window has no
+// use for.
+fn hyperlink_shell(
+    theme: FluentTheme,
+    disabled: Prop<bool>,
+    accessibility_label: Prop<Option<SharedString>>,
+) -> nsh_base::LinkElement {
+    let palette = theme.palette;
+    // WinUI animates only the background: a `BrushTransition` of 83 ms on the
+    // content presenter, while the foreground swaps through a discrete key
+    // frame at time 0. The fill is therefore a child layer of its own, and the
+    // label keeps its colour out of any transition.
+    //
+    // WinUI checks `!IsEnabled` first in `ChangeVisualState`, so a disabled
+    // hyperlink never reaches the PointerOver or Pressed state: no fill and no
+    // text change. The group states still fire under the pointer, so the
+    // disabled state overrides both fills.
+    let disabled_background = format!(
+        "group-disabled/{LINK_GROUP}:bg-[{}]! dark:group-disabled/{LINK_GROUP}:bg-[{}]!",
+        CLEAR.light.to_hex(),
+        CLEAR.dark.to_hex(),
+    );
+    let fill = view()
+        .absolute()
+        .inset_0()
+        .rounded(px(BUTTON_RADIUS - 1.0))
+        .pointer_events(PointerEvents::None)
+        .accessibility_elements_hidden(true)
+        .bg(CLEAR)
+        .group_hover_named(LINK_GROUP, move |style| style.bg(palette.subtle_fill_hover))
+        .group_active_named(LINK_GROUP, move |style| {
+            style.bg(palette.subtle_fill_pressed)
+        })
+        .app_class(Some(disabled_background.into()))
+        .transition_colors()
+        .duration(move || {
+            if theme.reduced_motion() {
+                0.0
+            } else {
+                FILL_TRANSITION_MS
+            }
+        })
+        .ease_linear();
+    nsh_base::link()
+        .disabled(disabled)
+        .accessibility_label(accessibility_label)
+        .relative()
+        .group_named(LINK_GROUP)
+        .min_h(px(32.0))
+        .px(px(11.0))
+        .pt(px(5.0))
+        .pb(px(6.0))
+        .rounded(px(BUTTON_RADIUS))
+        // WinUI's `HyperlinkButtonBorderThemeThickness` is 1 in every state and
+        // every theme, with a transparent brush: the border keeps the content
+        // off the edge, and nothing draws.
+        .border_1()
+        .border_color(CLEAR)
+        .text_color(palette.link)
+        .hover(move |style| style.text_color(palette.link_hover))
+        .active(move |style| style.text_color(palette.link_pressed))
+        .focus_visible(move |style| focus(style, palette))
+        .disabled_style(move |style| style.text_color(palette.link_disabled))
+        .child(fill)
+}
+
+/// A hyperlink that looks and measures like WinUI's `HyperlinkButton`.
+///
+/// `label` is both the visible text and the accessible name. `href` is where a
+/// press goes: `None` keeps it a link that goes nowhere, which is what a
+/// `HyperlinkButton` without a `NavigateUri` is. `press` runs first, before the
+/// shell is asked to open the URL, as WinUI raises `Click` before it calls the
+/// launcher. A URL the platform refuses (`javascript:`, a `file:` path, a bare
+/// `C:/…`) opens nothing and says nothing, which is also WinUI's behaviour.
+pub fn fluent_hyperlink(
+    label: impl Into<Prop<SharedString>>,
+    href: impl Into<Prop<Option<SharedString>>>,
+    disabled: impl Into<Prop<bool>>,
+    press: impl Fn() + 'static,
+) -> nsh_base::LinkElement {
+    let label = label.into();
+    let href = href.into();
+    let name = Prop::bind(move || Some(label.get()));
+    hyperlink_shell(FluentTheme::current(), disabled.into(), name)
+        .on_press(move || {
+            press();
+            if let Some(href) = href.get_untracked() {
+                drop(open_url(href.to_string()));
+            }
+        })
+        .child(link_text(label))
+}
+
+/// A hyperlink with custom content, for an icon or a label with an icon.
+///
+/// `accessibility_label` names it: the content is the app's, so the name cannot
+/// be derived from it.
+pub fn fluent_hyperlink_with(
+    accessibility_label: impl Into<Prop<SharedString>>,
+    href: impl Into<Prop<Option<SharedString>>>,
+    disabled: impl Into<Prop<bool>>,
+    press: impl Fn() + 'static,
+    content: impl IntoElement,
+) -> nsh_base::LinkElement {
+    let label = accessibility_label.into();
+    let href = href.into();
+    let name = Prop::bind(move || Some(label.get()));
+    hyperlink_shell(FluentTheme::current(), disabled.into(), name)
+        .on_press(move || {
+            press();
+            if let Some(href) = href.get_untracked() {
+                drop(open_url(href.to_string()));
+            }
+        })
+        .child(content)
 }

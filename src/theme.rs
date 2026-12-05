@@ -22,6 +22,19 @@ pub struct Palette {
     pub action: AdaptiveColor,
     pub action_text: AdaptiveColor,
     pub action_hover: AdaptiveColor,
+    /// `AccentTextFillColorPrimary` / `…Secondary` / `…Tertiary`: the text of a
+    /// hyperlink. The light theme rests on the official `Dark2` step
+    /// (`#003E92`), a deep blue rather than the accent button's fill blue; the
+    /// dark theme rests on `#93E1F4`. The pointer deepens the light text to
+    /// `#001464` and raises the fill (the dark text stays put); a press settles
+    /// on `#0063BE` in light and `#4CC3FF` in dark. WinUI walks `Dark2` →
+    /// `Dark3` → `Dark1`; see the deviations in `docs/controls/hyperlink-button.md`.
+    pub link: AdaptiveColor,
+    pub link_hover: AdaptiveColor,
+    pub link_pressed: AdaptiveColor,
+    /// A disabled hyperlink: WinUI's AccentTextFillColorDisabled, which is a
+    /// neutral at 36 % rather than the accent or the label grey.
+    pub link_disabled: AdaptiveColor,
     pub hover: AdaptiveColor,
     /// WinUI's button fills: `ControlFillColorDefault`, `…Secondary` under the
     /// pointer, `…Tertiary` while pressed and `…Disabled`. Each one is
@@ -212,6 +225,16 @@ impl Palette {
         action: AdaptiveColor::rgb(0x0f6cbd, 0x115ea3),
         action_text: AdaptiveColor::rgb(0xffffff, 0xffffff),
         action_hover: AdaptiveColor::rgb(0x115ea3, 0x0f6cbd),
+        // The accent button's own blue (`SystemAccentColorDark1` of the default
+        // The official resting step (`SystemAccentColorDark2`), so a light link
+        // reads as deep blue text rather than the accent button's fill blue. The
+        // pointer deepens the text to `#001464` and raises the fill; a press
+        // settles on a mid step. Dark rests on a pale cyan, keeps it under the
+        // pointer, and darkens on press.
+        link: AdaptiveColor::rgb(0x003e92, 0x93e1f4),
+        link_hover: AdaptiveColor::rgb(0x001464, 0x93e1f4),
+        link_pressed: AdaptiveColor::rgb(0x0063be, 0x4cc3ff),
+        link_disabled: edge(shade(92.0 / 255.0), veil(93.0 / 255.0)),
         hover: AdaptiveColor::rgb(0xf5f5f5, 0x383838),
         // `ControlFillColorDefault` / `…Secondary` / `…Tertiary` / `…Disabled`:
         // translucent, so the page behind the button shows through as in WinUI.
@@ -285,6 +308,13 @@ impl Palette {
             action: highlight,
             action_text: highlight_text,
             action_hover: highlight,
+            // A high-contrast hyperlink is the system accent text, which is the
+            // highlight colour; all three states take it, as the resource
+            // dictionary's `SystemControlHyperlinkTextBrush` does.
+            link: highlight,
+            link_hover: highlight,
+            link_pressed: highlight,
+            link_disabled: gray,
             hover: surface,
             // See WinUI Button_themeresources.xaml, HighContrast dictionary.
             control_fill: button_face,
